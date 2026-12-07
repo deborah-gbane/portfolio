@@ -88,9 +88,8 @@ export const VEHICULES = {
   D: { lettre: 'D', nom: 'Bus', icone: '🚌', puissance: 0.55, freinage: 0.6, adherence: 0.85, braquage: 0.75, empattement: 2.4,
     rayon: 1.5, limiteMax: 80, equipement: 'ceinture', conseil: 'Bus : tu transportes des passagers. Freine et tourne en douceur, 80 km/h maximum.' },
 }
-/** Catégories accessibles : A et B tout de suite, C et D après le niveau 2 du permis B (comme en vrai, il faut le B d'abord). */
-export const categorieDebloquee = (lettre, niveauxObtenus) =>
-  lettre === 'A' || lettre === 'B' || ['debutant', 'intermediaire'].every((id) => niveauxObtenus?.B?.[id])
+/** Catégories accessibles : toutes, tout de suite (on peut essayer la moto, le camion ou le bus sans passer le B). */
+export const categorieDebloquee = (lettre) => lettre in VEHICULES
 
 /** mouille : 1 sur route sèche ; <1 sous la pluie (moins d'adhérence, freinage plus long). veh : coefficients du véhicule. */
 export function pas(v, volant, gaz, frein, freinMain, nitro, surPiste, dt, mouille = 1, veh = VEHICULES.B) {
@@ -148,11 +147,12 @@ export function parRegles(p) {
 
 /** Vote sur les 5 dernières prédictions de chaque main : un geste ne clignote pas. */
 export class Classifieur {
-  constructor() { this.votes = new Map() }
+  /** reconnaitre : points → geste (les règles par défaut, ou le modèle entraîné par le joueur). */
+  constructor(reconnaitre = parRegles) { this.votes = new Map(); this.reconnaitre = reconnaitre }
   reinitialiser() { this.votes.clear() }
   predire(emplacement, points) {
     const v = this.votes.get(emplacement) ?? []
-    v.push(parRegles(points))
+    v.push(this.reconnaitre(points))
     if (v.length > 5) v.shift()
     this.votes.set(emplacement, v)
     const compte = {}
@@ -287,10 +287,14 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
   }
   // (après les virages, pour ne pas leur prendre la place) Traversée de village (ligne droite après le rond-point) : limite à 50, puis deux passages piétons protégés par des feux (les piétons passent au rouge).
   const passages = a('feu') ? [placer('limite', 0.86, { valeur: 50 }), placer('feu', 0.89, { decalage: 2, pietons: true }), placer('feu', 0.93, { decalage: 7, pietons: true })].slice(1) : []
+  // Marché au bord de la route (zone à 30, piétons qui traversent) et bus scolaire arrêté
+  const marche = placer('limite', 0.14, { valeur: 30, marche: true })
+  placer('limite', 0.2, { valeur: 50 })
+  const bus = placer('bus_scolaire', 0.52)
   panneaux.sort((a, b) => a.i - b.i)
   // Obstacles : chantier sur une voie (cônes), à éviter en changeant de voie. Jamais près d'un STOP ou d'un passage piéton.
   const obstacles = []
-  const interdits = [a('stop') && stop, a('pieton') && pieton, a('cedez') && cedez, ...feux, ...passages, dos].filter((x) => x !== false)
+  const interdits = [marche, marche + 10, marche + 20, bus, a('stop') && stop, a('pieton') && pieton, a('cedez') && cedez, ...feux, ...passages, dos].filter((x) => x !== false)
   const typeDe = (k) => (TYPES_OBSTACLES.includes(niveau.typeObstacles) ? niveau.typeObstacles : TYPES_OBSTACLES[k % TYPES_OBSTACLES.length])
   ;[0.2, 0.62, 0.78, 0.5, 0.85, 0.12, 0.42, 0.33, 0.7, 0.93, 0.26, 0.56, 0.66, 0.89, 0.38, 0.97, 0.46, 0.74, 0.08, 0.16, 0.3, 0.52, 0.81, 0.6, 0.03, 0.14, 0.29, 0.4, 0.54, 0.71, 0.77, 0.9, 0.99, ...Array.from({ length: 56 }, (_, q) => q / 56)].forEach((f, k) => { // puis tout le tour si la place manque
     if (obstacles.length >= niveau.obstacles) return
@@ -306,7 +310,9 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
     if (!panneaux.some((p) => Math.abs(p.i - i) < 10)) panneaux.push({ type: 'travaux', i })
   }
   panneaux.sort((x, y) => x.i - y.i)
-  return { panneaux, obstacles }
+  // Ambulance et moto qui remonte la file : déclenchées quand tu passes à ces endroits
+  const depasseurs = [{ type: 'moto', declenche: Math.round(n * 0.36) }, { type: 'ambulance', declenche: Math.round(n * 0.56) }]
+  return { panneaux, obstacles, depasseurs, marche: { debut: marche, fin: (marche + 26) % n } }
 }
 
 export const positionObstacle = (piste, o) => [piste.points[o.i][0] + piste.normales[o.i][0] * o.lat, piste.points[o.i][1] + piste.normales[o.i][1] * o.lat]
@@ -317,7 +323,7 @@ export function obstacleTouche(piste, obstacles, x, z) {
 }
 
 export const EXPLICATIONS = {
-  limite: (p) => p.ecole ? 'Zone école : 30 km/h, des enfants peuvent traverser.' : `Limitation à ${p.valeur} km/h : ne dépasse pas cette vitesse jusqu'au prochain panneau.`,
+  limite: (p) => p.ecole ? 'Zone école : 30 km/h, des enfants peuvent traverser.' : p.marche ? 'Marché au bord de la route : 30 km/h, des piétons traversent sans regarder. Prêt·e à freiner.' : `Limitation à ${p.valeur} km/h : ne dépasse pas cette vitesse jusqu'au prochain panneau.`,
   giratoire: () => 'Rond-point : ralentis (30 km/h max à l’entrée), respecte le feu et laisse passer ceux qui tournent déjà.',
   police: () => 'Contrôle de police : arrête-toi complètement près du policier. Il vérifie ta ceinture (ou ton casque à moto).',
   feu: () => 'Feu tricolore : rouge = arrêt avant la ligne. Orange = arrête-toi si tu peux le faire sans danger.',
@@ -333,6 +339,7 @@ export const EXPLICATIONS = {
   pieton: () => 'Passage piéton : ralentis (30 km/h max) et sois prête à t’arrêter.',
   virage_droite: () => 'Virage dangereux à droite : ralentis avant le virage, pas dedans.',
   virage_gauche: () => 'Virage dangereux à gauche : ralentis avant le virage, pas dedans.',
+  bus_scolaire: () => 'Bus scolaire arrêté : des enfants peuvent surgir devant le bus. Passe à 30 km/h maximum, en t’écartant.',
 }
 
 export const POINTS_PERMIS = 12
@@ -370,6 +377,59 @@ export function latPietonFeu(t, sens = 1) {
   const lat = c < 14 ? aller((c - 9.2) / 4.6) : -aller((c - 23.2) / 4.6)
   return sens * lat
 }
+/** Piéton du marché : il attend au bord, traverse vite (duree s) une fois par periode, puis revient au tour suivant. */
+export function latTraversee(t, { periode = 30, debut = 0, duree = 5, sens = 1 } = {}) {
+  const c = (((t - debut) % (2 * periode)) + 2 * periode) % (2 * periode), bord = DEMI_LARGEUR + 1.5
+  const aller = (u) => -bord + 2 * bord * Math.min(1, Math.max(0, u))
+  return sens * (c < periode ? aller(c / duree) : -aller((c - periode) / duree))
+}
+export const surLaRoute = (lat) => Math.abs(lat) < DEMI_LARGEUR
+
+/**
+ * Véhicule qui arrive de derrière et te double par la gauche, déclenché à un endroit du circuit :
+ *  - ambulance (sirène) : serre-toi à droite. Si tu restes au milieu, elle est bloquée derrière toi → faute.
+ *  - moto qui remonte la file : elle passe tout près à ta gauche. Ne te déporte pas (regarde le rétro).
+ * maj() renvoie 'choc', 'gene' (une fois), 'proche' (elle arrive) ou null.
+ */
+export class Depasseur {
+  constructor(piste, type, declenche) {
+    this.piste = piste; this.type = type; this.declenche = declenche
+    let L = 0
+    for (let i = 0; i < piste.n; i++) { const a = piste.points[i], b = piste.points[(i + 1) % piste.n]; L += Math.hypot(a[0] - b[0], a[1] - b[1]) }
+    this.ecart = L / piste.n
+    this.actif = false; this.s = 0; this.lat = 0; this.v = 0; this.precedent = null; this.tempsGene = 0; this.fauteFaite = false; this.choque = false
+  }
+  apparaitre(i, latJoueur, vitesse) {
+    const n = this.piste.n
+    this.s = (i - 22 + n) % n; this.actif = true; this.tempsGene = 0; this.fauteFaite = false; this.choque = false
+    this.lat = this.type === 'ambulance' ? -3.5 : Math.max(-DEMI_LARGEUR + 1, latJoueur - 2.4)
+    this.v = vitesse + 6
+  }
+  position() { return Taxi.prototype.position.call(this) }
+  maj({ x, z, i, lat, vitesse }, dt) {
+    const n = this.piste.n, prec = this.precedent ?? i
+    this.precedent = i
+    if (!this.actif) {
+      if (prec < this.declenche && i >= this.declenche && i - prec < 20) this.apparaitre(i, lat, vitesse)
+      return null
+    }
+    const derriere = (i - this.s + n) % n, estDerriere = derriere < n / 2, dist = estDerriere ? derriere * this.ecart : -((this.s - i + n) % n) * this.ecart
+    let vCible = Math.max(14, vitesse + (this.type === 'moto' ? 11 : 8))
+    let evt = estDerriere && dist < 50 ? 'proche' : null
+    if (this.type === 'ambulance' && estDerriere && dist < 40 && lat < 1.2) {
+      if (dist < 12) vCible = Math.min(vCible, vitesse) // bloquée derrière toi
+      this.tempsGene += dt
+      if (this.tempsGene > 4 && !this.fauteFaite) { this.fauteFaite = true; evt = 'gene' }
+    }
+    this.v += Math.max(-8 * dt, Math.min(5 * dt, vCible - this.v))
+    this.s = (this.s + (this.v * dt) / this.ecart) % n
+    if (!estDerriere && -dist > 70) { this.actif = false; return null } // partie loin devant
+    const [ax, az] = this.position()
+    if (!this.choque && Math.hypot(ax - x, az - z) < (this.type === 'moto' ? 1.6 : 2.4)) { this.choque = true; return 'choc' }
+    return evt
+  }
+}
+
 /** Chauffard au choix sur l'accueil (null = pas de chauffard). */
 export const CHAUFFARDS = {
   aucun: null, lent: { vitesse: 8, lateral: 1.2 }, normal: { vitesse: 12, lateral: 2.2 },
@@ -459,6 +519,9 @@ export class Moniteur {
       }
       if (p.type === 'radar' && franchit(p.i) && kmh > limite + this.tolerance) {
         nouvelles.push(this.faute(`📸 Flashé par le radar : ${Math.round(kmh)} km/h pour ${limite}`, 2))
+      }
+      if (p.type === 'bus_scolaire' && franchit(p.i) && kmh > 30) {
+        nouvelles.push(this.faute(`Bus scolaire dépassé à ${Math.round(kmh)} km/h : 30 maximum (enfants)`, 2))
       }
       if (p.type === 'cedez' && franchit(p.i) && kmh > 20) {
         nouvelles.push(this.faute(`Cédez le passage à ${Math.round(kmh)} km/h : 20 maximum`, 2))

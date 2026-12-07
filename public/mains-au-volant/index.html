@@ -109,6 +109,62 @@
     #accueil .boite { max-width: 640px; }
     #code { position: absolute; inset: 0; background: #000a; display: grid; place-items: center; z-index: 5; }
     #code[hidden], #permis[hidden], #salon[hidden] { display: none; }
+    /* Rétroviseur, clignotants, après l'examen, replay, son */
+    .hud .cligno { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font-size: 40px; color: #ffb000; text-shadow: 0 0 8px #000; }
+    .hud .cligno:empty { display: none; }
+    #retro { position: absolute; left: 50%; display: none; border: 4px solid #222; border-radius: 14px; box-shadow: 0 4px 12px #0008; pointer-events: none; z-index: 1; }
+    body.avec-retro #retro { display: block; }
+    body.avec-retro .hud .conseil { top: 196px; }
+    body.avec-retro .hud .alerte { top: 42%; }
+    body.avec-retro #bouton-pause { top: auto; bottom: 150px; left: 12px; transform: none; }
+    body.en-replay #huds, body.en-replay #bouton-pause, body.en-replay #retro, body.en-replay #pip, body.en-replay #bouton-son { display: none !important; }
+    #bouton-son[hidden] { display: none; }
+    #bouton-son { position: absolute; left: 120px; bottom: 145px; z-index: 3; font-size: 22px; width: 48px; height: 48px; border-radius: 50%; border: 2px solid #fff; background: #000a; color: #fff; cursor: pointer; }
+    #bouton-son:focus-visible { outline: 3px solid #ffd84a; }
+    #apres-examen { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 4; background: #fff; color: #1d2333; border-radius: 14px; padding: 10px 14px; box-shadow: 0 6px 20px #0008; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+    #apres-examen[hidden], #replay[hidden], #fenetre[hidden] { display: none; }
+    #apres-examen button, #replay button { font: inherit; font-weight: 700; padding: 8px 14px; border: 0; border-radius: 10px; background: #1f5fd3; color: #fff; cursor: pointer; }
+    #apres-examen button.discret, #replay button.discret { background: #e4e7ee; color: #1d2333; }
+    #replay { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(720px, 94%); z-index: 4; background: #000c; border-radius: 14px; padding: 10px 14px; }
+    #replay-info { margin: 0 0 8px; font-size: 16px; }
+    #replay .piste-replay { height: 6px; background: #fff3; border-radius: 3px; margin-bottom: 8px; }
+    #replay-barre { height: 100%; width: 0; background: #ffd84a; border-radius: 3px; }
+    /* Fenêtre commune : quiz, tableau de bord, classement, entraînement */
+    #fenetre { position: absolute; inset: 0; background: #000b; display: grid; place-items: center; z-index: 7; }
+    #fenetre .boite { background: #fff; color: #191919; border-radius: 16px; padding: 18px 22px; width: min(760px, 94vw); max-height: 90vh; overflow: auto; text-align: left; }
+    #fenetre .entete { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    #fenetre h2 { margin: 0; font-size: 22px; }
+    #fenetre h3 { margin: 18px 0 4px; font-size: 16px; }
+    #fenetre button { font: inherit; font-weight: 600; padding: 8px 14px; border: 1px solid #c2c2c2; border-radius: 10px; background: #fff; color: #191919; cursor: pointer; margin: 3px; }
+    #fenetre button:focus-visible { outline: 3px solid #1f5fd3; outline-offset: 1px; }
+    #fenetre button:disabled { opacity: .55; cursor: default; }
+    #fenetre .petit { color: #666; font-size: 14px; margin: 4px 0; }
+    #fenetre .vide { color: #666; font-style: italic; }
+    #fenetre .gros { font-size: 28px; font-weight: 700; margin: 6px 0; }
+    #fenetre .onglets { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
+    #fenetre .onglet.actif { background: #1f5fd3; color: #fff; border-color: #1f5fd3; }
+    #fenetre .quiz-panneau { display: block; width: 120px; height: 120px; margin: 8px auto; }
+    #fenetre .quiz-question { font-size: 19px; font-weight: 700; }
+    #fenetre .quiz-choix { display: grid; gap: 6px; }
+    #fenetre .quiz-choix button { text-align: left; padding: 10px 14px; margin: 0; }
+    #fenetre .quiz-choix button:disabled { opacity: 1; }
+    #fenetre .quiz-choix button.bonne { background: #def5e3; border-color: #1a7f37; }
+    #fenetre .quiz-choix button.fausse { background: #fde2e2; border-color: #c62828; }
+    #fenetre .quiz-explication { min-height: 1.4em; }
+    #fenetre .quiz-fin { text-align: center; }
+    #fenetre .tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 10px 0; }
+    #fenetre .tuile { background: #f3f5f9; border-radius: 12px; padding: 10px; }
+    #fenetre .tuile b { display: block; font-size: 26px; }
+    #fenetre .tuile span { color: #666; font-size: 13px; }
+    #fenetre table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 6px 0; }
+    #fenetre th, #fenetre td { border-bottom: 1px solid #e7e7e7; padding: 5px 8px; text-align: left; }
+    #fenetre tr.moi { background: #fff6d6; font-weight: 700; }
+    #fenetre details { margin: 4px 0 8px; font-size: 14px; }
+    #fenetre .ent-haut { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+    #fenetre #ent-video { width: 320px; max-width: 100%; border-radius: 10px; background: #000; }
+    #fenetre .confusion td { text-align: center; }
+    #fenetre .confusion td.diag { background: #def5e3; font-weight: 700; }
+    #fenetre .confusion td.erreur { background: #fde2e2; }
     #salon { position: absolute; inset: 0; background: #000b; display: grid; place-items: center; z-index: 6; }
     #salon .boite { background: #fff; color: #13285c; border-radius: 18px; padding: 22px 26px; width: min(560px, 92vw); max-height: 92vh; overflow: auto; }
     #salon h2 { margin: 0 0 6px; } #salon h3 { margin: 14px 0 4px; } #salon .petit { font-size: 14px; margin: 0 0 8px; }
@@ -150,7 +206,26 @@
   <div id="aide" class="ombre"></div>
   <div id="vision" class="ombre"></div>
   <canvas id="pip" width="320" height="240" hidden></canvas>
+  <div id="retro" aria-hidden="true"></div>
   <div id="message"></div>
+  <button id="bouton-son" type="button" hidden>🔊</button>
+  <div id="apres-examen" hidden role="group" aria-label="Après l'examen">
+    <button id="apres-revoir" type="button">🎬 Revoir ma conduite</button>
+    <button id="apres-quiz" type="button">🧠 Quiz du code</button>
+    <button id="apres-bilan" type="button">📊 Mon bilan</button>
+    <button id="apres-fermer" type="button" class="discret" aria-label="Fermer">✕</button>
+  </div>
+  <div id="replay" hidden role="group" aria-label="Revoir ma conduite">
+    <p id="replay-info" aria-live="polite"></p>
+    <div class="piste-replay"><div id="replay-barre"></div></div>
+    <button id="replay-debut" type="button" class="discret">⏮ Début</button>
+    <button data-vitesse="2" type="button" class="discret">×2</button><button data-vitesse="4" type="button" class="discret">×4</button><button data-vitesse="8" type="button" class="discret">×8</button>
+    <button id="replay-fermer" type="button">✕ Fermer (Échap)</button>
+  </div>
+  <div id="fenetre" hidden role="dialog" aria-modal="true" aria-labelledby="fenetre-titre">
+    <div class="boite"><div class="entete"><h2 id="fenetre-titre"></h2><button id="fermer-fenetre" type="button">✕ Fermer</button></div>
+      <div id="fenetre-corps"></div></div>
+  </div>
   <div id="flash"></div>
   <button id="bouton-pause" type="button" hidden>⏸ Pause</button>
   <div id="pause" hidden>
@@ -193,6 +268,7 @@
       <fieldset style="border:0;font-size:18px">
         <label style="display:inline;margin:0 10px"><input type="radio" name="mode" id="mode-auto" checked /> 🚦 Auto-école (panneaux, moniteur, permis)</label>
         <label style="display:inline;margin:0 10px"><input type="radio" name="mode" id="mode-course" /> 🏁 Course (dérive, nitro)</label>
+        <label style="display:inline;margin:0 10px"><input type="radio" name="mode" id="mode-creneau" /> 🅿️ Créneau (se garer)</label>
       </fieldset>
       <div id="categories" role="group" aria-label="Catégorie du permis"></div>
       <div id="niveaux" role="group" aria-label="Niveau de l'auto-école"></div>
@@ -218,7 +294,11 @@
       <label>Ton prénom (pour ton permis) : <input id="prenom" maxlength="20" autocomplete="given-name" style="font-size:16px;border-radius:6px;padding:3px 8px;border:0" /></label>
       <button id="ouvrir-permis" type="button" style="background:#f9d3e0">🪪 Mon permis</button>
       <button id="ouvrir-code" type="button" style="background:#1f5fd3;color:#fff">📖 Apprendre le code de la route</button><br>
-      <button id="solo">▶ Jouer</button>
+      <button id="solo">▶ Jouer</button><br>
+      <button id="ouvrir-quiz" type="button">🧠 Quiz du code</button>
+      <button id="ouvrir-bilan" type="button">📊 Mon tableau de bord</button>
+      <button id="ouvrir-classement" type="button">🏆 Classement</button>
+      <button id="ouvrir-entrainement" type="button">🤖 Entraîner mes gestes</button>
       <fieldset id="distance-bloc">
         <legend>🌐 Jouer à plusieurs (chacun sur son écran)</legend>
         <button id="creer-salle" type="button">➕ Créer une salle et inviter</button>

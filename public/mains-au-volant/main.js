@@ -1,10 +1,14 @@
 // Mains au Volant, version navigateur : Three.js (3D) + MediaPipe (mains). Logique dans logique.js.
 import * as THREE from 'three'
 import {
-  ANGLE_MAX_VOLANT, Classifieur, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, latPieton, latPietonFeu, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
+  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
+import { son, demarrerSon, basculerSon, majMoteur, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
+import { typeFaute, ajouterExamen, lireHistorique, resumer, svgBarres, svgCourbe, tableau, TYPES_FAUTES } from './bilan.js'
+import { tirerQuiz, noterQuiz, lireQuiz, REUSSITE_QUIZ, QUESTIONS_PAR_QUIZ } from './quiz.js'
+import { ReseauGestes, normaliser, separer, evaluer, GESTES_IA, NOMS_GESTES } from './reseau.js'
 
 // Servis depuis ce dossier (vendor/) : ~18 Mo qu'on ne retélécharge pas à chaque partie.
 const MP = './vendor'
@@ -373,7 +377,10 @@ function texturePanneau(p) {
     g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill()
     g.strokeStyle = '#d31f1f'; g.lineWidth = 14; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke()
     g.fillStyle = '#111'; g.font = 'bold 52px Arial'; g.fillText(String(p.valeur), 64, p.ecole ? 58 : 68)
-    if (p.ecole) { g.font = 'bold 15px Arial'; g.fillText('ÉCOLE', 64, 92) }
+    if (p.ecole || p.marche) { g.font = 'bold 15px Arial'; g.fillText(p.ecole ? 'ÉCOLE' : 'MARCHÉ', 64, 92) }
+  } else if (p.type === 'bus_scolaire') { // carré jaune « transport d'enfants »
+    g.fillStyle = '#f5c400'; g.fillRect(4, 4, 120, 120); g.strokeStyle = '#111'; g.lineWidth = 4; g.strokeRect(8, 8, 112, 112)
+    g.font = '54px Arial'; g.fillText('🚸', 64, 52); g.fillStyle = '#111'; g.font = 'bold 16px Arial'; g.fillText('BUS', 64, 96); g.fillText('SCOLAIRE', 64, 113)
   } else if (p.type === 'cedez') { // triangle pointe en bas
     g.fillStyle = '#fff'; g.strokeStyle = '#d31f1f'; g.lineWidth = 14; g.lineJoin = 'round'; g.beginPath()
     g.moveTo(10, 16); g.lineTo(118, 16); g.lineTo(64, 116); g.closePath(); g.fill(); g.stroke()
@@ -584,11 +591,131 @@ function majFeux(t) {
   }
 }
 
+/* ---------- Situations réelles et ville ---------- */
+/** Point du circuit : avance s (m) le long de la route et décalage lat (m) depuis le centre, au point i. */
+function repere(i, s = 0, lat = 0) {
+  const k = ((i % piste.n) + piste.n) % piste.n, s2 = P[(k + 1) % piste.n], tx = s2[0] - P[k][0], tz = s2[1] - P[k][1], l = Math.hypot(tx, tz)
+  return { x: P[k][0] + (tx / l) * s + N[k][0] * lat, z: P[k][1] + (tz / l) * s + N[k][1] * lat, cap: Math.atan2(tx, tz), tx: tx / l, tz: tz / l }
+}
+const clignotantsDecor = [] // matériaux qui clignotent (feux de détresse du bus, gyrophares de l'ambulance)
+function majClignotantsDecor(t) { const on = Math.floor(t * 3) % 2 === 0; for (const [m, a, b] of clignotantsDecor) m.color.set(on ? a : b) }
+/** Bande au sol sur une portion du circuit seulement (trottoir, marquage). */
+function bandePartielle(debut, longueur, interieur, exterieur, y, couleur) {
+  const pos = []
+  for (let k = 0; k < longueur; k++) {
+    const i = (debut + k) % piste.n, j = (i + 1) % piste.n
+    const c = (q, off) => V3(P[q][0] + N[q][0] * off, y, P[q][1] + N[q][1] * off)
+    const q = [c(i, interieur), c(i, exterieur), c(j, exterieur), c(j, interieur)]
+    for (const v of [q[0], q[1], q[2], q[0], q[2], q[3]]) pos.push(v.x, v.y, v.z)
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals()
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: couleur, side: THREE.DoubleSide })))
+}
+/** Enseigne peinte (texte sur fond coloré). */
+function enseigne(texte, fond, encre = '#fff') {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64
+  const c = cv.getContext('2d'); c.fillStyle = fond; c.fillRect(0, 0, 256, 64); c.fillStyle = encre; c.font = 'bold 34px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(texte, 128, 34)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  return new THREE.MeshBasicMaterial({ map: t })
+}
+/** Objet posé au bord de la route, tourné vers elle, avec une boîte de collision. */
+function poserBord(obj, i, s, lat, { dl = 0, dp = 0, face = true } = {}) {
+  const r = repere(i, s, lat)
+  obj.position.copy(V3(r.x, 0, r.z)); obj.rotation.y = -r.cap + (face && lat < 0 ? Math.PI : 0)
+  scene.add(obj)
+  if (dl) solides.push({ x: r.x, z: r.z, dl, dp, angle: r.cap })
+  return r
+}
+
+/** Bus scolaire jaune arrêté sur le bas-côté, feux de détresse, enfants à la porte. */
+function construireBus(i) {
+  const bus = vehicule3d('D', '#f5c400'); scene.remove(bus)
+  const panneau = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 2.2), enseigne('ÉCOLE', '#111', '#f5c400'))
+  panneau.position.set(1.28, 3.1, 0); bus.add(panneau)
+  for (const [x, z] of [[-1.2, 5.28], [1.2, 5.28], [-1.2, -5.28], [1.2, -5.28]]) {
+    const m = new THREE.MeshBasicMaterial({ color: '#ffb000' }), l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.25, 0.06), m)
+    l.position.set(x, 1.1, z); bus.add(l); clignotantsDecor.push([m, '#ffb000', '#4a3000'])
+  }
+  poserBord(bus, i, 6, W - 0.2, { dl: 5.3, dp: 1.3, face: false })
+  for (let k = 0; k < 3; k++) { // enfants en uniforme, sur le trottoir près de la porte
+    const e = modelePieton('#f2f2f2', '#2b6fd6', '#111'); e.g.scale.setScalar(0.65)
+    const r = repere(i, 9 + k * 0.8, W + 1.6 + (k % 2) * 0.5); e.g.position.copy(V3(r.x, 0, r.z))
+  }
+}
+
+/** Marché au bord de la route : étals avec parasols, fruits, et des piétons qui traversent. */
+function construireMarche(debut, longueur = 26) {
+  const toiles = ['#e0662b', '#1f8a5a', '#f5c400', '#2b6fd6', '#d9482b', '#8a3fb8']
+  for (let k = 0; k < longueur; k += 3) for (const cote of [1, -1]) {
+    if ((k / 3 + (cote > 0 ? 0 : 1)) % 3 === 2) continue
+    const etal = new THREE.Group(), m = (c) => new THREE.MeshLambertMaterial({ color: c })
+    const table = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.8, 1.2), m('#8a6a48')); table.position.y = 0.4
+    const toile = new THREE.Mesh(new THREE.ConeGeometry(1.9, 0.7, 4), m(toiles[(k + (cote > 0 ? 0 : 3)) % toiles.length])); toile.position.y = 2.5; toile.rotation.y = Math.PI / 4
+    const mat = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2), m('#59606a')); mat.position.y = 1.2
+    etal.add(table, toile, mat)
+    for (let f = 0; f < 5; f++) { const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), m(['#f5c400', '#e0662b', '#3c8a34', '#d9482b'][(f + k) % 4])); fruit.position.set(-0.8 + f * 0.4, 0.92, (f % 2) * 0.3 - 0.15); etal.add(fruit) }
+    poserBord(etal, debut + k, 0, cote * (W + 2.8), { dl: 1.2, dp: 0.8 })
+    const vendeuse = modelePieton(['#e0662b', '#8a3fb8', '#1f8a5a'][k % 3], '#f5c400', '#d9482b'), r = repere(debut + k, 1.4, cote * (W + 3.9))
+    vendeuse.g.position.copy(V3(r.x, 0, r.z))
+  }
+  // Piétons qui traversent de temps en temps (chacun à son rythme)
+  ;[[5, 0, 1], [11, 9, -1], [17, 17, 1], [22, 25, -1]].forEach(([k, debutT, sens], q) => {
+    const h = [['#d9482b', '#14324f', '#ffd400'], ['#2b6fd6', '#f2c14e', '#d9482b'], ['#ffffff', '#1f8a5a', '#e0662b'], ['#8a3fb8', '#f5c400', '#1fbf4a']][q]
+    pietons.push({ i: (debut + k) % piste.n, lat: (t) => latTraversee(t, { periode: 22 + q * 3, debut: debutT, duree: 5, sens }), avance: 0, ...modelePieton(...h) })
+  })
+}
+
+/** Ville façon Abidjan : trottoirs, boutiques et maquis colorés, gbakas et taxis garés. */
+const BOUTIQUES = [['MAQUIS', '#d9482b'], ['BOUTIQUE', '#2b6fd6'], ['PHARMACIE', '#1f8a5a'], ['COIFFURE', '#8a3fb8'], ['ATTIÉKÉ', '#e0662b'], ['CABINE', '#14324f'], ['ALIMENTATION', '#b07a1a'], ['GARBA', '#1f5fd3']]
+function construireVille(debut, longueur) {
+  for (const cote of [1, -1]) {
+    bandePartielle(debut, longueur, cote * (W + 0.15), cote * (W + 2.6), 0.13, '#b9b4aa') // trottoir
+    bandePartielle(debut, longueur, cote * (W + 0.05), cote * (W + 0.3), 0.16, '#e8e2d4') // bordure
+  }
+  const murs = ['#f2efe6', '#e9d8a6', '#e8b4a0', '#a7c7e7', '#f0c75e', '#d98e5f', '#cfe3c8']
+  for (let k = 0, q = 0; k < longueur; k += 4, q++) for (const cote of [1, -1]) {
+    const h = 3.2 + ((q * 7 + (cote > 0 ? 0 : 3)) % 4) * 1.1, largeur = 6.5, prof = 5
+    const g = new THREE.Group()
+    const corps = new THREE.Mesh(new THREE.BoxGeometry(largeur, h, prof), new THREE.MeshLambertMaterial({ color: murs[(q + (cote > 0 ? 0 : 2)) % murs.length] })); corps.position.y = h / 2
+    const toit = new THREE.Mesh(new THREE.BoxGeometry(largeur + 0.4, 0.25, prof + 0.4), new THREE.MeshLambertMaterial({ color: '#7d838a' })); toit.position.y = h + 0.12
+    const [nom, couleur] = BOUTIQUES[(q * 2 + (cote > 0 ? 0 : 1)) % BOUTIQUES.length]
+    const pancarte = new THREE.Mesh(new THREE.BoxGeometry(largeur * 0.8, 0.9, 0.12), enseigne(nom, couleur)); pancarte.position.set(0, 2.9, -prof / 2 - 0.08)
+    const porte = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 0.1), new THREE.MeshLambertMaterial({ color: '#5a3a22' })); porte.position.set(0, 1.1, -prof / 2 - 0.05)
+    const auvent = new THREE.Mesh(new THREE.BoxGeometry(largeur * 0.9, 0.12, 1.4), new THREE.MeshLambertMaterial({ color: couleur })); auvent.position.set(0, 2.35, -prof / 2 - 0.7)
+    g.add(corps, toit, pancarte, porte, auvent)
+    g.rotation.y = Math.PI // la façade (−z local) regarde la route
+    const conteneur = new THREE.Group(); conteneur.add(g)
+    poserBord(conteneur, debut + k, 0, cote * (W + 6.2), { dl: largeur / 2, dp: prof / 2 })
+  }
+  // Véhicules garés le long du trottoir : gbaka (minibus vert et jaune) et taxis orange
+  for (let k = 3, q = 0; k < longueur - 3; k += 9, q++) {
+    const gbaka = q % 2 === 0
+    const v = gbaka ? vehicule3d('D', '#1f8a5a') : modeleTaxi(); scene.remove(v)
+    if (gbaka) { v.scale.set(0.8, 0.8, 0.55); const b = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.35, 10.6), new THREE.MeshLambertMaterial({ color: '#f5c400' })); b.position.y = 1.4; v.add(b) }
+    poserBord(v, debut + k, 0, -(W + 1.5), { dl: gbaka ? 3 : 2.3, dp: 1.1, face: false }) // garé sur le trottoir d'en face, comme souvent
+  }
+}
+
+/** Ambulance blanche, croix rouge, gyrophares bleus. */
+function modeleAmbulance() {
+  const g = vehicule3d('C', '#ffffff'); scene.remove(g)
+  g.scale.set(0.85, 0.8, 0.6)
+  const croix = new THREE.Mesh(new THREE.BoxGeometry(2.45, 1.2, 1.2), enseigne('✚ SAMU', '#ffffff', '#d31f1f')); croix.position.set(0, 2.4, -1.2); g.add(croix)
+  for (const x of [-0.6, 0.6]) {
+    const m = new THREE.MeshBasicMaterial({ color: '#2f6bff' }), l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.4), m)
+    l.position.set(x, 3.5, 2.6); g.add(l); clignotantsDecor.push([m, x < 0 ? '#2f6bff' : '#0a1640', x < 0 ? '#0a1640' : '#2f6bff'])
+  }
+  scene.add(g)
+  return g
+}
+
 /** Pose les panneaux, marquages et chantiers du niveau choisi (une fois, au démarrage). */
 function construireParcours(p) {
   parcours = p
 for (const p of parcours.panneaux) {
   if (p.type === 'feu') { construireFeu(p); continue }
+  if (p.type === 'bus_scolaire') construireBus(p.i)
+  if (p.marche) construireMarche(p.i)
   const lat = W + 2.6 // bord droit de la route, dans le sens de circulation
   const base = V3(P[p.i][0] + N[p.i][0] * lat, 0, P[p.i][1] + N[p.i][1] * lat)
   const poteau = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3), poteauMat)
@@ -616,6 +743,11 @@ for (const p of parcours.panneaux) {
     solides.push({ x: P[k][0] + N[k][0] * l, z: P[k][1] + N[k][1] * l, r: 0.6 })
   }
 }
+
+const passages = parcours.panneaux.filter((p) => p.pietons).map((p) => p.i)
+if (passages.length) construireVille(Math.min(...passages) - 14, Math.max(...passages) - Math.min(...passages) + 22)
+const marche = parcours.panneaux.find((p) => p.marche)
+if (marche) construireVille(marche.i - 4, 4) // quelques boutiques à l'entrée du marché
 
 for (const o of parcours.obstacles) {
   const [ox, oz] = positionObstacle(piste, o)
@@ -881,6 +1013,7 @@ function creerHud(gauche, largeur, couleur, deux) {
       <button type="button" class="bascule" aria-pressed="false">⏱ Régulateur<br><b>50 km/h</b><br><small>OFF</small></button>
       <button type="button" class="plus" aria-label="Monter la vitesse du régulateur">+</button>
     </div>
+    <div class="cligno" aria-hidden="true"></div>
     <div class="vitesse"><span class="panneau-limite"></span><span class="rapport"></span><span class="kmh"></span></div>
     <div class="nitro"><div class="plein" style="background:#3fa9f5"></div></div>
     <div class="barres">${[['VOLANT', '#ffa500'], ['GAZ', '#2ecc71'], ['FREIN', '#e74c3c']].map(([n, c]) =>
@@ -891,7 +1024,7 @@ function creerHud(gauche, largeur, couleur, deux) {
   return { tour: q('.tour'), score: q('.score'), place: q('.place'), alerte: q('.alerte'), rapport: q('.rapport'), kmh: q('.kmh'),
     volantSvg: q('.volant'), regul: q('.regul'), regulTexte: q('.regul .bascule'), freinBouton: q('.frein-btn'), ceinture: q('.ceinture'),
     progresTexte: q('.progres-examen .etiquette'), progresBarre: q('.progres-examen .barre-plein'), conseil: q('.conseil'), limite: q('.panneau-limite'),
-    nitro: q('.nitro .plein'), volant: bv, gaz: bg, frein: bf }
+    nitro: q('.nitro .plein'), volant: bv, gaz: bg, frein: bf, cligno: q('.cligno') }
 }
 
 // ?depart=0.5 : départ à mi-tour (sert aux tests, pour aller voir un endroit précis du circuit)
@@ -916,11 +1049,17 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
       ia.attente = 2 + k * 6
       return { ia, modele: modeleTaxi() }
     }),
+    // Ambulance et moto qui arrivent de derrière (auto-école)
+    depasseurs: (autoEcole ? parcours.depasseurs ?? [] : []).map((d) => ({ ia: new Depasseur(piste, d.type, d.declenche), modele: d.type === 'ambulance' ? modeleAmbulance() : vehicule3d('A', '#2b2b2b') })),
+    // Journal de l'examen : trajet (pour le revoir), fautes avec leur position, vitesses, temps de réaction aux feux
+    trace: [], fautesVues: 0, fautesPos: [], sommeKmh: 0, tempsRoule: 0, reactions: [], reaction: null, tTrace: 0, tCligno: 0, etaitTropPres: false,
+    retro: new THREE.PerspectiveCamera(55, 3.3, 0.5, 400),
     regulActif: false, regulCible: 50, freinBouton: false, contreDecor: false, ceinture: false, surDos: false, secousse: 0, // régulateur : vitesse choisie par le joueur
     modele: vehicule3d(categorie, couleur), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
     hud: creerHud(vue[0], vue[1], couleur, deux),
   }
-  if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis]) ajouterPhares(ch.modele) }
+  if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis, ...j.depasseurs]) ajouterPhares(ch.modele) }
+  for (const d of j.depasseurs) d.modele.visible = false
   // Bouton FREIN à l'écran : on appuie (souris ou doigt) tant qu'on veut freiner.
   const fb = j.hud.freinBouton
   fb.onpointerdown = (e) => { j.freinBouton = true; fb.setPointerCapture(e.pointerId) }
@@ -967,6 +1106,7 @@ function changerRapport(j) {
 
 let modeCamera = 'poursuite'
 let autoEcole = true
+let modeCreneau = false, creneau = null // créneau : se garer entre deux voitures
 
 /* Progression : niveau le plus haut débloqué, gardé dans le navigateur. */
 let categorie = 'B', veh = VEHICULES.B
@@ -1008,7 +1148,7 @@ function majJoueur(j, cv, dt) {
   if (police) {
     const d = (police.i - i + piste.n) % piste.n
     if (d > piste.n / 2) { j.controle = null; j.controleFait = false } // police derrière nous : prochain contrôle au tour suivant
-    if (!j.controle && !j.controleFait && d <= 15 && d > 2) j.controle = { depuis: 0, amende: false }
+    if (!j.controle && !j.controleFait && d <= 15 && d > 2) { j.controle = { depuis: 0, amende: false }; sifflet() }
     let cibleAgent = null
     if (j.controle) {
       const ct = j.controle
@@ -1056,7 +1196,8 @@ function majJoueur(j, cv, dt) {
     if (vn < 0) { v.vx -= 1.3 * vn * choc.nx; v.vz -= 1.3 * vn * choc.nz } // rebond amorti
     v.vx *= 0.5; v.vz *= 0.5
     if (!j.contreDecor) {
-      j.secousse = 0.5; j.regulActif = false
+      j.secousse = 0.5; j.regulActif = false; sonChoc()
+      if (modeCreneau) j.touchesCreneau = (j.touchesCreneau ?? 0) + 1
       if (!j.moniteur) { j.combo = 0; j.score = Math.max(0, j.score - 200); j.hud.alerte.textContent = '💥 Choc contre le décor (−200)'; j.messageJusqua = performance.now() + 2000 }
     }
   }
@@ -1080,13 +1221,38 @@ function majJoueur(j, cv, dt) {
     for (const l of tx.modele.userData.detresse) l.material.color.set(arret && Math.floor(tempsJeu * 3) % 2 ? '#ffb000' : '#5a3a00')
     for (const mat of tx.modele.userData.feuxStop) mat.emissiveIntensity = arret ? 4 : 0.8
     if (r === 'choc') {
-      chocTaxi = true; v.vx *= 0.15; v.vz *= 0.15; j.secousse = 0.6; j.regulActif = false
+      chocTaxi = true; v.vx *= 0.15; v.vz *= 0.15; j.secousse = 0.6; j.regulActif = false; sonChoc(); klaxon()
       j.hud.alerte.textContent = '💥 Tu as percuté le taxi ! Garde tes distances.'; j.messageJusqua = performance.now() + 2500
       if (!j.moniteur) { j.combo = 0; j.score = Math.max(0, j.score - 300) }
     } else if (r === 'freine' && performance.now() > j.messageJusqua) {
       j.hud.alerte.textContent = '🚕 Le taxi s’arrête pour un client : FREINE ! (mains ouvertes, ↓ ou bouton FREIN)'; j.messageJusqua = performance.now() + 400
     } else if (r === 'trop_pres') tropPres = true
   }
+  if (tropPres && !j.etaitTropPres) klaxon() // le taxi klaxonne celui qui le colle
+  j.etaitTropPres = tropPres
+
+  // Ambulance (sirène : serre-toi à droite) et moto qui remonte la file (ne te déporte pas)
+  let sirene = null, moto = null
+  const latJ = decalageLateral(piste, i, v.x, v.z)
+  for (const d of j.depasseurs) {
+    const r = d.ia.maj({ x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)) }, dt)
+    d.modele.visible = d.ia.actif
+    if (!d.ia.actif) continue
+    const [dx, dz, dcap] = d.ia.position()
+    d.modele.position.copy(V3(dx, 0, dz)); d.modele.rotation.y = -dcap
+    const dist = Math.hypot(dx - v.x, dz - v.z)
+    if (d.ia.type === 'ambulance') sirene = dist; else moto = dist
+    const amb = d.ia.type === 'ambulance'
+    if (r === 'choc') {
+      v.vx *= 0.3; v.vz *= 0.3; j.secousse = 0.6; sonChoc()
+      j.moniteur?.faute(amb ? 'Collision avec l’ambulance : serre-toi à droite' : 'Choc avec la moto : regarde ton rétro avant de te déporter', 2)
+    } else if (r === 'gene') j.moniteur?.faute('Ambulance gênée : serre-toi à droite pour la laisser passer', 2)
+    else if (r === 'proche' && performance.now() > j.messageJusqua) {
+      j.hud.alerte.textContent = amb ? '🚑 Ambulance derrière toi (rétro) : serre-toi à DROITE et laisse-la passer' : '🏍️ Une moto remonte la file à ta gauche : garde ta trajectoire !'
+      j.messageJusqua = performance.now() + 300
+    }
+  }
+  if (j.num === 0) { majSirene(sirene); majMotoSon(moto) }
 
   // Piéton : si on le touche, la voiture s'arrête net.
   let pietonTouche = false
@@ -1122,11 +1288,21 @@ function majJoueur(j, cv, dt) {
     if (fautes.length) {
       j.hud.alerte.textContent = `✗ ${fautes.at(-1).texte}  (−${fautes.at(-1).retrait} pt)`
       j.messageJusqua = performance.now() + 3500
-      if (fautes.some((f) => f.texte.includes('radar'))) flash()
+      if (fautes.some((f) => f.texte.includes('radar'))) { flash(); declic() }
     } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? 'Permis perdu ! Touche N pour recommencer.' : ''
     if (m.controle === 'ok') {
       m.controle = null
       j.hud.alerte.textContent = `👮🏾 Contrôle OK : ${equip().nom} en place. Bonne route !`; j.messageJusqua = performance.now() + 3000
+    }
+    // Journal : chaque faute (même celles de la police ou des dépasseurs) avec l'endroit où elle a eu lieu
+    while (j.fautesVues < m.fautes.length) { const f = m.fautes[j.fautesVues++]; j.fautesPos.push({ ...f, type: typeFaute(f.texte), x: v.x, z: v.z, k: j.trace.length }) }
+    if (kmh > 3) { j.sommeKmh += kmh * dt; j.tempsRoule += dt }
+    // Temps de réaction : le feu devant (moins de 60 m) passe à l'orange ou au rouge → combien de temps avant de freiner ?
+    const feuDevant = parcours.panneaux.find((p) => p.type === 'feu' && ((p.i - i + piste.n) % piste.n) * ECART < 60 && ((p.i - i + piste.n) % piste.n) > 0)
+    if (feuDevant && !j.reaction && kmh > 10 && etatFeu(tempsJeu + (feuDevant.decalage ?? 0)) !== 'vert' && j.feuMesure !== feuDevant) j.reaction = { t0: tempsJeu, feu: feuDevant }
+    if (j.reaction) {
+      if (c.frein > 0.3) { j.reactions.push(Math.min(3, tempsJeu - j.reaction.t0)); j.feuMesure = j.reaction.feu; j.reaction = null }
+      else if (!feuDevant || tempsJeu - j.reaction.t0 > 3) { j.feuMesure = j.reaction.feu; j.reaction = null } // passé sans freiner : pas de mesure
     }
     const prochain = m.prochainPanneau(i)
     const devant = (o) => (o.i - i + piste.n) % piste.n
@@ -1164,7 +1340,7 @@ function majJoueur(j, cv, dt) {
   if (j.modele.userData.corps) j.modele.userData.corps.rotation.z = c.volant * 0.35 * Math.min(1, vitesse(v) / 8) // la moto se penche
   const [ax, az] = avant(v)
   if (modeCamera === 'poursuite') {
-    const [dc, hc] = CAMERAS[categorie]
+    const [dc, hc] = modeCreneau ? [9, 7.5] : CAMERAS[categorie] // créneau : vue plus haute pour voir la place
     j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), Math.min(1, dt * 5))
     j.cam.lookAt(V3(v.x + ax * 4, 1.2, v.z + az * 4))
     if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.4 }
@@ -1172,6 +1348,22 @@ function majJoueur(j, cv, dt) {
     j.cam.position.copy(V3(v.x + ax * 0.2, 1.6, v.z + az * 0.2))
     j.cam.lookAt(V3(v.x + ax * 10, 1.3, v.z + az * 10))
   }
+
+  // Trajet enregistré 10 fois par seconde (pour « Revoir ma conduite »)
+  j.tTrace += dt
+  if (j.tTrace >= 0.1) { j.tTrace = 0; j.trace.push([+v.x.toFixed(2), +v.z.toFixed(2), +v.cap.toFixed(3), Math.round(kmh)]); if (j.trace.length > 6000) j.trace.shift() }
+  // Rétroviseur : caméra au-dessus du toit, qui regarde derrière
+  j.retro.position.copy(V3(v.x - ax * 0.5, CAMERAS[categorie][1] * 0.45 + 0.9, v.z - az * 0.5))
+  j.retro.lookAt(V3(v.x - ax * 20, 1.0, v.z - az * 20))
+  // Sons : moteur, clignotant quand on tourne franchement
+  const clignote = Math.abs(c.volant) > 0.4 && vitesse(v) > 3
+  if (j.num === 0) {
+    majMoteur(kmh, c.gaz, categorie)
+    j.tCligno += dt
+    if (clignote && j.tCligno > 0.4) { j.tCligno = 0; clignotant() }
+  }
+  j.hud.cligno.textContent = clignote && Math.floor(tempsJeu * 2.5) % 2 ? (c.volant < 0 ? '⬅' : '➡') : ''
+  if (modeCreneau) majCreneau(j, kmh, dt)
 
   const h = j.hud
   // Progression de l'examen en cours : part du tour parcourue (sur les quarts validés) et objectif de points
@@ -1183,7 +1375,7 @@ function majJoueur(j, cv, dt) {
     h.progresBarre.style.background = j.moniteur.points >= niveau.reussite ? '#1fbf4a' : '#e0101a'
   }
   h.tour.innerHTML = `${j.prefixe}TOUR ${j.tours.tours + 1}  ${fmt((performance.now() - j.debutTour) / 1000)}<br>DERNIER ${fmt(j.dernier)}   MEILLEUR ${fmt(j.meilleur)}`
-  if (!j.moniteur) h.score.textContent = `SCORE ${Math.floor(j.score + j.combo).toLocaleString('fr-FR')}`
+  if (!j.moniteur && !modeCreneau) h.score.textContent = `SCORE ${Math.floor(j.score + j.combo).toLocaleString('fr-FR')}`
   // Freinage (mains ouvertes, clavier ou bouton) : feux stop allumés et bouton FREIN qui s'éclaire
   const freine = c.frein > 0.3
   for (const mat of j.modele.userData.feuxStop) mat.emissiveIntensity = freine ? 4 : 0.8
@@ -1222,7 +1414,7 @@ const pip = $('#pip'), ctx = pip.getContext('2d')
 async function demarrerVision(joueurs) {
   vision.commandes = Array.from({ length: joueurs }, commandesVides)
   vision.lisses = Array.from({ length: joueurs }, commandesVides)
-  vision.classifieurs = Array.from({ length: joueurs }, () => new Classifieur())
+  vision.classifieurs = Array.from({ length: joueurs }, () => new Classifieur(reconnaitre))
   vision.nbAvant = Array(joueurs).fill(0)
   try {
     message('Ouverture de la webcam…')
@@ -1326,7 +1518,106 @@ function finExamen(j) {
   } else {
     message(`${j.prefixe}Examen ${niveau.nom} raté : ${pts}/${POINTS_PERMIS}, il fallait ${niveau.reussite}.\nNouvel essai sur ce tour.`, 7000)
   }
+  // Historique (tableau de bord), trajet à revoir, classement
+  ajouterExamen(localStorage, {
+    date: new Date().toLocaleDateString('fr-FR'), cat: categorie, niveau: niveau.id, points: pts,
+    vitesseMoy: j.tempsRoule > 5 ? Math.round(j.sommeKmh / j.tempsRoule) : null, reactions: j.reactions.map((r) => +r.toFixed(2)),
+    fautes: j.fautesPos.map(({ texte, retrait, type }) => ({ texte, retrait, type })),
+  })
+  dernierTour = { trace: j.trace, fautes: j.fautesPos }
+  envoyerScore({ nom: nomJoueur(), cat: categorie, niveau: niveau.id, points: pts, temps: Math.round(j.dernier ?? 0) })
+  Object.assign(j, { trace: [], fautesPos: [], fautesVues: 0, sommeKmh: 0, tempsRoule: 0, reactions: [] })
+  $('#apres-examen').hidden = false
+  clearTimeout(finExamen.minuterie); finExamen.minuterie = setTimeout(() => ($('#apres-examen').hidden = true), 15000)
   j.moniteur = new Moniteur(parcours, piste.n, niveau.tolerance, veh)
+}
+let dernierTour = null
+
+/* ---------- Revoir sa conduite : le dernier tour en accéléré, vu de haut, fautes marquées sur la route ---------- */
+let replay = null
+function etiquetteFaute(texte) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96
+  const c = cv.getContext('2d'); c.fillStyle = '#d31f1fee'; c.beginPath(); c.roundRect(4, 8, 504, 80, 16); c.fill()
+  c.fillStyle = '#fff'; c.font = 'bold 30px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'
+  c.fillText(`✗ ${texte.length > 32 ? texte.slice(0, 31) + '…' : texte}`, 256, 49)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false })); sp.scale.set(14, 2.6, 1)
+  return sp
+}
+function revoirConduite() {
+  if (!dernierTour?.trace.length) { message('Rien à revoir pour l’instant : termine d’abord un tour complet.', 3500); return }
+  const fantome = vehicule3d(categorie, '#ff4a1c'), objets = [fantome]
+  for (const f of dernierTour.fautes) {
+    const sp = etiquetteFaute(f.texte); sp.position.copy(V3(f.x, 6, f.z))
+    const rond = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.4, 24), new THREE.MeshBasicMaterial({ color: '#ff2020', side: THREE.DoubleSide }))
+    rond.rotation.x = -Math.PI / 2; rond.position.copy(V3(f.x, 0.2, f.z))
+    scene.add(sp, rond); objets.push(sp, rond)
+  }
+  replay = { trace: dernierTour.trace, fautes: dernierTour.fautes, k: 0, vitesse: 4, objets, fantome, cam: new THREE.PerspectiveCamera(50, 1, 0.5, 1500) }
+  const [x, z] = replay.trace[0]; replay.cam.position.copy(V3(x, 40, z))
+  enPause = true; $('#apres-examen').hidden = true; $('#replay').hidden = false; document.body.classList.add('en-replay')
+}
+function majReplay(dt) {
+  const r = replay
+  r.k = Math.min(r.trace.length - 1, r.k + dt * 10 * r.vitesse)
+  const [x, z, cap, kmh] = r.trace[Math.floor(r.k)], ax = Math.sin(cap), az = Math.cos(cap)
+  r.fantome.position.copy(V3(x, 0, z)); r.fantome.rotation.y = -cap
+  r.cam.position.lerp(V3(x - ax * 18, 34, z - az * 18), Math.min(1, dt * 3)); r.cam.lookAt(V3(x + ax * 8, 0, z + az * 8))
+  const f = r.fautes.filter((q) => q.k <= r.k && r.k - q.k < 40).at(-1)
+  $('#replay-barre').style.width = `${(r.k / Math.max(1, r.trace.length - 1)) * 100}%`
+  $('#replay-info').textContent = `🎬 Ton dernier tour ×${r.vitesse} · ${kmh} km/h · ${r.fautes.length} faute${r.fautes.length > 1 ? 's' : ''}${f ? `  —  ✗ ${f.texte} (−${f.retrait})` : ''}`
+}
+function fermerReplay() {
+  for (const o of replay.objets) scene.remove(o)
+  replay = null; enPause = false; $('#replay').hidden = true; document.body.classList.remove('en-replay')
+}
+
+/* ---------- Créneau : se garer en marche arrière entre deux voitures ---------- */
+function preparerCreneau(j) {
+  const c = 14, latP = W - 1.35
+  for (const [s, couleur] of [[-6.4, '#8d99a6'], [6.4, '#2b6fd6']]) {
+    const auto = voiture3d(couleur), r = repere(c, s, latP)
+    auto.position.copy(V3(r.x, 0, r.z)); auto.rotation.y = -r.cap
+    solides.push({ x: r.x, z: r.z, dl: 2.25, dp: 0.95, angle: r.cap })
+  }
+  const blanc = new THREE.MeshBasicMaterial({ color: '#ffffff' }), ligne = (s, lat, ls, ll) => {
+    const r = repere(c, s, lat), m = new THREE.Mesh(new THREE.BoxGeometry(ll, 0.02, ls), blanc)
+    m.position.copy(V3(r.x, 0.06, r.z)); m.rotation.y = -r.cap; scene.add(m)
+  }
+  ligne(-3.9, latP, 0.15, 2.3); ligne(3.9, latP, 0.15, 2.3); ligne(0, latP - 1.15, 7.8, 0.15) // cadre de la place
+  bandePartielle(c - 12, 24, W + 0.15, W + 2.6, 0.13, '#b9b4aa') // trottoir
+  const centre = repere(c, 0, latP), depart = repere(c, -30, 3)
+  Object.assign(j.v, { x: depart.x, z: depart.z, cap: depart.cap, vx: 0, vz: 0, rapport: 'D' })
+  j.touchesCreneau = 0
+  creneau = { c, centre, immobile: 0, debut: 0, fini: false }
+}
+function majCreneau(j, kmh, dt) {
+  const k = creneau, v = j.v
+  const dx = v.x - k.centre.x, dz = v.z - k.centre.z
+  const ds = dx * k.centre.tx + dz * k.centre.tz, dl = dx * N[k.c][0] + dz * N[k.c][1] // le long de la route ; vers le trottoir (+)
+  const angle = Math.atan2(Math.sin(v.cap - k.centre.cap), Math.cos(v.cap - k.centre.cap))
+  if (!k.debut && kmh > 1) k.debut = tempsJeu
+  const t = k.debut ? tempsJeu - k.debut : 0
+  const dedans = Math.abs(ds) < 1.6 && Math.abs(dl) < 0.75 && Math.abs(angle) < 0.21
+  k.immobile = dedans && kmh < 1 ? k.immobile + dt : 0
+  j.hud.score.textContent = k.fini ? k.resultat : `🅿️ CRÉNEAU  ·  ${fmt(t)}  ·  contacts ${j.touchesCreneau}`
+  if (k.fini) return
+  j.hud.conseil.textContent = dedans ? '✅ Tu es dans la place : freine et reste immobile 2 secondes.'
+    : v.rapport === 'D' && ds < 5.5 ? '1️⃣ Avance doucement et arrête-toi à hauteur de la voiture bleue (la place est à ta droite).'
+    : v.rapport === 'D' ? '2️⃣ Arrêté·e ? Passe la marche arrière : touche G, ou les deux pouces vers le bas 👎.'
+    : dl < -1.3 ? '3️⃣ Recule doucement en braquant à DROITE, vers le trottoir. Surveille la voiture grise derrière.'
+    : dl < -0.4 ? '4️⃣ L’arrière est entré : braque à GAUCHE pour redresser la voiture.'
+    : '5️⃣ Ajuste : avance (pouces en haut 👍 ou G) ou recule pour te centrer entre les deux voitures.'
+  if (k.immobile > 1.5) {
+    k.fini = true
+    const pts = Math.max(0, 12 - 2 * j.touchesCreneau - (t > 90 ? 2 : 0) - (Math.abs(angle) > 0.1 ? 1 : 0))
+    k.resultat = `🅿️ CRÉNEAU RÉUSSI  ·  ${pts}/12  ·  ${fmt(t)}`
+    const meilleur = Math.max(pts, Number(localStorage.getItem('mains-au-volant-creneau')) || 0)
+    localStorage.setItem('mains-au-volant-creneau', String(meilleur))
+    j.hud.conseil.textContent = ''
+    message(`🅿️ Créneau réussi : ${pts}/12 en ${fmt(t)}, ${j.touchesCreneau} contact${j.touchesCreneau > 1 ? 's' : ''} (−2 chacun).\nMeilleur score : ${meilleur}/12. Touche N pour recommencer, Échap pour le menu.`, 9000)
+    envoyerScore({ nom: nomJoueur(), cat: categorie, niveau: 'creneau', points: pts, temps: Math.round(t) })
+  }
 }
 
 const conseilFeu = (etat) => ({
@@ -1411,6 +1702,10 @@ function etiquetteNom(texte, couleur) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false })); sp.scale.set(4, 1, 1); sp.position.y = 3.6
   return sp
 }
+/* Serveur des salles et du classement : serveur.py en local ; en ligne (GitHub Pages), le serveur hébergé ci-dessous. */
+const SERVEUR_EN_LIGNE = '' // à remplir après l'hébergement, ex. 'https://mains-au-volant.onrender.com/'
+const SERVEUR = location.hostname.endsWith('github.io') ? SERVEUR_EN_LIGNE : ''
+const api = (chemin) => `${SERVEUR}${chemin}`
 const idReseau = Math.random().toString(36).slice(2, 10)
 const nomJoueur = () => localStorage.getItem('mains-au-volant-prenom') || 'Pilote'
 const CODE_LETTRES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // sans O/0 ni I/1, qu'on confond à l'oral
@@ -1418,7 +1713,7 @@ const nouveauCode = () => Array.from({ length: 4 }, () => CODE_LETTRES[Math.floo
 const nettoyerCode = (c) => String(c).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
 /** Envoie mon état au serveur ; reçoit les autres joueurs, l'heure du départ commun et l'écart d'horloge avec le serveur. */
 async function envoyerSalle(salle, etat) {
-  const r = await fetch('salle', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const r = await fetch(api('salle'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ salle, id: idReseau, nom: nomJoueur(), cat: categorie, ...etat }) })
   if (!r.ok) throw new Error(r.status)
   const rep = await r.json()
@@ -1430,8 +1725,8 @@ async function ouvrirSalon(code) {
   const salle = nettoyerCode(code) || nouveauCode()
   history.replaceState(null, '', `?salle=${salle}`)
   $('#salon').hidden = false; $('#salon-code').textContent = salle
-  const info = await fetch('adresse').then((r) => r.json()).catch(() => ({ reseau: false }))
-  const lien = `${info.reseau ? info.url : location.origin}${location.pathname}?salle=${salle}`
+  const info = await fetch(api('adresse')).then((r) => r.json()).catch(() => ({ reseau: false }))
+  const lien = `${info.url || location.origin}${location.pathname}?salle=${salle}`
   $('#salon-lien').value = lien
   $('#salon-avert').hidden = info.reseau || !/localhost|127\.0\.0\.1/.test(location.hostname)
   let pret = false, lancer = false, parti = false, ids = [idReseau]
@@ -1518,14 +1813,19 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
   const deux = nbJoueurs === 2
   const webcam = $('#webcam').checked // lu avant de retirer l'écran d'accueil qui contient la case
   autoEcole = $('#mode-auto').checked
+  modeCreneau = $('#mode-creneau').checked
   document.body.classList.toggle('auto-ecole', autoEcole)
+  jeuLance = true
+  demarrerSon()
   meteo.nuit = $('#moment').value === 'nuit'
   meteo.pluie = $('#temps').value === 'pluie'
   if (categorie === 'A') paysageMoto() // avant l'ambiance : la nuit et la pluie passent par-dessus
   appliquerAmbiance()
   reglages = { obstacles: Number($('#nb-obstacles').value), typeObstacles: $('#type-obstacles').value, chauffard: CHAUFFARDS[$('#chauffard').value], nbChauffards: Number($('#nb-chauffards').value), nbTaxis: Number($('#nb-taxis').value) }
+  if (modeCreneau) Object.assign(reglages, { obstacles: 0, nbChauffards: 0, chauffard: null, nbTaxis: 0 })
   const complet = genererParcours(piste, { ...niveau, ...reglages })
-  construireParcours(autoEcole ? complet : { panneaux: [], obstacles: complet.obstacles }) // course : chantiers sans panneaux
+  construireParcours(autoEcole ? complet : { panneaux: [], obstacles: modeCreneau ? [] : complet.obstacles }) // course : chantiers sans panneaux
+  majPluieSon(meteo.pluie)
   if (autoEcole) { message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\n${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
   $('#accueil').remove()
   document.body.classList.toggle('deux', deux)
@@ -1535,7 +1835,12 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
   const joueurs = deux
     ? [creerJoueur(0, '#ff4a1c', -3.5, TOUCHES.j1, [0, 0.5], true), creerJoueur(1, '#2f7dff', 3.5, TOUCHES.j2, [0.5, 0.5], true)]
     : [creerJoueur(0, '#ff4a1c', voie, TOUCHES.solo, [0, 1], false)]
-  if (webcam) demarrerVision(nbJoueurs)
+  if (modeCreneau) {
+    preparerCreneau(joueurs[0])
+    message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\nG = marche avant / arrière (ou les deux pouces 👍 / 👎). Chaque contact coûte 2 points.', 7000)
+  }
+  document.body.classList.toggle('avec-retro', retroActif && !deux)
+  if (webcam) { if (vision.detecteur) pip.hidden = false; else demarrerVision(nbJoueurs) } // déjà ouverte par l'entraînement
   const majFantomes = salle && !deux ? lancerReseau(joueurs[0], salle) : null
   let modeVision = true
 
@@ -1543,6 +1848,10 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
     appuyees.add(e.code)
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(e.code)) e.preventDefault()
     if (e.repeat) return
+    if (e.code === 'Escape' && replay) { fermerReplay(); return }
+    if (e.code === 'Escape' && fenetreOuverte()) { fermerFenetre(); return }
+    if (e.code === 'KeyM') { retroActif = !retroActif; document.body.classList.toggle('avec-retro', retroActif && !deux); return }
+    if (e.code === 'KeyN' && modeCreneau) { const d = repere(creneau.c, -30, 3); Object.assign(joueurs[0].v, { x: d.x, z: d.z, cap: d.cap, vx: 0, vz: 0, rapport: 'D' }); Object.assign(creneau, { immobile: 0, debut: 0, fini: false }); joueurs[0].touchesCreneau = 0; message(''); return }
     if (e.code === 'KeyC') modeCamera = modeCamera === 'poursuite' ? 'cockpit' : 'poursuite'
     else if (e.code === 'KeyK') modeVision = !modeVision
     else if (e.code === 'KeyP') basculerPause()
@@ -1564,6 +1873,7 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
 
   let avantT = performance.now()
   $('#bouton-pause').hidden = false
+  $('#bouton-son').hidden = false
   $('#bouton-pause').onclick = (e) => { basculerPause(); e.currentTarget.blur() }
   $('#reprendre').onclick = () => basculerPause()
   $('#menu').onclick = () => { location.href = location.pathname + (salle ? `?salle=${salle}` : '') }
@@ -1577,6 +1887,7 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
     majFeux(tempsJeu)
     majPieton(tempsJeu)
     majGyrophares(tempsJeu)
+    majClignotantsDecor(tempsJeu)
     if (!enPause) {
       const cmd = modeVision && vision.actif ? vision.commandes : joueurs.map(commandesVides)
       joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
@@ -1595,6 +1906,12 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
     // Écran partagé : une caméra par moitié du canevas.
     const L = innerWidth, H = innerHeight
     renderer.setSize(L, H, false)
+    if (replay) { // revoir sa conduite : une seule caméra, vue de haut
+      majReplay(dt)
+      replay.cam.aspect = L / H; replay.cam.updateProjectionMatrix()
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, L, H); renderer.render(scene, replay.cam)
+      return
+    }
     renderer.setScissorTest(true)
     for (const j of joueurs) {
       const x = j.vue[0] * L, w = j.vue[1] * L
@@ -1604,8 +1921,234 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
       renderer.setScissor(x, 0, w, H)
       renderer.render(scene, j.cam)
     }
+    if (retroActif && !deux) dessinerRetro(joueurs[0], L, H)
   })
 }
+
+/* ---------- Rétroviseur : la vue arrière est rendue dans une petite image, puis affichée en miroir en haut de l'écran ---------- */
+let retroActif = true, jeuLance = false
+const retro = { cible: null, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2), quad: null }
+function dessinerRetro(j, L, H) {
+  const rw = Math.round(Math.min(380, L * 0.32)), rh = Math.round(rw / 3.3), haut = 84
+  if (!retro.cible || retro.cible.width !== rw) {
+    retro.cible?.dispose()
+    retro.cible = new THREE.WebGLRenderTarget(rw, rh)
+    if (!retro.quad) { retro.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial()); retro.quad.scale.x = -1; retro.quad.position.z = -1; retro.scene.add(retro.quad) } // scale −1 : image en miroir, comme un vrai rétro
+    retro.quad.material.map = retro.cible.texture; retro.quad.material.needsUpdate = true
+    Object.assign($('#retro').style, { width: `${rw}px`, height: `${rh}px`, top: `${haut}px`, marginLeft: `${-rw / 2}px` })
+  }
+  j.retro.aspect = rw / rh; j.retro.updateProjectionMatrix()
+  j.modele.visible = false // on ne se voit pas soi-même dans le rétro
+  renderer.setRenderTarget(retro.cible); renderer.setScissorTest(false); renderer.setViewport(0, 0, rw, rh)
+  renderer.render(scene, j.retro)
+  renderer.setRenderTarget(null)
+  j.modele.visible = true
+  renderer.setScissorTest(true)
+  const x = Math.round((L - rw) / 2), y = H - haut - rh
+  renderer.setViewport(x, y, rw, rh); renderer.setScissor(x, y, rw, rh)
+  renderer.render(retro.scene, retro.cam)
+}
+
+/* ---------- Fenêtres de l'accueil (et de la pause) : quiz, bilan, classement, entraînement ---------- */
+let pauseAvantFenetre = false, apresFermeture = null
+const fenetreOuverte = () => !$('#fenetre').hidden
+function ouvrirFenetre(titre, html, quandFerme = null) {
+  if (!fenetreOuverte()) { pauseAvantFenetre = enPause; if (jeuLance) enPause = true }
+  apresFermeture = quandFerme
+  $('#fenetre-titre').textContent = titre; $('#fenetre-corps').innerHTML = html
+  $('#fenetre').hidden = false; $('#fermer-fenetre').focus()
+  return $('#fenetre-corps')
+}
+function fermerFenetre() {
+  $('#fenetre').hidden = true; if (jeuLance) enPause = pauseAvantFenetre
+  apresFermeture?.(); apresFermeture = null
+}
+$('#fermer-fenetre').onclick = fermerFenetre
+$('#fenetre').onkeydown = (e) => e.key === 'Escape' && fermerFenetre()
+
+/* Quiz du code : 4 niveaux, 8 questions, 6 bonnes réponses pour débloquer le suivant */
+const imagePanneau = (p) => texturePanneau(p).image.toDataURL()
+function ouvrirQuiz(nv = Math.min(lireQuiz(localStorage).debloque, NIVEAUX.length - 1)) {
+  const etat = lireQuiz(localStorage)
+  const onglets = NIVEAUX.map((n, k) => `<button type="button" class="onglet${k === nv ? ' actif' : ''}" data-nv="${k}" ${k > etat.debloque ? 'disabled' : ''}>${k > etat.debloque ? '🔒' : n.icone} ${n.nom}${etat.meilleurs[k] != null ? ` · ${etat.meilleurs[k]}/${QUESTIONS_PAR_QUIZ}` : ''}</button>`).join('')
+  const corps = ouvrirFenetre('🧠 Quiz du code de la route', `<div class="onglets">${onglets}</div><div id="quiz-zone"></div>`)
+  corps.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => ouvrirQuiz(Number(b.dataset.nv))))
+  const questions = tirerQuiz(nv)
+  let k = 0, bonnes = 0
+  const zone = corps.querySelector('#quiz-zone')
+  const afficher = () => {
+    if (k === questions.length) {
+      const reussi = bonnes >= REUSSITE_QUIZ, debloque = noterQuiz(localStorage, nv, bonnes, NIVEAUX.length)
+      zone.innerHTML = `<div class="quiz-fin"><p class="gros">${reussi ? '🎉' : '📚'} ${bonnes}/${questions.length}</p>
+        <p>${reussi ? (debloque ? `Bravo ! Quiz ${NIVEAUX[nv + 1].nom} débloqué.` : 'Bravo, quiz réussi !') : `Il faut ${REUSSITE_QUIZ}/${questions.length} pour réussir. Relis les explications et réessaie.`}</p>
+        <button type="button" id="quiz-encore">🔁 Recommencer</button> ${debloque ? '<button type="button" id="quiz-suivant">Quiz suivant →</button>' : ''}</div>`
+      zone.querySelector('#quiz-encore').onclick = () => ouvrirQuiz(nv)
+      zone.querySelector('#quiz-suivant')?.addEventListener('click', () => ouvrirQuiz(nv + 1))
+      return
+    }
+    const q = questions[k]
+    zone.innerHTML = `<p class="petit">Question ${k + 1}/${questions.length} · ${bonnes} bonne${bonnes > 1 ? 's' : ''}</p>
+      ${q.panneau ? `<img class="quiz-panneau" src="${imagePanneau(q.panneau)}" alt="Panneau de la question" />` : ''}
+      <p class="quiz-question">${escapeHtml(q.question)}</p>
+      <div class="quiz-choix">${q.choix.map((c, n) => `<button type="button" data-n="${n}">${escapeHtml(c)}</button>`).join('')}</div>
+      <p class="quiz-explication" aria-live="polite"></p>`
+    const boutons = zone.querySelectorAll('.quiz-choix button')
+    boutons[0].focus()
+    boutons.forEach((b) => (b.onclick = () => {
+      const juste = q.choix[Number(b.dataset.n)] === q.bonne
+      if (juste) bonnes++
+      boutons.forEach((x) => { x.disabled = true; if (q.choix[Number(x.dataset.n)] === q.bonne) x.classList.add('bonne') })
+      if (!juste) b.classList.add('fausse')
+      const ex = zone.querySelector('.quiz-explication')
+      ex.innerHTML = `${juste ? '✅ Juste !' : '❌ Pas tout à fait.'} ${escapeHtml(q.explication)} <button type="button" id="quiz-suite">${k + 1 < questions.length ? 'Question suivante →' : 'Voir mon score'}</button>`
+      const suite = ex.querySelector('#quiz-suite'); suite.focus()
+      suite.onclick = () => { k++; afficher() }
+    }))
+  }
+  afficher()
+}
+
+/* Tableau de bord : statistiques et graphiques de progression */
+function ouvrirBilan() {
+  const h = lireHistorique(localStorage), r = resumer(h), st = lireStats()
+  const tuile = (v, l) => `<div class="tuile"><b>${v}</b><span>${l}</span></div>`
+  const barres = TYPES_FAUTES.map(([id, nom]) => ({ etiquette: nom, valeur: r.parType[id] }))
+  const pire = [...barres].sort((a, b) => b.valeur - a.valeur)[0]
+  ouvrirFenetre('📊 Mon tableau de bord', `<div class="tuiles">${tuile(st.examens, 'examens passés')}${tuile(st.reussis, 'réussis')}${tuile(st.km.toFixed(1).replace('.', ','), 'km parcourus')}${tuile(Math.round(st.minutes), 'minutes de conduite')}</div>
+    ${!h.length ? '<p class="vide">Passe un examen (un tour complet en auto-école) : tes graphiques apparaîtront ici.</p>' : `
+    <h3>Tes fautes, par famille</h3>${pire?.valeur ? `<p class="petit">À travailler en priorité : <b>${pire.etiquette}</b>.</p>` : ''}${svgBarres(barres)}
+    ${tableau(['Famille', 'Fautes'], barres.map((b) => [b.etiquette, b.valeur]))}
+    <h3>Points du permis à chaque examen (sur 12)</h3>${svgCourbe(r.points, { yMax: 12, unite: 'pts', decimales: 0 })}
+    ${tableau(['Examen', 'Date', 'Points'], r.points.map((p) => [p.x, p.date ?? '', p.y]))}
+    <h3>Vitesse moyenne (km/h)</h3>${svgCourbe(r.vitesses, { unite: 'km/h', decimales: 0 })}
+    ${tableau(['Examen', 'Vitesse moyenne'], r.vitesses.map((p) => [p.x, p.y]))}
+    <h3>Temps de réaction au feu orange ou rouge (secondes, plus bas = mieux)</h3>${svgCourbe(r.reactions, { unite: 's', decimales: 2 })}
+    ${tableau(['Examen', 'Réaction moyenne (s)'], r.reactions.map((p) => [p.x, p.y.toFixed(2).replace('.', ',')]))}`}`)
+}
+
+/* Classement : meilleurs scores (serveur si disponible, sinon cet appareil) */
+const CLE_CLASSEMENT = 'mains-au-volant-classement'
+function envoyerScore(score) {
+  const local = (() => { try { return JSON.parse(localStorage.getItem(CLE_CLASSEMENT)) || [] } catch { return [] } })()
+  local.push({ ...score, date: new Date().toLocaleDateString('fr-FR') })
+  localStorage.setItem(CLE_CLASSEMENT, JSON.stringify(local.sort((a, b) => b.points - a.points || a.temps - b.temps).slice(0, 50)))
+  fetch(api('classement'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(score) }).catch(() => {})
+}
+async function ouvrirClassement(filtre = 'tous') {
+  let liste = null, source = 'sur le serveur'
+  try { const r = await fetch(api('classement')); if (r.ok && (r.headers.get('content-type') || '').includes('json')) liste = await r.json() } catch { /* hors ligne */ }
+  if (!Array.isArray(liste)) { source = 'sur cet appareil (pas de serveur de classement)'; try { liste = JSON.parse(localStorage.getItem(CLE_CLASSEMENT)) || [] } catch { liste = [] } }
+  const filtres = [['tous', 'Tous'], ...NIVEAUX.map((n) => [n.id, `${n.icone} ${n.nom}`]), ['creneau', '🅿️ Créneau']]
+  const vus = liste.filter((e) => filtre === 'tous' || e.niveau === filtre).slice(0, 20)
+  const nomNiveau = (id) => (id === 'creneau' ? '🅿️ Créneau' : NIVEAUX.find((n) => n.id === id)?.nom ?? id)
+  const corps = ouvrirFenetre('🏆 Classement', `<div class="onglets">${filtres.map(([id, nom]) => `<button type="button" class="onglet${id === filtre ? ' actif' : ''}" data-f="${id}">${nom}</button>`).join('')}</div>
+    <p class="petit">Meilleurs scores ${source}.</p>
+    ${vus.length ? `<table class="classement"><thead><tr><th>#</th><th>Pilote</th><th>Permis</th><th>Épreuve</th><th>Points</th><th>Temps</th><th>Date</th></tr></thead><tbody>
+    ${vus.map((e, k) => `<tr${e.nom === nomJoueur() ? ' class="moi"' : ''}><td>${k < 3 ? ['🥇', '🥈', '🥉'][k] : k + 1}</td><td>${escapeHtml(String(e.nom))}</td><td>${VEHICULES[e.cat]?.icone ?? ''} ${escapeHtml(String(e.cat))}</td><td>${escapeHtml(nomNiveau(e.niveau))}</td><td>${Number(e.points)}/12</td><td>${fmt(Number(e.temps))}</td><td>${escapeHtml(String(e.date ?? ''))}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="vide">Aucun score pour l’instant : passe un examen ou un créneau !</p>'}`)
+  corps.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => ouvrirClassement(b.dataset.f)))
+}
+
+/* Entraîner son propre modèle de gestes (réseau de neurones, dans le navigateur) */
+const CLE_MODELE = 'mains-au-volant-modele', CLE_EXEMPLES = 'mains-au-volant-exemples'
+let modeleGestes = null
+try { const m = JSON.parse(localStorage.getItem(CLE_MODELE)); if (m?.actif) modeleGestes = ReseauGestes.depuisJSON(m.reseau) } catch { /* pas de modèle */ }
+/** Reconnaissance d'un geste : ton modèle s'il est sûr de lui, sinon les règles. */
+const reconnaitre = (p) => { if (!modeleGestes) return parRegles(p); const r = modeleGestes.predire(normaliser(p)); return r.confiance > 0.6 ? r.geste : parRegles(p) }
+async function ouvrirEntrainement() {
+  let exemples = []
+  try { exemples = (JSON.parse(localStorage.getItem(CLE_EXEMPLES)) || []).map((e) => ({ x: Float32Array.from(e.x), y: e.y })) } catch { /* rien */ }
+  const corps = ouvrirFenetre('🤖 Entraîner mon modèle de gestes', `
+    <p class="petit">1. Pour chaque geste, clique « Enregistrer » et fais le geste devant la caméra pendant 3 secondes (bouge un peu la main, essaie les deux mains). 2. Clique « Entraîner ». 3. Active ton modèle pour le jeu.</p>
+    <div class="ent-haut"><canvas id="ent-video" width="320" height="240" aria-label="Webcam avec les points de la main"></canvas>
+      <div><p id="ent-etat" aria-live="polite">Ouverture de la webcam…</p><p id="ent-prediction" class="gros"></p></div></div>
+    <table class="classement"><thead><tr><th>Geste</th><th>Exemples</th><th></th></tr></thead><tbody>
+    ${GESTES_IA.map((g, k) => `<tr><td>${NOMS_GESTES[g]}</td><td id="ent-n${k}">0</td><td><button type="button" data-k="${k}" class="ent-rec">● Enregistrer 3 s</button></td></tr>`).join('')}</tbody></table>
+    <p><button type="button" id="ent-go">🧠 Entraîner le réseau</button> <button type="button" id="ent-effacer">Effacer mes exemples</button>
+      <label><input type="checkbox" id="ent-actif" ${modeleGestes ? 'checked' : ''}/> Utiliser mon modèle dans le jeu</label></p>
+    <div id="ent-resultat"></div>`, () => { ouvert = false })
+  let ouvert = true, enregistre = null
+  const compter = () => GESTES_IA.forEach((_, k) => (corps.querySelector(`#ent-n${k}`).textContent = exemples.filter((e) => e.y === k).length))
+  const sauver = () => localStorage.setItem(CLE_EXEMPLES, JSON.stringify(exemples.map((e) => ({ x: [...e.x].map((v) => +v.toFixed(3)), y: e.y }))))
+  compter()
+  const etat = corps.querySelector('#ent-etat'), pred = corps.querySelector('#ent-prediction'), cv = corps.querySelector('#ent-video'), g = cv.getContext('2d')
+  corps.querySelectorAll('.ent-rec').forEach((b) => (b.onclick = () => { enregistre = { y: Number(b.dataset.k), debut: performance.now() + 1500 } }))
+  corps.querySelector('#ent-effacer').onclick = () => { exemples = []; sauver(); compter() }
+  corps.querySelector('#ent-actif').onchange = (e) => {
+    const m = JSON.parse(localStorage.getItem(CLE_MODELE) || 'null')
+    if (!m) { e.target.checked = false; etat.textContent = 'Entraîne d’abord un modèle.'; return }
+    m.actif = e.target.checked; localStorage.setItem(CLE_MODELE, JSON.stringify(m))
+    modeleGestes = m.actif ? ReseauGestes.depuisJSON(m.reseau) : null
+    etat.textContent = m.actif ? '✅ Ton modèle sera utilisé dans le jeu (les règles prennent le relais s’il hésite).' : 'Le jeu utilise les règles.'
+  }
+  corps.querySelector('#ent-go').onclick = () => {
+    const parClasse = GESTES_IA.map((_, k) => exemples.filter((e) => e.y === k).length)
+    if (parClasse.filter((n) => n >= 20).length < 2) { etat.textContent = 'Enregistre au moins 2 gestes (20 exemples chacun) avant d’entraîner.'; return }
+    const { apprentissage, validation } = separer(exemples)
+    const reseau = new ReseauGestes(), X = apprentissage.map((e) => e.x), Y = apprentissage.map((e) => e.y), pertes = []
+    let ep = 0
+    const res = corps.querySelector('#ent-resultat')
+    const etape = () => {
+      for (let q = 0; q < 3 && ep < 60; q++, ep++) pertes.push({ x: ep + 1, y: reseau.epoque(X, Y, { taux: 0.05 }) })
+      res.innerHTML = `<h3>Apprentissage : époque ${ep}/60</h3><p class="petit">La perte (erreur du réseau) doit baisser.</p>${svgCourbe(pertes, { unite: '', decimales: 3, nomX: 'époque' })}`
+      if (ep < 60 && ouvert) return requestAnimationFrame(etape)
+      const { precision, matrice } = evaluer(reseau, validation)
+      localStorage.setItem(CLE_MODELE, JSON.stringify({ actif: corps.querySelector('#ent-actif').checked, reseau: reseau.versJSON(), precision }))
+      if (corps.querySelector('#ent-actif').checked) modeleGestes = reseau
+      const presents = GESTES_IA.map((_, k) => k).filter((k) => parClasse[k])
+      res.innerHTML += `<h3>Résultat : ${(precision * 100).toFixed(0)} % de gestes bien reconnus</h3>
+        <p class="petit">Mesuré sur ${validation.length} exemples gardés de côté (le réseau ne les a jamais vus). Lignes = geste fait, colonnes = geste reconnu ; la diagonale = bonnes réponses.</p>
+        <table class="classement confusion"><thead><tr><th></th>${presents.map((k) => `<th>${NOMS_GESTES[GESTES_IA[k]].split(' ')[0]}</th>`).join('')}</tr></thead><tbody>
+        ${presents.map((a) => `<tr><th>${NOMS_GESTES[GESTES_IA[a]]}</th>${presents.map((b) => `<td class="${a === b ? 'diag' : matrice[a][b] ? 'erreur' : ''}">${matrice[a][b]}</td>`).join('')}</tr>`).join('')}</tbody></table>
+        <p>Coche « Utiliser mon modèle dans le jeu » pour piloter avec.</p>`
+      reseau.precision = precision; essai = reseau
+    }
+    etape()
+  }
+  let essai = modeleGestes
+  if (!vision.detecteur) { vision.classifieurs = [new Classifieur(reconnaitre)]; await demarrerVision(1); message('') }
+  if (!vision.detecteur) { etat.textContent = vision.erreur || 'Webcam indisponible.'; return }
+  pip.hidden = true // la petite webcam du jeu reste cachée : l'aperçu est dans la fenêtre
+  etat.textContent = 'Webcam prête : montre ta main.'
+  const boucle = () => {
+    if (!ouvert) return
+    const video = vision.video
+    if (video.videoWidth) {
+      const res = vision.detecteur.detectForVideo(video, performance.now())
+      const mains = res.landmarks.map((pts) => pts.map((p) => [1 - p.x, p.y, p.z]))
+      g.save(); g.scale(-1, 1); g.drawImage(video, -cv.width, 0, cv.width, cv.height); g.restore()
+      g.strokeStyle = '#50dc78'; g.lineWidth = 2
+      for (const p of mains) for (const [a, b] of LIAISONS) { g.beginPath(); g.moveTo(p[a][0] * cv.width, p[a][1] * cv.height); g.lineTo(p[b][0] * cv.width, p[b][1] * cv.height); g.stroke() }
+      if (mains[0]) {
+        const r = essai?.predire(normaliser(mains[0]))
+        pred.textContent = r ? `${NOMS_GESTES[r.geste]} (${Math.round(r.confiance * 100)} %)` : `Règles : ${parRegles(mains[0])}`
+      } else pred.textContent = ''
+      if (enregistre) {
+        const reste = (enregistre.debut - performance.now()) / 1000
+        if (reste > 0) etat.textContent = `Prépare le geste « ${NOMS_GESTES[GESTES_IA[enregistre.y]]} »… ${Math.ceil(reste)}`
+        else if (reste > -3) { for (const p of mains) exemples.push({ x: normaliser(p), y: enregistre.y }); etat.textContent = `● Enregistrement… ${Math.ceil(3 + reste)} s`; compter() }
+        else { enregistre = null; sauver(); etat.textContent = 'Enregistré ! Passe au geste suivant.' }
+      }
+    }
+    requestAnimationFrame(boucle)
+  }
+  boucle()
+}
+
+$('#ouvrir-quiz').onclick = () => ouvrirQuiz()
+$('#ouvrir-bilan').onclick = ouvrirBilan
+$('#ouvrir-classement').onclick = () => ouvrirClassement()
+$('#ouvrir-entrainement').onclick = ouvrirEntrainement
+$('#apres-revoir').onclick = revoirConduite
+$('#apres-quiz').onclick = () => { $('#apres-examen').hidden = true; ouvrirQuiz() }
+$('#apres-bilan').onclick = () => { $('#apres-examen').hidden = true; ouvrirBilan() }
+$('#apres-fermer').onclick = () => ($('#apres-examen').hidden = true)
+$('#replay-fermer').onclick = fermerReplay
+$('#replay-debut').onclick = () => { if (replay) replay.k = 0 }
+document.querySelectorAll('#replay [data-vitesse]').forEach((b) => (b.onclick = () => { if (replay) replay.vitesse = Number(b.dataset.vitesse) }))
+const majBoutonSon = () => { $('#bouton-son').textContent = son.actif ? '🔊' : '🔇'; $('#bouton-son').setAttribute('aria-label', son.actif ? 'Couper le son' : 'Remettre le son') }
+$('#bouton-son').onclick = (e) => { demarrerSon(); basculerSon(); majBoutonSon(); e.currentTarget.blur() }
+majBoutonSon()
 
 $('#solo').onclick = () => demarrer(1)
 $('#creer-salle').onclick = () => ouvrirSalon(nouveauCode())
@@ -1615,6 +2158,7 @@ $('#salle').onkeydown = (e) => e.key === 'Enter' && $('#distance').click()
 const params = new URLSearchParams(location.search)
 if (params.has('clavier')) $('#webcam').checked = false
 if (params.get('mode') === 'course') $('#mode-course').checked = true
+if (params.get('mode') === 'creneau') $('#mode-creneau').checked = true
 
 // Menu des niveaux : débutant → expert, les suivants se débloquent en réussissant l'examen.
 if (VEHICULES[params.get('categorie')]) { categorie = params.get('categorie'); veh = VEHICULES[categorie] }
@@ -1696,6 +2240,12 @@ const LECONS = [
   [null, 'Piéton qui traverse', 'Au passage piéton, le piéton est prioritaire : s’il traverse, tu t’arrêtes et tu attends qu’il soit passé.', 'Ne pas le laisser passer : −4 pts · le renverser : −6 pts', '🚶🏾‍♀️'],
   [null, 'Chauffard à contresens', 'Une voiture arrive en face sur ta voie. Ne panique pas : ralentis, serre l’autre côté au dernier moment et reste sur la route.', 'Accident : −2 pts'],
   [null, 'Chantier (cônes, barrières)', 'Une voie est fermée. Ralentis, change de voie à l’avance et contourne l’obstacle sans le toucher.', 'Obstacle percuté : −1 pt'],
+  [{ type: 'bus_scolaire' }, 'Bus scolaire arrêté', 'Feux orange qui clignotent : des enfants montent ou descendent et peuvent surgir devant le bus. Passe à 30 km/h maximum, prêt·e à freiner.', 'Plus de 30 km/h : −2 pts'],
+  [{ type: 'limite', valeur: 30, marche: true }, 'Marché au bord de la route', 'Étals, vendeuses, clients qui traversent sans prévenir : 30 km/h maximum et regarde les bas-côtés.', 'Excès de vitesse : −1 pt · piéton renversé : −6 pts'],
+  [null, 'Ambulance (sirène)', 'Tu entends la sirène et tu la vois dans le rétro : serre-toi à droite et laisse-la passer. Ne freine pas brutalement devant elle.', 'La gêner : −2 pts', '🚑'],
+  [null, 'Moto qui remonte la file', 'Une moto peut te doubler entre les files. Avant de te déporter, regarde ton rétroviseur.', 'Choc : −2 pts', '🛵'],
+  [null, 'Rétroviseur', 'En haut de l’écran : ce qui arrive derrière toi (l’image est inversée, comme un vrai rétro). Touche M pour l’afficher ou le cacher.', 'Regarde-le avant de changer de voie', '🪞'],
+  [null, 'Créneau', 'Arrête-toi à hauteur de la voiture de devant, passe la marche arrière, braque vers le trottoir en reculant, puis contre-braque pour te redresser. Touche N pour recommencer.', 'Chaque contact : −2 pts', '🅿️'],
 ]
 $('#code').innerHTML = `<div class="feuille" role="dialog" aria-modal="true" aria-labelledby="titre-code">
   <h2 id="titre-code">📖 Code de la route du jeu</h2>
@@ -1816,9 +2366,9 @@ $('#telecharger-permis').onclick = () => {
 $('#ouvrir-code').onclick = () => { $('#code').hidden = false; $('#fermer-code').focus() }
 $('#fermer-code').onclick = () => { $('#code').hidden = true; $('#ouvrir-code').focus() }
 $('#code').onkeydown = (e) => e.key === 'Escape' && $('#fermer-code').click()
-$('#mode-auto').onchange = $('#mode-course').onchange = afficherNiveaux
+$('#mode-auto').onchange = $('#mode-course').onchange = $('#mode-creneau').onchange = afficherNiveaux
 // Le jeu à plusieurs a besoin de serveur.py (/salle) ; en ligne (site statique), on l'explique au lieu de le proposer.
-const serveurSalles = fetch('adresse').then((r) => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false) // un site statique renvoie une page HTML
+const serveurSalles = fetch(api('adresse')).then((r) => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false) // un site statique renvoie une page HTML
 serveurSalles.then((ok) => {
   if (!ok) $('#distance-bloc').innerHTML = '<legend>🌐 Jouer à plusieurs</legend><p style="font-size:14px;margin:0">Le jeu à plusieurs (salle, invitation, départ commun) se lance en local sur le même Wi-Fi : <code>python3 serveur.py --reseau</code>.</p>'
 })
