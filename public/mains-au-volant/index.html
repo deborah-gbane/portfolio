@@ -275,7 +275,7 @@
       <fieldset id="reglages">
         <legend>Obstacles (à ton choix)</legend>
         <label>🚧 Chantiers sur la route : <b id="nb-obstacles-val">2</b>
-          <input type="range" id="nb-obstacles" min="0" max="10" step="1" value="2" /></label>
+          <input type="range" id="nb-obstacles" min="0" max="8" step="1" value="2" /></label>
         <label>Type :
           <select id="type-obstacles"><option value="melange">tout mélangé</option><option value="cones">cônes</option><option value="barriere">barrières</option><option value="voiture_panne">voitures en panne</option><option value="nid">nids-de-poule</option><option value="vache">animaux (vaches)</option></select></label>
         <label>🚘 Voitures qui arrivent en face : <b id="nb-chauffards-val">1</b>
@@ -287,7 +287,7 @@
       </fieldset>
       <fieldset id="ambiance">
         <legend>Ambiance</legend>
-        <label>🕐 Moment : <select id="moment"><option value="jour">☀️ jour</option><option value="nuit">🌙 nuit (phares allumés)</option></select></label>
+        <label>🕐 Moment : <select id="moment"><option value="soir" selected>🌅 coucher de soleil (lumière dorée, longues ombres)</option><option value="jour">☀️ jour</option><option value="nuit">🌙 nuit (phares allumés)</option></select></label>
         <label>🌦 Temps : <select id="temps"><option value="sec">sec</option><option value="pluie">🌧 pluie (route glissante, freinage plus long)</option></select></label>
       </fieldset>
       <label><input type="checkbox" id="webcam" checked /> Utiliser la webcam (sinon : clavier)</label>

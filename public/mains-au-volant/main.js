@@ -1,7 +1,7 @@
 // Mains au Volant, version navigateur : Three.js (3D) + MediaPipe (mains). Logique dans logique.js.
 import * as THREE from 'three'
 import {
-  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
+  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
@@ -33,7 +33,18 @@ const ciel = new THREE.HemisphereLight('#ffffff', '#4a6b3a', 1.6)
 scene.add(ciel)
 const soleil = new THREE.DirectionalLight('#ffffff', 1.4)
 soleil.position.set(-80, 120, 40)
-scene.add(soleil)
+scene.add(soleil, soleil.target)
+/** Reflets (chromes, peinture vernie) : petite scène de ciel en dégradé, convertie en carte d'environnement. */
+const pmrem = new THREE.PMREMGenerator(renderer)
+function environnement(haut, milieu, bas) {
+  const ciel3 = new THREE.Scene(), cv = document.createElement('canvas'); cv.width = 2; cv.height = 128
+  const g = cv.getContext('2d'), d = g.createLinearGradient(0, 0, 0, 128)
+  d.addColorStop(0, haut); d.addColorStop(0.5, milieu); d.addColorStop(1, bas); g.fillStyle = d; g.fillRect(0, 0, 2, 128)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  ciel3.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide })))
+  scene.environment = pmrem.fromScene(ciel3, 0.03).texture
+}
+environnement('#5aa0e0', '#d8ecf5', '#6f7f5a')
 
 const piste = new Piste()
 const P = piste.points, N = piste.normales
@@ -101,7 +112,7 @@ function fusionnerLots() {
 }
 const rp = rondPoint(piste)
 // Rien sur la route ni sur le rond-point (anneau complet, îlot compris)
-const loinDeLaRoute = (x, z, marge) => piste.plusProche(x, z)[1] > W + marge && Math.hypot(x - rp.cx, z - rp.cz) > rp.rayonExt + marge
+const loinDeLaRoute = (x, z, marge) => piste.plusProche(x, z)[1] > W + marge && Math.hypot(x - rp.cx, z - rp.cz) > rp.rayonExt + marge && !dansRiviere(x, z, 2)
 
 /* Rond-point : îlot central (pelouse, bordure, palmier, fontaine), anneau d'asphalte complet, deux routes qui en partent. */
 {
@@ -134,6 +145,71 @@ const loinDeLaRoute = (x, z, marge) => piste.plusProche(x, z)[1] > W + marge && 
   }
 }
 solides.push({ x: rp.cx, z: rp.cz, r: rp.rayonIle }) // îlot du rond-point : on ne le traverse pas
+
+/* Pont sur la rivière, juste après le péage : la route reste à plat, la rivière la coupe en travers. */
+const pont = pontPeage(piste)
+const riviere = (() => {
+  const nb = (pont.fin - pont.debut + piste.n) % piste.n, ic = (pont.debut + Math.round(nb / 2)) % piste.n
+  // La rivière s'arrête avant de recroiser le circuit ou d'atteindre le rond-point
+  const portee = [1, -1].map((sg) => {
+    let d = 44
+    for (; d < 380; d += 4) {
+      const x = P[ic][0] + N[ic][0] * d * sg, z = P[ic][1] + N[ic][1] * d * sg, [k, dist] = piste.plusProche(x, z)
+      if ((Math.min(Math.abs(k - ic), piste.n - Math.abs(k - ic)) > 20 && dist < W + 25) || Math.hypot(x - rp.cx, z - rp.cz) < rp.rayonExt + 20) break
+    }
+    return d
+  })
+  return { ic, nb, demiLargeur: 16, portee }
+})()
+/** Point dans la rivière (hors de la route) : on n'y pose ni arbre ni maison. */
+function dansRiviere(x, z, marge = 0) {
+  const c = P[riviere.ic], n0 = N[riviere.ic], dx = x - c[0], dz = z - c[1]
+  const le = dx * n0[0] + dz * n0[1], tr = Math.abs(dx * n0[1] - dz * n0[0])
+  return tr < riviere.demiLargeur + 6 + marge && le > -riviere.portee[1] - marge && le < riviere.portee[0] + marge
+}
+const eauMat = new THREE.MeshLambertMaterial({ color: '#2f7fb5', side: THREE.DoubleSide })
+{
+  const n = piste.n, ic = riviere.ic, boite = new THREE.BoxGeometry(1, 1, 1)
+  // Eau près du pont (elle suit la route), puis la rivière en ligne droite jusqu'au loin
+  for (const sg of [1, -1]) {
+    const pos = []
+    for (let k = 3; k < riviere.nb - 3; k++) {
+      const i = (pont.debut + k) % n, j = (i + 1) % n, c = (q, off) => V3(P[q][0] + N[q][0] * off * sg, 0.016, P[q][1] + N[q][1] * off * sg)
+      const q = [c(i, W + 4.1), c(i, 44), c(j, 44), c(j, W + 4.1)]
+      for (const v of [q[0], q[1], q[2], q[0], q[2], q[3]]) pos.push(v.x, v.y, v.z)
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals()
+    scene.add(new THREE.Mesh(g, eauMat))
+    const long = riviere.portee[sg > 0 ? 0 : 1] - 42
+    if (long > 0) {
+      const ux = N[ic][0] * sg, uz = N[ic][1] * sg, m = new THREE.Mesh(new THREE.PlaneGeometry(2 * riviere.demiLargeur, long), eauMat)
+      m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-ux, uz) // V3 inverse x
+      m.position.copy(V3(P[ic][0] + ux * (42 + long / 2), 0.016, P[ic][1] + uz * (42 + long / 2))); scene.add(m)
+      for (let k = 0; k < 3; k++) { // pirogues de pêcheurs
+        const d = 60 + k * 45; if (d > long + 30) break
+        poser(boite, '#6b4423', P[ic][0] + ux * d + uz * (k - 1) * 7, 0.2, P[ic][1] + uz * d - ux * (k - 1) * 7, { ry: -Math.atan2(ux, uz) + 0.4 * k, sx: 1.1, sy: 0.4, sz: 5 })
+      }
+    }
+  }
+  // Tablier : trottoirs en béton, parapets (on ne tombe pas à l'eau), arches et lampadaires
+  bandePartielle(pont.debut, riviere.nb, W, W + 4.1, 0.045, '#b9b6ae')
+  bandePartielle(pont.debut, riviere.nb, -W - 4.1, -W, 0.045, '#b9b6ae')
+  for (let k = 0; k < riviere.nb; k++) for (const lat of [W + 3.9, -W - 3.9]) {
+    const a = repere(pont.debut + k, 0, lat), b = repere(pont.debut + k + 1, 0, lat)
+    const lg = Math.hypot(b.x - a.x, b.z - a.z), cap = Math.atan2(b.x - a.x, b.z - a.z), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2
+    poser(boite, '#e4e0d6', mx, 0.55, mz, { ry: -cap, sx: 0.35, sy: 1.1, sz: lg + 0.06 })
+    poser(boite, '#7f7b72', mx, -0.1, mz, { ry: -cap, sx: 0.9, sy: 0.5, sz: lg + 0.06 }) // bord du tablier au-dessus de l'eau
+    solides.push({ x: mx, z: mz, dl: lg / 2 + 0.05, dp: 0.25, angle: cap })
+  }
+  const arche = new THREE.TorusGeometry(W + 3.9, 0.32, 8, 28, Math.PI)
+  for (const f of [0.25, 0.75]) { const r = repere(pont.debut + Math.round(riviere.nb * f), 0, 0); poser(arche, '#d8482b', r.x, 0, r.z, { ry: -r.cap }) }
+  const poteau = new THREE.CylinderGeometry(0.08, 0.1, 5, 6)
+  for (const f of [0.1, 0.5, 0.9]) for (const lat of [W + 3.9, -W - 3.9]) {
+    const r = repere(pont.debut + Math.round(riviere.nb * f), 0, lat), l = repere(pont.debut + Math.round(riviere.nb * f), 0, lat - Math.sign(lat) * 1.2)
+    poser(poteau, '#59606a', r.x, 3.6, r.z); poser(boite, '#fff3c4', l.x, 6, l.z, { sx: 0.5, sy: 0.15, sz: 0.5 })
+    lampadaires.push([l.x, l.z])
+  }
+}
 const autour = (r) => [centre[0] + (hasard() - 0.5) * r, centre[1] + (hasard() - 0.5) * r]
 
 // Ciel en dégradé + brume de la même couleur que l'horizon
@@ -202,6 +278,7 @@ for (let k = 0; k < 60; k++) {
 const buisson = new THREE.IcosahedronGeometry(0.8, 1)
 for (let k = 0; k < 120; k++) {
   const i = Math.floor(hasard() * piste.n), cote = hasard() < 0.5 ? -1 : 1, d = W + 5 + hasard() * 6
+  if (dansRiviere(P[i][0] + N[i][0] * d * cote, P[i][1] + N[i][1] * d * cote)) continue
   poser(buisson, k % 2 ? '#3d7a33' : '#4b8c3a', P[i][0] + N[i][0] * d * cote, 0.4, P[i][1] + N[i][1] * d * cote, { sx: 1 + hasard(), sy: 0.7, sz: 1 + hasard() })
 }
 
@@ -230,6 +307,7 @@ for (let k = 0, posees = 0; k < 200 && posees < 32; k++) {
 // Lampadaires d'un côté de la route
 const poteauL = new THREE.CylinderGeometry(0.09, 0.12, 6, 6), bras = new THREE.BoxGeometry(0.12, 0.12, 2)
 for (let i = 10; i < piste.n; i += 35) {
+  if ((i - pont.debut + piste.n) % piste.n < riviere.nb) continue // le pont a ses propres lampadaires
   const d = -W - 2.6
   const x = P[i][0] + N[i][0] * d, z = P[i][1] + N[i][1] * d
   poser(poteauL, '#7d838a', x, 3, z)
@@ -258,7 +336,7 @@ for (let k = 0; k < 16; k++) {
 }
 
 /* ---------- Ambiance : jour / nuit, sec / pluie ---------- */
-const meteo = { nuit: false, pluie: false }
+const meteo = { nuit: false, pluie: false, soir: false }
 function degrade(haut, milieu, bas) {
   const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256
   const g = cv.getContext('2d'), d = g.createLinearGradient(0, 0, 0, 256)
@@ -268,12 +346,39 @@ function degrade(haut, milieu, bas) {
   return t
 }
 let pluie = null
+const soleilDir = new THREE.Vector3(-80, 120, 40).normalize() // direction vers le soleil (repère Three.js)
+let disqueSoleil = null, ombres = false
+/** Vraies ombres portées (de jour et au coucher du soleil) : la carte d'ombre suit le joueur. */
+function activerOmbres() {
+  ombres = true
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false
+  soleil.castShadow = true; soleil.shadow.mapSize.set(2048, 2048)
+  Object.assign(soleil.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 500 }); soleil.shadow.camera.updateProjectionMatrix()
+  soleil.shadow.bias = -0.0004; soleil.shadow.normalBias = 0.05
+  const taille = new THREE.Vector3(), boite = new THREE.Box3()
+  scene.updateMatrixWorld(true)
+  scene.traverse((o) => {
+    if (!o.isMesh || o.material.transparent) return
+    boite.setFromObject(o).getSize(taille)
+    o.castShadow = o !== sol && o.material !== nuageMat && taille.y > 0.3 // sol, route, eau : plats ; nuages : avec le soleil bas, leur ombre couvrirait tout
+    o.receiveShadow = true
+  })
+  for (const c of ['#4f7f4a', '#5c8c52']) if (maillages.get(c)) maillages.get(c).castShadow = false // collines : soleil bas → ombres de 300 m sur tout le circuit
+}
+function suivreSoleil(x, z, cam, cap = null) {
+  if (meteo.soir && cap != null) { // contre-jour « de cinéma » : le soleil bas reste devant toi, un peu sur le côté ; les ombres viennent vers la caméra
+    const a = cap + 0.35, f = V3(Math.sin(a), 0, Math.cos(a)); soleilDir.set(f.x * 0.9, 0.36, f.z * 0.9).normalize()
+  }
+  if (ombres) { const c = V3(x, 0, z); soleil.target.position.copy(c); soleil.position.copy(c).addScaledVector(soleilDir, 250); renderer.shadowMap.needsUpdate = true }
+  if (disqueSoleil) disqueSoleil.position.copy(cam.position).addScaledVector(soleilDir, 900)
+}
 function appliquerAmbiance() {
   const { nuit, pluie: pleut } = meteo
   if (nuit) {
     scene.background = degrade('#02050f', '#0b1733', pleut ? '#1a2333' : '#1d2b4a')
     scene.fog.color.set(pleut ? '#151c28' : '#101a30'); scene.fog.near = 25; scene.fog.far = pleut ? 170 : 260
     ciel.intensity = 0.22; ciel.color.set('#9fb4ff'); soleil.intensity = 0.18; soleil.color.set('#9fb4ff')
+    environnement('#0b1733', '#1d2b4a', '#05070c')
     nuageMat.color.set('#2a3244')
     // lampes des lampadaires et fenêtres des maisons allumées
     for (const [c, couleur] of [['#fff3c4', '#ffe9a0'], ['#2c3e50', '#f7d774']]) maillages.get(c).material = new THREE.MeshBasicMaterial({ color: couleur })
@@ -288,6 +393,22 @@ function appliquerAmbiance() {
       const lune = new THREE.Mesh(new THREE.SphereGeometry(18, 20, 12), new THREE.MeshBasicMaterial({ color: '#f4f1de', fog: false }))
       lune.position.copy(V3(centre[0] - 300, 260, centre[1] + 500)); scene.add(lune)
     }
+  } else if (meteo.soir && !pleut) { // coucher de soleil : lumière dorée rasante, brume chaude, longues ombres
+    scene.background = degrade('#c9a46a', '#f3d79c', '#fbeacb')
+    scene.fog.color.set('#ecd3a0'); scene.fog.near = 140; scene.fog.far = 900
+    ciel.intensity = 1.7; ciel.color.set('#ffe6bf'); ciel.groundColor.set('#8a6a44') // la brume dorée éclaire tout
+    soleil.intensity = 3.0; soleil.color.set('#ffc98a')
+    renderer.toneMappingExposure = 1.1
+    nuageMat.color.set('#f6d7a8')
+    environnement('#d9a35c', '#ffe4b5', '#4a3a28')
+    soleilDir.set(0.55, 0.42, -0.72).normalize() // soleil bas (≈ 25°) : longues ombres
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128
+    const g = cv.getContext('2d'), d = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+    d.addColorStop(0, '#fffbe8ff'); d.addColorStop(0.12, '#fff1c8ee'); d.addColorStop(0.4, '#ffd27a55'); d.addColorStop(1, '#ffd27a00')
+    g.fillStyle = d; g.fillRect(0, 0, 128, 128)
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace
+    disqueSoleil = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, fog: false, depthWrite: false, blending: THREE.AdditiveBlending, transparent: true }))
+    disqueSoleil.scale.set(260, 260, 1); scene.add(disqueSoleil)
   } else if (pleut) {
     scene.background = degrade('#4d5862', '#7d8892', '#a9b3ba')
     scene.fog.color.set('#9aa5ad'); scene.fog.near = 50; scene.fog.far = 300
@@ -305,18 +426,34 @@ function appliquerAmbiance() {
     scene.add(pluie)
   }
 }
-/** Paysage du permis moto : route de savane (herbe sèche, collines ocre, arbres olive, ciel chaud). */
-function paysageMoto() {
-  const SAVANE = { '#4f7f4a': '#b0703c', '#5c8c52': '#c4854a', '#2f6b2a': '#6f7a26', '#3c8a34': '#8a8f2e', '#4f9a3a': '#a39a3a',
-    '#3d7a33': '#8c7f35', '#4b8c3a': '#a08d3e', '#2f8a3a': '#5d8a2a', '#3fa045': '#76983a' }
-  for (const [de, vers] of Object.entries(SAVANE)) maillages.get(de)?.material.color.set(vers)
+/** Un paysage par permis : A savane du Nord, B Abidjan et la lagune (décor de base), C montagnes de l'Ouest, D bord de mer. */
+const PAYSAGES = {
+  A: { nom: '🌾 Savane du Nord', sol: ['#b59a4f', '#a88a42', '#c7ad5f', '#9c7f3a', '#8f9a45'], ciel: ['#3d86c9', '#f2c48a', '#f7e2bc'], brume: '#f0d9b0', terre: '#8a6a3a', soleil: '#ffe3b0', eau: '#4f8fa8',
+    couleurs: { '#4f7f4a': '#b0703c', '#5c8c52': '#c4854a', '#2f6b2a': '#6f7a26', '#3c8a34': '#8a8f2e', '#4f9a3a': '#a39a3a', '#3d7a33': '#8c7f35', '#4b8c3a': '#a08d3e', '#2f8a3a': '#5d8a2a', '#3fa045': '#76983a' } },
+  B: { nom: '🌴 Abidjan et la lagune Ébrié' },
+  C: { nom: '⛰️ Montagnes de l’Ouest (Man)', sol: ['#2f6a2e', '#285e27', '#387a34', '#24521f', '#3f7d33'], ciel: ['#5f87a8', '#a9bccb', '#d6dfe4'], brume: '#c9d3d8', terre: '#3a4a2a', soleil: '#f4f1e8', eau: '#3f6f5a',
+    couleurs: { '#4f7f4a': '#2e5a2c', '#5c8c52': '#3a6b36', '#2f6b2a': '#1f4f1d', '#3c8a34': '#2c6a28', '#4f9a3a': '#3a7a30' }, collines: 2.6, brumeProche: [160, 900] },
+  D: { nom: '🏖️ Bord de mer (Grand-Bassam)', sol: ['#e6d3a3', '#dcc894', '#efdeb2', '#d6c08a', '#b9c27a'], ciel: ['#1f8fe0', '#8fd0f5', '#e9f6fb'], brume: '#dff1f8', terre: '#c9b07a', soleil: '#fff6e0', eau: '#1fb3c4',
+    couleurs: { '#4f7f4a': '#e2cf9c', '#5c8c52': '#d8c38c', '#3d7a33': '#5f9a3a', '#4b8c3a': '#6fa845' }, collines: 0.35, mer: true },
+}
+function paysage(cat) {
+  const p = PAYSAGES[cat]
+  if (!p?.sol) return p
+  for (const [de, vers] of Object.entries(p.couleurs)) maillages.get(de)?.material.color.set(vers)
+  if (p.collines) for (const c of ['#4f7f4a', '#5c8c52']) maillages.get(c)?.scale.setY(p.collines) // montagnes ou dunes
   const cv = document.createElement('canvas'); cv.width = cv.height = 128
-  const g = cv.getContext('2d'); g.fillStyle = '#b59a4f'; g.fillRect(0, 0, 128, 128)
-  for (let k = 0; k < 900; k++) { g.fillStyle = ['#a88a42', '#c7ad5f', '#9c7f3a', '#8f9a45'][k % 4]; g.fillRect(hasard() * 128, hasard() * 128, 2 + hasard() * 3, 2 + hasard() * 3) }
+  const g = cv.getContext('2d'); g.fillStyle = p.sol[0]; g.fillRect(0, 0, 128, 128)
+  for (let k = 0; k < 900; k++) { g.fillStyle = p.sol[1 + (k % 4)]; g.fillRect(hasard() * 128, hasard() * 128, 2 + hasard() * 3, 2 + hasard() * 3) }
   const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(150, 150); t.colorSpace = THREE.SRGBColorSpace
   sol.material = new THREE.MeshLambertMaterial({ map: t })
-  scene.background = degrade('#3d86c9', '#f2c48a', '#f7e2bc'); scene.fog.color.set('#f0d9b0')
-  ciel.groundColor.set('#8a6a3a'); soleil.color.set('#ffe3b0')
+  scene.background = degrade(...p.ciel); scene.fog.color.set(p.brume)
+  if (p.brumeProche) [scene.fog.near, scene.fog.far] = p.brumeProche
+  ciel.groundColor.set(p.terre); soleil.color.set(p.soleil); eauMat.color.set(p.eau)
+  if (p.mer) { // l'océan au-delà des dunes
+    const mer = new THREE.Mesh(new THREE.RingGeometry(400, 2000, 64), new THREE.MeshLambertMaterial({ color: '#1f9ed8' }))
+    mer.rotation.x = -Math.PI / 2; mer.position.copy(V3(centre[0], 0.03, centre[1])); scene.add(mer)
+  }
+  return p
 }
 function majPluie(dt, centreX, centreZ) {
   if (!pluie) return
@@ -348,6 +485,7 @@ const DANGERS = {
   glissant: pictogramme('🚗', 34),
   animaux: pictogramme('🦌'),
   ralentisseur: (g) => { g.fillStyle = '#111'; g.beginPath(); g.ellipse(64, 92, 34, 16, 0, Math.PI, 0); g.fill() },
+  chaussee: (g) => { g.fillStyle = '#111'; for (const x of [44, 84]) { g.beginPath(); g.ellipse(x, 96, 18, 12, 0, Math.PI, 0); g.fill() } },
   priorite_droite: (g) => { g.strokeStyle = '#111'; g.lineWidth = 9; g.beginPath(); g.moveTo(46, 62); g.lineTo(82, 100); g.moveTo(82, 62); g.lineTo(46, 100); g.stroke() },
 }
 const rond = (fond, bord) => (g) => {
@@ -378,6 +516,9 @@ function texturePanneau(p) {
     g.strokeStyle = '#d31f1f'; g.lineWidth = 14; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke()
     g.fillStyle = '#111'; g.font = 'bold 52px Arial'; g.fillText(String(p.valeur), 64, p.ecole ? 58 : 68)
     if (p.ecole || p.marche) { g.font = 'bold 15px Arial'; g.fillText(p.ecole ? 'ÉCOLE' : 'MARCHÉ', 64, 92) }
+  } else if (p.type === 'peage') { // panneau bleu « péage »
+    g.fillStyle = '#1f5fd3'; g.fillRect(4, 14, 120, 100); g.strokeStyle = '#fff'; g.lineWidth = 4; g.strokeRect(10, 20, 108, 88)
+    g.fillStyle = '#fff'; g.font = 'bold 26px Arial'; g.fillText('PÉAGE', 64, 48); g.font = 'bold 19px Arial'; g.fillText(`${(TARIFS_PEAGE[categorie] ?? 1000).toLocaleString('fr-FR')} F`, 64, 82)
   } else if (p.type === 'bus_scolaire') { // carré jaune « transport d'enfants »
     g.fillStyle = '#f5c400'; g.fillRect(4, 4, 120, 120); g.strokeStyle = '#111'; g.lineWidth = 4; g.strokeRect(8, 8, 112, 112)
     g.font = '54px Arial'; g.fillText('🚸', 64, 52); g.fillStyle = '#111'; g.font = 'bold 16px Arial'; g.fillText('BUS', 64, 96); g.fillText('SCOLAIRE', 64, 113)
@@ -573,11 +714,31 @@ function construireFeu(p) {
     const ip = (p.i + 2) % piste.n
     for (let lt = -W + 0.6; lt < W - 0.6; lt += 1.8) bande(lt, lt + 0.9, 0.06, () => '#ffffff', piste.n, 2, ip)
     construirePietonsFeu(ip, p.decalage ?? 0)
+    // Feux des piétons, des deux côtés : bonhomme rouge (attends) ou vert (traverse)
+    for (const cote of [1, -1]) {
+      const r = repere(ip, cote * 1.4 + 1.2, cote * (W + 0.9)), mt = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6), poteauMat)
+      mt.position.copy(V3(r.x, 1.3, r.z)); const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: BONHOMMES.rouge }))
+      sp.scale.set(0.7, 1, 1); sp.position.copy(V3(r.x, 2.9, r.z)); scene.add(mt, sp); signauxPietons.push([sp, p.decalage ?? 0])
+      solides.push({ x: r.x, z: r.z, r: 0.15 })
+    }
   }
   feux.push({ decalage: p.decalage ?? 0, tetes: [haut, bas] })
 }
 const COULEURS_FEU = { rouge: '#ff2020', orange: '#ffb000', vert: '#20e050' }
+const BONHOMMES = Object.fromEntries(['rouge', 'vert'].map((etat) => {
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 96
+  const g = cv.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0, 0, 64, 96)
+  g.font = '56px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'
+  g.fillStyle = etat === 'vert' ? '#20e050' : '#ff2020'; g.fillText(etat === 'vert' ? '🚶' : '🧍', 32, 50)
+  g.globalCompositeOperation = 'source-atop'; g.fillRect(0, 0, 64, 96) // pictogramme coloré
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return [etat, t]
+}))
+const signauxPietons = []
 function majFeux(t) {
+  for (const [sp, dec] of signauxPietons) { // vert pour les piétons pendant le rouge des voitures (ils traversent de 9,2 à 13,8 s)
+    const c = (((t + dec) % 14) + 14) % 14
+    sp.material.map = c >= 9.1 && c < 13.6 ? BONHOMMES.vert : BONHOMMES.rouge
+  }
   for (const f of feux) {
     const etat = etatFeu(t + f.decalage)
     for (const { lampes, halo } of f.tetes) {
@@ -625,6 +786,83 @@ function poserBord(obj, i, s, lat, { dl = 0, dp = 0, face = true } = {}) {
   scene.add(obj)
   if (dl) solides.push({ x: r.x, z: r.z, dl, dp, angle: r.cap })
   return r
+}
+
+/** Gare de péage : auvent sur toute la route, cabine au milieu, barrière qui se lève quand tu t'es arrêté·e. */
+let peage = null
+function construirePeage(i) {
+  const m = (c) => new THREE.MeshLambertMaterial({ color: c }), r0 = repere(i, 0, 0)
+  const pose = (obj, s, lat, y) => { const r = repere(i, s, lat); obj.position.copy(V3(r.x, y, r.z)); obj.rotation.y = -r.cap; scene.add(obj); return r }
+  pose(new THREE.Mesh(new THREE.BoxGeometry(2 * W + 18, 0.6, 8), m('#e8e4da')), 0, 0, 9.6) // auvent (assez haut pour la caméra du bus)
+  pose(new THREE.Mesh(new THREE.BoxGeometry(2 * W + 18.2, 0.3, 8.2), m('#d9482b')), 0, 0, 9.2) // bandeau rouge
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128
+  const g = cv.getContext('2d'); g.fillStyle = '#1f5fd3'; g.fillRect(0, 0, 512, 128); g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(8, 8, 496, 112)
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 44px Arial'
+  g.fillText(`PÉAGE · ${(TARIFS_PEAGE[categorie] ?? 1000).toLocaleString('fr-FR')} F CFA`, 256, 66)
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace
+  const panneau = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx }))
+  panneau.scale.set(9, 2.25, 1); pose(panneau, -4.2, W / 2, 11)
+  for (const lat of [W + 1.4, -W - 1.4, 0, W + 5.6, -W - 5.6]) for (const sv of [-3, 3]) {
+    pose(new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 9.4, 10), m('#9aa0a6')), sv, lat, 4.7)
+    const r = repere(i, sv, lat); solides.push({ x: r.x, z: r.z, r: 0.35 })
+  }
+  // Îlot central et cabine du caissier (vitre bleue), plots jaune et noir
+  pose(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.3, 9), m('#f5c400')), 0, 0, 0.15)
+  pose(new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 2.6), m('#f2efe6')), 0.6, 0, 1.6)
+  pose(new THREE.Mesh(new THREE.BoxGeometry(1.56, 1, 1.8), new THREE.MeshLambertMaterial({ color: '#6fb3e0', transparent: true, opacity: 0.8 })), 0.6, 0, 2.1)
+  const caissier = modelePieton('#1f5fd3', '#1f5fd3', '#111'); caissier.g.scale.setScalar(0.9); pose(caissier.g, 0.6, 0.2, 0.3)
+  solides.push({ x: r0.x, z: r0.z, dl: 4.5, dp: 0.9, angle: r0.cap })
+  // Barrières : pivot près de l'îlot ; la nôtre (côté +N) est baissée, celle d'en face est levée
+  const barriere = (lat, leve) => {
+    const pivot = new THREE.Group(), rp0 = pose(pivot, 1.6, lat, 1.05)
+    const dirN = V3(N[i][0], 0, N[i][1]).normalize(), axeX = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), -rp0.cap)
+    const sens = Math.sign(axeX.dot(dirN)) * Math.sign(lat) // le bras part vers le bord de la route
+    const longueur = W - 1.1, bras = new THREE.Group()
+    for (let k = 0; k < 6; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(longueur / 6, 0.16, 0.12), m(k % 2 ? '#d31f1f' : '#ffffff')); b.position.x = sens * (k + 0.5) * (longueur / 6); bras.add(b) }
+    pivot.add(bras); pivot.rotation.z = leve ? sens * 1.35 : 0
+    return { pivot, sens }
+  }
+  barriere(-1.1, true)
+  // Lumières sous l'auvent, cabines supplémentaires sur les bas-côtés, signal de voie (✕ rouge → flèche verte)
+  const neon = new THREE.MeshBasicMaterial({ color: '#fff4d6' })
+  for (const lat of [-W / 2, W / 2]) pose(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.08, 6.5), neon), 0, lat, 9.25)
+  for (const lat of [W + 4.2, -W - 4.2]) {
+    pose(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.3, 9), m('#f5c400')), 0, lat, 0.15)
+    pose(new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 2.6), m('#f2efe6')), 0.6, lat, 1.6)
+    const r = repere(i, 0, lat); solides.push({ x: r.x, z: r.z, dl: 4.5, dp: 0.9, angle: r.cap })
+  }
+  const signal = (texte, fond) => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = '#111'; c.fillRect(0, 0, 64, 64); c.fillStyle = fond; c.font = 'bold 50px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(texte, 32, 36); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t }
+  const feuxVoie = { ferme: signal('✕', '#ff2a2a'), ouvert: signal('↓', '#2aff6a') }
+  const voyant = new THREE.Sprite(new THREE.SpriteMaterial({ map: feuxVoie.ferme, fog: false })); voyant.scale.set(1.3, 1.3, 1); pose(voyant, -4.3, W / 2 + 0.5, 8.6)
+  const notre = barriere(1.1, false), rb = repere(i, 1.6, (W + 1.1) / 2)
+  const solide = { x: rb.x, z: rb.z, dl: 0.2, dp: (W - 1.1) / 2, angle: rb.cap }
+  solides.push(solide)
+  // Pré-signalisation 150 m avant
+  const pre = repere(i, -150, W + 2.6), face = new THREE.Sprite(new THREE.SpriteMaterial({ map: texturePanneau({ type: 'peage' }) }))
+  face.scale.set(2.6, 2.6, 1); face.position.copy(V3(pre.x, 3.6, pre.z)); scene.add(face)
+  const mat = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3), poteauMat); mat.position.copy(V3(pre.x, 1.5, pre.z)); scene.add(mat)
+  bande(0, W, 0.06, () => '#ffffff', piste.n, 1, (i - 2 + piste.n) % piste.n) // ligne d'arrêt
+  peage = { i, ...notre, solide, ouvert: 0, paye: false, angle: 0, voyant, feuxVoie }
+}
+/** Barrière : tu t'arrêtes devant, tu paies, elle se lève ; elle se referme derrière toi. Elle s'ouvre aussi pour les taxis qui ont payé. */
+function majPeage(j, kmh, dt) {
+  if (!peage) return
+  const n = piste.n, devant = (peage.i - j.indice + n) % n
+  if (!peage.paye && devant < 9 && devant > 0 && kmh < 3) {
+    peage.paye = true; declic()
+    const tarif = TARIFS_PEAGE[categorie] ?? 1000
+    stats.peages = (stats.peages ?? 0) + tarif
+    j.hud.alerte.textContent = `💳 Péage payé : ${tarif.toLocaleString('fr-FR')} F CFA. La barrière se lève, bonne route !`; j.messageJusqua = performance.now() + 3000
+  }
+  if (peage.paye && devant > n / 2 && n - devant > 12) peage.paye = false // passé : elle se referme pour le prochain tour
+  const taxiPaye = j.taxis.some((tx) => tx.ia.actif && tx.ia.paye === peage.i && ((tx.ia.s - peage.i + n) % n) < 5)
+  const ouvrir = peage.paye || taxiPaye
+  peage.angle += Math.max(-1.6 * dt, Math.min(1.6 * dt, (ouvrir ? 1.35 : 0) - peage.angle))
+  peage.pivot.rotation.z = peage.sens * peage.angle
+  peage.voyant.material.map = ouvrir ? peage.feuxVoie.ouvert : peage.feuxVoie.ferme
+  const k = solides.indexOf(peage.solide)
+  if (peage.angle > 1 && k >= 0) solides.splice(k, 1)
+  else if (peage.angle < 0.3 && k < 0) solides.push(peage.solide)
 }
 
 /** Bus scolaire jaune arrêté sur le bas-côté, feux de détresse, enfants à la porte. */
@@ -687,12 +925,32 @@ function construireVille(debut, longueur) {
     const conteneur = new THREE.Group(); conteneur.add(g)
     poserBord(conteneur, debut + k, 0, cote * (W + 6.2), { dl: largeur / 2, dp: prof / 2 })
   }
-  // Véhicules garés le long du trottoir : gbaka (minibus vert et jaune) et taxis orange
-  for (let k = 3, q = 0; k < longueur - 3; k += 9, q++) {
-    const gbaka = q % 2 === 0
-    const v = gbaka ? vehicule3d('D', '#1f8a5a') : modeleTaxi(); scene.remove(v)
-    if (gbaka) { v.scale.set(0.8, 0.8, 0.55); const b = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.35, 10.6), new THREE.MeshLambertMaterial({ color: '#f5c400' })); b.position.y = 1.4; v.add(b) }
-    poserBord(v, debut + k, 0, -(W + 1.5), { dl: gbaka ? 3 : 2.3, dp: 1.1, face: false }) // garé sur le trottoir d'en face, comme souvent
+  // Véhicules garés le long du trottoir : gbaka (minibus vert et jaune), taxis orange et vieux coupés
+  const anciennes = ['#efe6cf', '#8f1f1f', '#2a3f6b', '#1b1b1d', '#c9b48a', '#5b6f4a']
+  for (let k = 3, q = 0; k < longueur - 3; k += 7, q++) {
+    const sorte = q % 3
+    const v = sorte === 0 ? vehicule3d('D', '#1f8a5a') : sorte === 1 ? modeleTaxi() : voitureClassique(anciennes[q % anciennes.length], { bandes: q % 2 === 0 }); scene.remove(v)
+    if (sorte === 0) { v.scale.set(0.8, 0.8, 0.55); const b = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.35, 10.6), new THREE.MeshLambertMaterial({ color: '#f5c400' })); b.position.y = 1.4; v.add(b) }
+    poserBord(v, debut + k, 0, -(W + 1.5), { dl: sorte === 0 ? 3 : 2.4, dp: 1.1, face: false }) // garé sur le trottoir d'en face, comme souvent
+  }
+  // Derrière les boutiques : immeubles pastel à balcons ; le long du trottoir : une rangée de palmiers
+  const pastels = ['#f0a35e', '#e9c46a', '#f4b6c2', '#d98e5f', '#f2e3c6', '#8fc1d4', '#c9a0dc']
+  for (let k = 0, q = 0; k < longueur; k += 7, q++) for (const cote of [1, -1]) {
+    const h = 12 + ((q * 5 + (cote > 0 ? 1 : 4)) % 5) * 4, l = 9, pr = 8, g = new THREE.Group()
+    const corps = new THREE.Mesh(new THREE.BoxGeometry(l, h, pr), new THREE.MeshLambertMaterial({ color: pastels[(q + (cote > 0 ? 0 : 3)) % pastels.length] })); corps.position.y = h / 2; g.add(corps)
+    const blancBalcon = new THREE.MeshLambertMaterial({ color: '#f7f3ea' }), vitres = new THREE.MeshStandardMaterial({ color: '#2d3e4e', metalness: 0.5, roughness: 0.2 })
+    for (let et = 1; et * 3 < h - 1; et++) {
+      const balcon = new THREE.Mesh(new THREE.BoxGeometry(l * 0.92, 0.18, 0.9), blancBalcon); balcon.position.set(0, et * 3, -pr / 2 - 0.45); g.add(balcon)
+      const fen = new THREE.Mesh(new THREE.BoxGeometry(l * 0.8, 1.4, 0.06), vitres); fen.position.set(0, et * 3 + 1.1, -pr / 2 - 0.03); g.add(fen)
+    }
+    const conteneur = new THREE.Group(); g.rotation.y = Math.PI; conteneur.add(g)
+    poserBord(conteneur, debut + k + 2, 0, cote * (W + 15), { dl: l / 2, dp: pr / 2 })
+  }
+  const tronc = new THREE.CylinderGeometry(0.16, 0.26, 7, 7), palme = new THREE.BoxGeometry(0.4, 0.05, 3.4), brun = new THREE.MeshLambertMaterial({ color: '#7a5a3a' }), vert = new THREE.MeshLambertMaterial({ color: '#3f7f2e' })
+  for (let k = 1; k < longueur; k += 5) {
+    const pal = new THREE.Group(), t = new THREE.Mesh(tronc, brun); t.position.y = 3.5; pal.add(t)
+    for (let f = 0; f < 8; f++) { const a = (f / 8) * Math.PI * 2, pm = new THREE.Mesh(palme, vert); pm.position.set(Math.sin(a) * 1.5, 7, Math.cos(a) * 1.5); pm.rotation.y = a; pm.rotation.x = 0.4; pm.rotation.order = 'YXZ'; pal.add(pm) }
+    poserBord(pal, debut + k, 0, W + 2.1, { dl: 0.3, dp: 0.3 })
   }
 }
 
@@ -715,6 +973,7 @@ function construireParcours(p) {
 for (const p of parcours.panneaux) {
   if (p.type === 'feu') { construireFeu(p); continue }
   if (p.type === 'bus_scolaire') construireBus(p.i)
+  if (p.type === 'peage') { construirePeage(p.i); continue }
   if (p.marche) construireMarche(p.i)
   const lat = W + 2.6 // bord droit de la route, dans le sens de circulation
   const base = V3(P[p.i][0] + N[p.i][0] * lat, 0, P[p.i][1] + N[p.i][1] * lat)
@@ -749,6 +1008,12 @@ if (passages.length) construireVille(Math.min(...passages) - 14, Math.max(...pas
 const marche = parcours.panneaux.find((p) => p.marche)
 if (marche) construireVille(marche.i - 4, 4) // quelques boutiques à l'entrée du marché
 
+// Route abîmée : rapiéçages plus sombres autour des nids-de-poule
+const rapiecage = new THREE.MeshLambertMaterial({ color: '#2a2a2d' })
+for (const o of parcours.obstacles.filter((x) => x.abime)) for (let k = 0; k < 3; k++) {
+  const r = repere(o.i, (k - 1) * 2.4 + hasard(), o.lat + (hasard() - 0.5) * 3), m = new THREE.Mesh(new THREE.CircleGeometry(0.7 + hasard() * 0.8, 7), rapiecage)
+  m.rotation.x = -Math.PI / 2; m.position.copy(V3(r.x, 0.025, r.z)); scene.add(m)
+}
 for (const o of parcours.obstacles) {
   const [ox, oz] = positionObstacle(piste, o)
   const g = new THREE.Group()
@@ -855,6 +1120,64 @@ function voiture3d(couleur) {
   return g
 }
 
+/** Coupé classique (années 70) : long capot, arrière fuyant, bandes blanches, chromes, 4 feux ronds, double échappement. Avant = +z. */
+function voitureClassique(couleur, { bandes = true } = {}) {
+  const g = new THREE.Group()
+  const peinture = new THREE.MeshStandardMaterial({ color: couleur, metalness: 0.25, roughness: 0.38, envMapIntensity: 0.6 })
+  const blanc = new THREE.MeshPhysicalMaterial({ color: '#f1ede2', metalness: 0.2, roughness: 0.3, clearcoat: 1 })
+  const vitre = new THREE.MeshStandardMaterial({ color: '#0f161d', metalness: 0.6, roughness: 0.05 })
+  const noir = new THREE.MeshStandardMaterial({ color: '#121214', roughness: 0.75 })
+  const chrome = new THREE.MeshStandardMaterial({ color: '#e8eaee', metalness: 1, roughness: 0.12 })
+  const interieur = new THREE.MeshStandardMaterial({ color: '#6b3a22', roughness: 0.7 })
+  const boite = (sx, sy, sz, x, y, z, m, rx = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); b.rotation.x = rx; g.add(b); return b }
+  // Caisse : capot long et bas, ailes arrière, arrière tronqué
+  g.add(profil([[-2.34, 0.34], [2.3, 0.34], [2.4, 0.5], [2.38, 0.74], [0.85, 0.9], [-1.55, 0.94], [-2.3, 0.92], [-2.4, 0.82], [-2.42, 0.48]], 1.96, peinture, 0.1))
+  g.add(profil([[0.7, 0.9], [0.02, 1.33], [-0.9, 1.35], [-2.05, 0.95]], 1.62, vitre, 0.05)) // pavillon vitré, lunette fuyante
+  g.add(profil([[-0.02, 1.32], [-0.9, 1.34], [-0.9, 1.41], [-0.04, 1.39]], 1.58, peinture, 0.04)) // toit
+  for (const x of [-0.79, 0.79]) { boite(0.06, 0.42, 0.1, x, 1.12, 0.38, peinture, -0.6); boite(0.06, 0.4, 0.5, x, 1.1, -1.45, peinture, 0.75) } // montants
+  boite(1.4, 0.35, 0.6, 0, 1.0, -0.6, interieur) // sièges en cuir vus par la vitre
+  if (bandes) for (const x of [-0.19, 0.19]) { // bandes de course
+    boite(0.24, 0.025, 1.58, x, 0.935, 1.6, blanc, 0.1)
+    boite(0.24, 0.025, 0.9, x, 1.455, -0.46, blanc)
+    boite(0.24, 0.025, 0.75, x, 1.035, -1.95, blanc)
+  }
+  // Avant : calandre, 4 phares ronds, pare-chocs chromé
+  boite(1.5, 0.26, 0.06, 0, 0.6, 2.5, noir)
+  for (const x of [-0.78, -0.52, 0.52, 0.78]) {
+    const ph = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 18).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#fff6dc', emissive: '#fff1c8', emissiveIntensity: 0.9 }))
+    ph.position.set(x, 0.62, 2.53); g.add(ph)
+  }
+  boite(2.06, 0.13, 0.14, 0, 0.42, 2.56, chrome)
+  // Arrière : panneau noir, 4 feux ronds cerclés de chrome, emblème, pare-chocs et butoirs, deux sorties d'échappement
+  boite(1.78, 0.34, 0.05, 0, 0.66, -2.53, noir)
+  const feuRouge = new THREE.MeshStandardMaterial({ color: '#6a0006', emissive: '#a00008', emissiveIntensity: 0.8, roughness: 0.3 }) // rouge sombre : reste rouge (pas rose) quand il s'allume au freinage
+  g.userData.feuxStop = [feuRouge]
+  for (const x of [-0.74, -0.4, 0.4, 0.74]) {
+    const f = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 20).rotateX(Math.PI / 2), feuRouge); f.position.set(x, 0.66, -2.56); g.add(f)
+    const anneau = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.02, 6, 20), chrome); anneau.position.set(x, 0.66, -2.575); g.add(anneau)
+  }
+  const embleme = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 14).rotateX(Math.PI / 2), chrome); embleme.position.set(0, 0.66, -2.565); g.add(embleme)
+  boite(2.06, 0.12, 0.14, 0, 0.42, -2.6, chrome)
+  for (const x of [-0.55, 0.55]) boite(0.08, 0.3, 0.1, x, 0.36, -2.68, chrome) // butoirs
+  for (const x of [-0.42, 0.42]) { const e = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.34, 12).rotateX(Math.PI / 2), chrome); e.position.set(x, 0.24, -2.62); g.add(e) }
+  for (const x of [-0.99, 0.99]) { boite(0.03, 0.04, 4.2, x, 0.56, 0, chrome); boite(0.08, 0.09, 0.18, x * 1.02, 0.98, 0.72, chrome) } // jonc latéral, rétros
+  const antenne = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.9), chrome); antenne.position.set(0.82, 1.35, -1.9); g.add(antenne)
+  // Roues larges, jantes chromées à bâtons
+  g.userData.avant = []
+  const pneu = new THREE.CylinderGeometry(0.36, 0.36, 0.3, 26).rotateZ(Math.PI / 2), jante = new THREE.CylinderGeometry(0.23, 0.23, 0.31, 18).rotateZ(Math.PI / 2)
+  const baton = new THREE.BoxGeometry(0.32, 0.05, 0.05)
+  for (const rz of [1.45, -1.42]) for (const rx of [-0.88, 0.88]) {
+    const roue = new THREE.Group(); roue.position.set(rx, 0.36, rz)
+    roue.add(new THREE.Mesh(pneu, noir), new THREE.Mesh(jante, chrome))
+    for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(baton, noir); b.rotation.x = (k * Math.PI) / 3; b.position.x = Math.sign(rx) * 0.16; roue.add(b) }
+    g.add(roue); if (rz > 0) g.userData.avant.push(roue)
+  }
+  const ombre = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 4.9), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.25 }))
+  ombre.rotation.x = -Math.PI / 2; ombre.position.y = 0.03; g.add(ombre)
+  scene.add(g)
+  return g
+}
+
 /** Taxi orange : enseigne TAXI sur le toit, feux de détresse qui clignotent à l'arrêt, client qui fait signe. */
 function modeleTaxi() {
   const g = voiture3d('#f28c00')
@@ -895,7 +1218,7 @@ function modeleChauffard(couleur = '#ffd400') {
 
 /** Modèle 3D selon la catégorie du permis. Tous exposent userData.avant (roues qui braquent) et userData.feuxStop. */
 function vehicule3d(cat, couleur) {
-  if (cat === 'B') return voiture3d(couleur)
+  if (cat === 'B') return voitureClassique(couleur)
   const g = new THREE.Group()
   const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, metalness: 0.1, ...o })
   const peinture = mat(couleur), noir = mat('#141416', { roughness: 0.8 }), vitre = mat('#16202c', { metalness: 0.4, roughness: 0.1 }), chrome = mat('#c9ccd2', { metalness: 0.6, roughness: 0.3 })
@@ -980,7 +1303,7 @@ function vehicule3d(cat, couleur) {
   scene.add(g)
   return g
 }
-const CAMERAS = { A: [5.5, 2.4], B: [13, 5.5], C: [19, 8], D: [20, 8] } // distance, hauteur de la caméra poursuite
+const CAMERAS = { A: [5.5, 2.4], B: [7.2, 2.3], C: [19, 8], D: [20, 8] } // distance, hauteur de la caméra poursuite
 
 /* ---------- Joueurs ---------- */
 const fmt = (t) => (t == null ? '--:--.--' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`)
@@ -1047,6 +1370,7 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
     taxis: Array.from({ length: reglages.nbTaxis }, (_, k) => {
       const ia = new Taxi(piste)
       ia.attente = 2 + k * 6
+      ia.arrets = (parcours?.panneaux ?? []).filter((p) => p.type === 'feu' || p.type === 'peage').map((p) => ({ i: p.i, decalage: p.decalage, peage: p.type === 'peage' }))
       return { ia, modele: modeleTaxi() }
     }),
     // Ambulance et moto qui arrivent de derrière (auto-école)
@@ -1055,7 +1379,7 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
     trace: [], fautesVues: 0, fautesPos: [], sommeKmh: 0, tempsRoule: 0, reactions: [], reaction: null, tTrace: 0, tCligno: 0, etaitTropPres: false,
     retro: new THREE.PerspectiveCamera(55, 3.3, 0.5, 400),
     regulActif: false, regulCible: 50, freinBouton: false, contreDecor: false, ceinture: false, surDos: false, secousse: 0, // régulateur : vitesse choisie par le joueur
-    modele: vehicule3d(categorie, couleur), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
+    modele: vehicule3d(categorie, categorie === 'B' && num === 0 ? '#1d5a3a' : couleur), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
     hud: creerHud(vue[0], vue[1], couleur, deux),
   }
   if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis, ...j.depasseurs]) ajouterPhares(ch.modele) }
@@ -1212,20 +1536,20 @@ function majJoueur(j, cv, dt) {
   // Taxis : ils pilent devant toi pour prendre un client. Freine à temps et garde 2 secondes d'écart.
   let chocTaxi = false, tropPres = false
   for (const tx of j.taxis) {
-    const r = tx.ia.maj({ x: v.x, z: v.z, i, vitesse: Math.abs(vLong(v)) }, dt)
+    const r = tx.ia.maj({ x: v.x, z: v.z, i, vitesse: Math.abs(vLong(v)), t: tempsJeu }, dt)
     const [px2, pz2, pcap] = tx.ia.position()
     tx.modele.visible = tx.ia.actif
     tx.modele.position.copy(V3(px2, 0, pz2)); tx.modele.rotation.y = -pcap
     const arret = tx.ia.etat === 'arret'
     tx.modele.userData.client.visible = arret && tx.ia.v < 2
     for (const l of tx.modele.userData.detresse) l.material.color.set(arret && Math.floor(tempsJeu * 3) % 2 ? '#ffb000' : '#5a3a00')
-    for (const mat of tx.modele.userData.feuxStop) mat.emissiveIntensity = arret ? 4 : 0.8
+    for (const mat of tx.modele.userData.feuxStop) mat.emissiveIntensity = arret || tx.ia.vArret < 3 ? 4 : 0.8
     if (r === 'choc') {
       chocTaxi = true; v.vx *= 0.15; v.vz *= 0.15; j.secousse = 0.6; j.regulActif = false; sonChoc(); klaxon()
       j.hud.alerte.textContent = '💥 Tu as percuté le taxi ! Garde tes distances.'; j.messageJusqua = performance.now() + 2500
       if (!j.moniteur) { j.combo = 0; j.score = Math.max(0, j.score - 300) }
     } else if (r === 'freine' && performance.now() > j.messageJusqua) {
-      j.hud.alerte.textContent = '🚕 Le taxi s’arrête pour un client : FREINE ! (mains ouvertes, ↓ ou bouton FREIN)'; j.messageJusqua = performance.now() + 400
+      j.hud.alerte.textContent = `🚕 Le taxi s’arrête ${arret ? 'pour un client' : 'au feu ou au péage'} : FREINE ! (mains ouvertes, ↓ ou bouton FREIN)`; j.messageJusqua = performance.now() + 400
     } else if (r === 'trop_pres') tropPres = true
   }
   if (tropPres && !j.etaitTropPres) klaxon() // le taxi klaxonne celui qui le colle
@@ -1235,7 +1559,7 @@ function majJoueur(j, cv, dt) {
   let sirene = null, moto = null
   const latJ = decalageLateral(piste, i, v.x, v.z)
   for (const d of j.depasseurs) {
-    const r = d.ia.maj({ x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)) }, dt)
+    const r = d.ia.maj({ x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)), calme: !!j.controle }, dt)
     d.modele.visible = d.ia.actif
     if (!d.ia.actif) continue
     const [dx, dz, dcap] = d.ia.position()
@@ -1264,7 +1588,7 @@ function majJoueur(j, cv, dt) {
   // Chauffard à contresens : il fonce sur toi, à toi de l'esquiver.
   let attaque = null, procheEnFace = false
   for (const ch of j.chauffards) {
-    const r = ch.ia.maj({ x: v.x, z: v.z, i }, dt)
+    const r = ch.ia.maj({ x: v.x, z: v.z, i, calme: !!j.controle }, dt) // au contrôle de police, personne ne te fonce dessus
     if (r === 'choc' || (r === 'esquive' && attaque !== 'choc')) attaque = r
     const [cx, cz, ccap] = ch.ia.position()
     ch.modele.visible = ch.ia.actif
@@ -1364,6 +1688,7 @@ function majJoueur(j, cv, dt) {
   }
   j.hud.cligno.textContent = clignote && Math.floor(tempsJeu * 2.5) % 2 ? (c.volant < 0 ? '⬅' : '➡') : ''
   if (modeCreneau) majCreneau(j, kmh, dt)
+  majPeage(j, kmh, dt)
 
   const h = j.hud
   // Progression de l'examen en cours : part du tour parcourue (sur les quarts validés) et objectif de points
@@ -1546,7 +1871,7 @@ function etiquetteFaute(texte) {
 }
 function revoirConduite() {
   if (!dernierTour?.trace.length) { message('Rien à revoir pour l’instant : termine d’abord un tour complet.', 3500); return }
-  const fantome = vehicule3d(categorie, '#ff4a1c'), objets = [fantome]
+  const fantome = vehicule3d(categorie, categorie === 'B' ? '#1d5a3a' : '#ff4a1c'), objets = [fantome]
   for (const f of dernierTour.fautes) {
     const sp = etiquetteFaute(f.texte); sp.position.copy(V3(f.x, 6, f.z))
     const rond = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.4, 24), new THREE.MeshBasicMaterial({ color: '#ff2020', side: THREE.DoubleSide }))
@@ -1819,19 +2144,21 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
   demarrerSon()
   meteo.nuit = $('#moment').value === 'nuit'
   meteo.pluie = $('#temps').value === 'pluie'
-  if (categorie === 'A') paysageMoto() // avant l'ambiance : la nuit et la pluie passent par-dessus
+  meteo.soir = $('#moment').value === 'soir'
+  const decor = paysage(categorie) // avant l'ambiance : la nuit et la pluie passent par-dessus
   appliquerAmbiance()
   reglages = { obstacles: Number($('#nb-obstacles').value), typeObstacles: $('#type-obstacles').value, chauffard: CHAUFFARDS[$('#chauffard').value], nbChauffards: Number($('#nb-chauffards').value), nbTaxis: Number($('#nb-taxis').value) }
   if (modeCreneau) Object.assign(reglages, { obstacles: 0, nbChauffards: 0, chauffard: null, nbTaxis: 0 })
   const complet = genererParcours(piste, { ...niveau, ...reglages })
   construireParcours(autoEcole ? complet : { panneaux: [], obstacles: modeCreneau ? [] : complet.obstacles }) // course : chantiers sans panneaux
   majPluieSon(meteo.pluie)
-  if (autoEcole) { message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\n${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
+  if (autoEcole) { message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\nPaysage : ${decor.nom}. ${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
   $('#accueil').remove()
   document.body.classList.toggle('deux', deux)
   $('#separation').style.display = deux ? 'block' : 'none'
   $('#aide').textContent = aide(deux)
   setTimeout(() => ($('#aide').hidden = true), 8000) // libère la place pour le moniteur ; H pour la revoir
+  if (autoEcole && !salle && !voie) voie = 3.5 // auto-école : on roule à droite (taxis devant, ambulance qui double à gauche, péage)
   const joueurs = deux
     ? [creerJoueur(0, '#ff4a1c', -3.5, TOUCHES.j1, [0, 0.5], true), creerJoueur(1, '#2f7dff', 3.5, TOUCHES.j2, [0.5, 0.5], true)]
     : [creerJoueur(0, '#ff4a1c', voie, TOUCHES.solo, [0, 1], false)]
@@ -1871,6 +2198,7 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
   addEventListener('keyup', (e) => appuyees.delete(e.code))
   addEventListener('blur', () => appuyees.clear())
 
+  if (!meteo.nuit) activerOmbres() // une fois tout le décor posé
   let avantT = performance.now()
   $('#bouton-pause').hidden = false
   $('#bouton-son').hidden = false
@@ -1906,12 +2234,14 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
     // Écran partagé : une caméra par moitié du canevas.
     const L = innerWidth, H = innerHeight
     renderer.setSize(L, H, false)
+    suivreSoleil(joueurs[0].v.x, joueurs[0].v.z, replay ? replay.cam : joueurs[0].cam, replay ? null : joueurs[0].v.cap)
     if (replay) { // revoir sa conduite : une seule caméra, vue de haut
       majReplay(dt)
       replay.cam.aspect = L / H; replay.cam.updateProjectionMatrix()
       renderer.setScissorTest(false); renderer.setViewport(0, 0, L, H); renderer.render(scene, replay.cam)
       return
     }
+    if (meteo.soir && !deux) { rendreCine(joueurs[0], L, H, dt); if (retroActif) dessinerRetro(joueurs[0], L, H); return }
     renderer.setScissorTest(true)
     for (const j of joueurs) {
       const x = j.vue[0] * L, w = j.vue[1] * L
@@ -1923,6 +2253,55 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
     }
     if (retroActif && !deux) dessinerRetro(joueurs[0], L, H)
   })
+}
+
+/* ---------- Image « cinéma » (coucher de soleil) : halo doré sur les zones claires, flou de vitesse sur les bords,
+   étalonnage chaud et contrasté, vignette. L'image est rendue dans une texture, puis retraitée en une passe. ---------- */
+const cine = { cible: null, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), mat: null, flou: 0 }
+cine.mat = new THREE.ShaderMaterial({
+  uniforms: { image: { value: null }, flou: { value: 0 }, pixel: { value: new THREE.Vector2(1, 1) }, soleil: { value: new THREE.Vector2(0.6, 0.6) } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D image; uniform float flou; uniform vec2 pixel, soleil; varying vec2 vUv;
+    vec3 lire(vec2 p) { return texture2D(image, clamp(p, 0.001, 0.999)).rgb; }
+    void main() {
+      vec2 c = vUv - vec2(0.5, 0.45);
+      // flou de vitesse radial : nul au centre, fort sur les bords
+      vec3 col = vec3(0.0); float poids = 0.0;
+      for (int k = 0; k < 8; k++) { float t = float(k) / 7.0; float w = 1.0 - t * 0.6; col += lire(vUv - c * t * flou * 0.09 * length(c) * 2.0) * w; poids += w; }
+      col /= poids;
+      // halo : ce qui est très lumineux (HDR > 1) déborde en lumière dorée
+      vec3 halo = vec3(0.0);
+      // anneaux serrés et décalés (pas de copies visibles autour des objets)
+      for (int k = 0; k < 12; k++) { for (int r = 1; r <= 3; r++) { float a = float(k) * 0.5236 + float(r) * 0.26; vec3 s = lire(vUv + vec2(cos(a), sin(a)) * pixel * float(r * r) * 3.0); halo += clamp(s - 1.3, 0.0, 0.6); } }
+      col += halo / 36.0 * vec3(1.2, 0.9, 0.55);
+      // voile du soleil (contre-jour)
+      float d = distance(vUv, soleil); col += vec3(1.0, 0.78, 0.42) * 0.22 * smoothstep(0.55, 0.0, d);
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      // étalonnage chaud, un peu plus de contraste, vignette
+      vec3 g = gl_FragColor.rgb * vec3(1.04, 1.0, 0.9);
+      g = mix(vec3(dot(g, vec3(0.3, 0.55, 0.15))), g, 1.18);
+      g = clamp(g, 0.0, 1.0); g = g * g * (3.0 - 2.0 * g) * 0.35 + g * 0.65;
+      g *= 1.0 - 0.5 * pow(length(vUv - 0.5) * 1.25, 2.2);
+      gl_FragColor = vec4(g, 1.0);
+      #include <colorspace_fragment>
+    }`,
+  depthTest: false, depthWrite: false, toneMapped: true,
+})
+cine.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), cine.mat))
+const projSoleil = new THREE.Vector3()
+function rendreCine(j, L, H, dt) {
+  if (!cine.cible || cine.cible.width !== L || cine.cible.height !== H) {
+    cine.cible?.dispose(); cine.cible = new THREE.WebGLRenderTarget(L, H, { samples: 4, type: THREE.HalfFloatType }); cine.cible.texture.colorSpace = THREE.LinearSRGBColorSpace
+  }
+  const kmh = vitesse(j.v) * 3.6
+  cine.flou += (Math.min(1, Math.max(0, (kmh - 25) / 90)) - cine.flou) * Math.min(1, dt * 3)
+  projSoleil.copy(j.cam.position).addScaledVector(soleilDir, 500).project(j.cam)
+  cine.mat.uniforms.soleil.value.set(projSoleil.z < 1 ? projSoleil.x * 0.5 + 0.5 : 0.5, projSoleil.z < 1 ? projSoleil.y * 0.5 + 0.5 : 2)
+  Object.assign(cine.mat.uniforms, {}); cine.mat.uniforms.flou.value = cine.flou; cine.mat.uniforms.pixel.value.set(1 / L, 1 / H); cine.mat.uniforms.image.value = cine.cible.texture
+  renderer.setScissorTest(false); renderer.setRenderTarget(cine.cible); renderer.setViewport(0, 0, L, H); renderer.render(scene, j.cam)
+  renderer.setRenderTarget(null); renderer.setViewport(0, 0, L, H); renderer.render(cine.scene, cine.cam)
 }
 
 /* ---------- Rétroviseur : la vue arrière est rendue dans une petite image, puis affichée en miroir en haut de l'écran ---------- */
@@ -2245,6 +2624,9 @@ const LECONS = [
   [null, 'Ambulance (sirène)', 'Tu entends la sirène et tu la vois dans le rétro : serre-toi à droite et laisse-la passer. Ne freine pas brutalement devant elle.', 'La gêner : −2 pts', '🚑'],
   [null, 'Moto qui remonte la file', 'Une moto peut te doubler entre les files. Avant de te déporter, regarde ton rétroviseur.', 'Choc : −2 pts', '🛵'],
   [null, 'Rétroviseur', 'En haut de l’écran : ce qui arrive derrière toi (l’image est inversée, comme un vrai rétro). Touche M pour l’afficher ou le cacher.', 'Regarde-le avant de changer de voie', '🪞'],
+  [{ type: 'peage' }, 'Péage', 'Route payante : arrête-toi complètement devant la barrière, tu paies (le tarif dépend du véhicule : moto 500 F, voiture 1 000 F, bus 2 000 F, camion 3 000 F), elle se lève, puis tu repars.', 'Passer sans s’arrêter : −4 pts'],
+  [{ type: 'chaussee' }, 'Chaussée déformée', 'Route abîmée : des nids-de-poule sur les deux voies. Ralentis, regarde loin devant et slalome entre les trous sans gêner ceux d’en face.', 'Nid-de-poule pris : −1 pt'],
+  [null, 'Pont', 'Sur le pont, pas d’arrêt ni de dépassement risqué : garde ta voie, le vent et les parapets ne pardonnent pas.', 'Toucher le parapet : −2 pts', '🌉'],
   [null, 'Créneau', 'Arrête-toi à hauteur de la voiture de devant, passe la marche arrière, braque vers le trottoir en reculant, puis contre-braque pour te redresser. Touche N pour recommencer.', 'Chaque contact : −2 pts', '🅿️'],
 ]
 $('#code').innerHTML = `<div class="feuille" role="dialog" aria-modal="true" aria-labelledby="titre-code">

@@ -239,6 +239,19 @@ export const NIVEAUX = [
 ]
 
 /** Panneaux et obstacles du niveau, toujours au même endroit (le parcours de formation est fixe). */
+/** Péage puis pont sur la rivière (mêmes endroits à tous les niveaux : le décor est construit avant le choix du niveau). */
+export function pontPeage(piste) {
+  const n = piste.n, peage = lePlusDroit(piste, Math.round(n * 0.26), 2)
+  return { peage, debut: (peage + 6) % n, fin: (peage + 28) % n }
+}
+/** Tarif du péage selon la catégorie (francs CFA, tarifs du jeu). */
+export const TARIFS_PEAGE = { A: 500, B: 1000, C: 3000, D: 2000 }
+/** Route abîmée : nids-de-poule en quinconce à contourner (à tous les niveaux). */
+export function routeAbimee(piste) {
+  const n = piste.n, debut = Math.round(n * 0.42)
+  return Array.from({ length: 7 }, (_, k) => ({ i: (debut + 6 + k * 4) % n, lat: [3.2, -3.2, 1.2, 3.6, -2.4, 0.6, 3.2][k], rayon: RAYONS_OBSTACLES.nid, type: 'nid', abime: true }))
+}
+
 export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
   const n = piste.n
   const a = (t) => niveau.panneaux.includes(t)
@@ -258,6 +271,7 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
     a('radar') && { type: 'radar', i: Math.round(n * 0.06) },
     { type: 'limite', i: lePlusDroit(piste, Math.round(n * 0.9)), valeur: 50 },
   ].filter(Boolean)
+  const pp = pontPeage(piste), trous = routeAbimee(piste)
   // Pose un panneau à l'endroit le plus droit près de f·n, décalé s'il y a déjà un panneau tout près.
   const placer = (type, f, extra = {}) => {
     let i = lePlusDroit(piste, Math.round(n * f), 10)
@@ -275,6 +289,7 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
   if (a('infos')) {
     placer('glissant', 0.24); placer('animaux', 0.36); placer('depassement_interdit', 0.1); placer('priorite_droite', 0.95)
   }
+  panneaux.push({ type: 'peage', i: pp.peage }, { type: 'chaussee', i: (trous[0].i - 6 + n) % n }) // après les feux : ils gardent leur place
   // Virages dangereux : un panneau 30 points avant chaque virage serré, pas deux trop proches.
   let dernier = -1e9
   for (let i = 0; i < n && a('virage'); i++) {
@@ -293,26 +308,27 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
   const bus = placer('bus_scolaire', 0.52)
   panneaux.sort((a, b) => a.i - b.i)
   // Obstacles : chantier sur une voie (cônes), à éviter en changeant de voie. Jamais près d'un STOP ou d'un passage piéton.
-  const obstacles = []
+  const obstacles = [...trous] // la route abîmée d'abord : les chantiers gardent leurs distances avec les trous
   const interdits = [marche, marche + 10, marche + 20, bus, a('stop') && stop, a('pieton') && pieton, a('cedez') && cedez, ...feux, ...passages, dos].filter((x) => x !== false)
   const typeDe = (k) => (TYPES_OBSTACLES.includes(niveau.typeObstacles) ? niveau.typeObstacles : TYPES_OBSTACLES[k % TYPES_OBSTACLES.length])
-  ;[0.2, 0.62, 0.78, 0.5, 0.85, 0.12, 0.42, 0.33, 0.7, 0.93, 0.26, 0.56, 0.66, 0.89, 0.38, 0.97, 0.46, 0.74, 0.08, 0.16, 0.3, 0.52, 0.81, 0.6, 0.03, 0.14, 0.29, 0.4, 0.54, 0.71, 0.77, 0.9, 0.99, ...Array.from({ length: 56 }, (_, q) => q / 56)].forEach((f, k) => { // puis tout le tour si la place manque
-    if (obstacles.length >= niveau.obstacles) return
+  ;[0.2, 0.62, 0.78, 0.5, 0.85, 0.12, 0.42, 0.33, 0.7, 0.93, 0.26, 0.56, 0.66, 0.89, 0.38, 0.97, 0.46, 0.74, 0.08, 0.16, 0.3, 0.52, 0.81, 0.6, 0.03, 0.14, 0.29, 0.4, 0.54, 0.71, 0.77, 0.9, 0.99, ...Array.from({ length: 140 }, (_, q) => q / 140)].forEach((f, k) => { // puis tout le tour si la place manque
+    if (obstacles.length - trous.length >= niveau.obstacles) return
     const i = lePlusDroit(piste, Math.round(n * f), k < 33 ? 15 : 2) // secours : position presque exacte
     if (Math.abs(police - i) < 30) return
+    if (i > pp.peage - 10 && i < pp.fin + 4) return // péage et pont : pas de chantier
     if (interdits.some((s) => Math.abs(s - i) < 20) || obstacles.some((o) => Math.abs(o.i - i) < 16)) return
-    const type = typeDe(obstacles.length) // rotation régulière des types, même si des places sont sautées
+    const type = typeDe(obstacles.length - trous.length) // rotation régulière des types, même si des places sont sautées
     obstacles.push({ i, lat: k % 2 ? 3.2 : -3.2, rayon: RAYONS_OBSTACLES[type], type })
   })
   // Panneau « travaux » 25 points avant chaque chantier, si la place est libre.
-  if (a('travaux')) for (const o of obstacles) {
+  if (a('travaux')) for (const o of obstacles.filter((x) => !trous.includes(x))) {
     const i = (o.i - 25 + n) % n
     if (!panneaux.some((p) => Math.abs(p.i - i) < 10)) panneaux.push({ type: 'travaux', i })
   }
   panneaux.sort((x, y) => x.i - y.i)
   // Ambulance et moto qui remonte la file : déclenchées quand tu passes à ces endroits
   const depasseurs = [{ type: 'moto', declenche: Math.round(n * 0.36) }, { type: 'ambulance', declenche: Math.round(n * 0.56) }]
-  return { panneaux, obstacles, depasseurs, marche: { debut: marche, fin: (marche + 26) % n } }
+  return { panneaux, obstacles, depasseurs, marche: { debut: marche, fin: (marche + 26) % n }, pont: pp }
 }
 
 export const positionObstacle = (piste, o) => [piste.points[o.i][0] + piste.normales[o.i][0] * o.lat, piste.points[o.i][1] + piste.normales[o.i][1] * o.lat]
@@ -339,11 +355,13 @@ export const EXPLICATIONS = {
   pieton: () => 'Passage piéton : ralentis (30 km/h max) et sois prête à t’arrêter.',
   virage_droite: () => 'Virage dangereux à droite : ralentis avant le virage, pas dedans.',
   virage_gauche: () => 'Virage dangereux à gauche : ralentis avant le virage, pas dedans.',
+  peage: () => 'Péage : arrête-toi à la barrière pour payer, elle se lève, puis repars. Ensuite, le pont.',
+  chaussee: () => 'Chaussée déformée : des nids-de-poule sur les deux voies. Ralentis et slalome entre les trous.',
   bus_scolaire: () => 'Bus scolaire arrêté : des enfants peuvent surgir devant le bus. Passe à 30 km/h maximum, en t’écartant.',
 }
 
 export const POINTS_PERMIS = 12
-export const MAX_OBSTACLES = 10
+export const MAX_OBSTACLES = 8 // la place restante une fois le pont et la route abîmée posés
 /** Obstacles réels de la route, pour apprendre à les anticiper. */
 export const TYPES_OBSTACLES = ['cones', 'voiture_panne', 'nid', 'barriere', 'vache']
 export const RAYONS_OBSTACLES = { cones: 2, barriere: 2, voiture_panne: 2.4, nid: 1.2, vache: 1.6 }
@@ -406,7 +424,7 @@ export class Depasseur {
     this.v = vitesse + 6
   }
   position() { return Taxi.prototype.position.call(this) }
-  maj({ x, z, i, lat, vitesse }, dt) {
+  maj({ x, z, i, lat, vitesse, calme = false }, dt) {
     const n = this.piste.n, prec = this.precedent ?? i
     this.precedent = i
     if (!this.actif) {
@@ -425,7 +443,7 @@ export class Depasseur {
     this.s = (this.s + (this.v * dt) / this.ecart) % n
     if (!estDerriere && -dist > 70) { this.actif = false; return null } // partie loin devant
     const [ax, az] = this.position()
-    if (!this.choque && Math.hypot(ax - x, az - z) < (this.type === 'moto' ? 1.6 : 2.4)) { this.choque = true; return 'choc' }
+    if (!this.choque && !calme && Math.hypot(ax - x, az - z) < (this.type === 'moto' ? 1.6 : 2.4)) { this.choque = true; return 'choc' }
     return evt
   }
 }
@@ -511,6 +529,14 @@ export class Moniteur {
           this.arretePolice = false
         }
       }
+      if (p.type === 'peage') {
+        const d = (p.i - i + this.n) % this.n
+        if (d <= 12 && kmh < 3) this.arretePeage = true
+        if (franchit(p.i)) {
+          if (!this.arretePeage) nouvelles.push(this.faute('Péage passé sans s’arrêter pour payer', 4))
+          this.arretePeage = false
+        }
+      }
       if (p.type === 'feu' && franchit(p.i) && etatFeu(t + (p.decalage ?? 0)) === 'rouge') {
         nouvelles.push(this.faute('Feu rouge grillé', 4))
       }
@@ -591,14 +617,14 @@ export class Chauffard {
     return [cx + normales[k][0] * this.lat, cz + normales[k][1] * this.lat, cap]
   }
 
-  /** joueur : { x, z, i }. Renvoie 'choc', 'esquive' ou null. */
-  maj({ x, z, i }, dt) {
+  /** joueur : { x, z, i }. calme : contrôle de police en cours, il reste dans sa voie. Renvoie 'choc', 'esquive' ou null. */
+  maj({ x, z, i, calme = false }, dt) {
     const n = this.piste.n
     if (!this.actif) { this.attente -= dt; if (this.attente <= 0) this.apparaitre(i); return null }
     this.s = (this.s - (this.vitesse * dt) / this.ecart + n) % n
     const devant = (this.s - i + n) % n // en points, devant le joueur
     if (devant > 10 && devant < 45) { // il vise ta trajectoire, puis ne corrige plus
-      const cible = decalageLateral(this.piste, i, x, z)
+      const cible = calme ? -DEMI_LARGEUR * 0.5 : decalageLateral(this.piste, i, x, z)
       const pasMax = this.lateral * dt
       this.lat += Math.max(-pasMax, Math.min(pasMax, cible - this.lat))
     }
@@ -606,7 +632,7 @@ export class Chauffard {
     const [cx, cz] = this.position()
     const d = Math.hypot(cx - x, cz - z)
     this.distMin = Math.min(this.distMin, d)
-    if (d < 2.6) { this.actif = false; this.attente = 4; return 'choc' }
+    if (d < 2.6 && !calme) { this.actif = false; this.attente = 4; return 'choc' }
     if (devant > n / 2 && n - devant > 8) { // passé derrière toi
       this.actif = false; this.attente = 2 + this.hasard() * 3
       return this.distMin < 8 ? 'esquive' : null
@@ -669,10 +695,27 @@ export class Taxi {
     this.ecart = L / piste.n
     this.actif = false; this.attente = 2; this.s = 0; this.lat = 0; this.v = 0; this.vCroisiere = 11
     this.etat = 'roule'; this.minuteur = 0
+    this.arrets = [] // [{ i, decalage }] feux, [{ i, peage: true }] péage : le taxi s'y arrête comme toi
+    this.paye = -1; this.guichet = 0
+  }
+  /** Vitesse permise par le prochain feu (orange ou rouge) ou péage devant le taxi (m/s). */
+  vitesseArret(t, dt) {
+    const n = this.piste.n
+    for (const a of this.arrets) {
+      const d = (a.i - this.s + n) % n // en points avant la ligne
+      if (d > 15) continue
+      if (a.peage) {
+        if (this.paye === a.i) continue
+        if (d < 1.5 && this.v < 0.5) { this.guichet += dt; if (this.guichet > 2) { this.paye = a.i; this.guichet = 0 } } // il paie 2 s
+        return Math.max(0, (d - 1) * this.ecart * 0.8)
+      }
+      if (d > 0.3 && etatFeu(t + (a.decalage ?? 0)) !== 'vert') return Math.max(0, (d - 1) * this.ecart * 0.8)
+    }
+    return Infinity
   }
   apparaitre(iJoueur) {
     this.s = (iJoueur + 30 + this.hasard() * 20) % this.piste.n
-    this.lat = 0; this.vCroisiere = 9 + this.hasard() * 4; this.v = this.vCroisiere
+    this.lat = 3; this.vCroisiere = 9 + this.hasard() * 4; this.v = this.vCroisiere // voie de droite
     this.actif = true; this.etat = 'roule'; this.minuteur = 3 + this.hasard() * 4
   }
   position() {
@@ -682,13 +725,13 @@ export class Taxi {
     return [cx + normales[k][0] * this.lat, cz + normales[k][1] * this.lat, Math.atan2(points[k2][0] - points[k][0], points[k2][1] - points[k][1])]
   }
   /** joueur : { x, z, i, vitesse (m/s) }. Renvoie 'choc', 'trop_pres', 'freine' (il pile devant toi) ou null. */
-  maj({ x, z, i, vitesse }, dt) {
+  maj({ x, z, i, vitesse, t = 0 }, dt) {
     const n = this.piste.n
     if (!this.actif) { this.attente -= dt; if (this.attente <= 0) this.apparaitre(i); return null }
     this.minuteur -= dt
     if (this.etat === 'roule' && this.minuteur <= 0) { this.etat = 'arret'; this.minuteur = 4 } // un client lui fait signe
     else if (this.etat === 'arret' && this.minuteur <= 0) { this.etat = 'roule'; this.minuteur = 6 + this.hasard() * 6 }
-    const cible = this.etat === 'arret' ? 0 : this.vCroisiere
+    const cible = this.etat === 'arret' ? 0 : Math.min(this.vCroisiere, (this.vArret = this.vitesseArret(t, dt)))
     this.v += Math.max(-9 * dt, Math.min(3 * dt, cible - this.v)) // freinage brutal, redémarrage doux
     this.s = (this.s + (this.v * dt) / this.ecart) % n
     const devant = (this.s - i + n) % n // en points devant le joueur
@@ -699,7 +742,7 @@ export class Taxi {
       if (r) { this.s = (this.s + 3) % n; return r } // le taxi est poussé
     }
     const distance = devant < n / 2 ? devant * this.ecart : Infinity
-    if (this.etat === 'arret' && distance < 40) return 'freine'
+    if ((this.etat === 'arret' || this.vArret < 3) && distance < 40) return 'freine' // client, feu rouge ou péage
     if (distance < Math.max(6, vitesse * 1.5) && vitesse > 3) return 'trop_pres' // moins de 1,5 s derrière lui
     return null
   }
