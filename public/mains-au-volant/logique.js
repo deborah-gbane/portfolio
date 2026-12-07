@@ -1,0 +1,643 @@
+// Logique du jeu, sans 3D ni webcam : circuit, physique de dérive, gestes.
+// Copie fidèle de piste.py, physique.py, gestes.py (règles) et vision.py (commandes). Testée par test.mjs.
+
+/* ---------- Circuit ---------- */
+export const DEMI_LARGEUR = 7
+const POINTS_CONTROLE = [
+  [0, 0], [0, 120], [30, 190], [100, 210], [150, 170], [140, 110], [190, 70],
+  [260, 90], [300, 30], [270, -60], [190, -90], [120, -50], [60, -110], [10, -80],
+]
+
+/** Courbe fermée (Catmull-Rom) passant par tous les points de contrôle. */
+export function echantillonner(controle = POINTS_CONTROLE, parSegment = 40) {
+  const n = controle.length
+  const pts = []
+  for (let i = 0; i < n; i++) {
+    const [p0, p1, p2, p3] = [-1, 0, 1, 2].map((k) => controle[(i + k + n) % n])
+    for (let s = 0; s < parSegment; s++) {
+      const t = s / parSegment
+      pts.push([0, 1].map((c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t
+        + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t ** 2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t ** 3)))
+    }
+  }
+  return pts
+}
+
+export class Piste {
+  constructor() {
+    this.points = echantillonner()
+    this.n = this.points.length
+    // Vecteur unitaire vers la droite de la piste, en chaque point.
+    this.normales = this.points.map((_, i) => {
+      const a = this.points[(i - 1 + this.n) % this.n], b = this.points[(i + 1) % this.n]
+      const tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz)
+      return [tz / l, -tx / l]
+    })
+  }
+  /** [indice du point le plus proche, distance au centre de la piste] */
+  plusProche(x, z) {
+    let meilleur = 0, dMin = Infinity
+    for (let i = 0; i < this.n; i++) {
+      const d = Math.hypot(this.points[i][0] - x, this.points[i][1] - z)
+      if (d < dMin) { dMin = d; meilleur = i }
+    }
+    return [meilleur, dMin]
+  }
+  capDepart() {
+    const [a, b] = [this.points[0], this.points[1]]
+    return Math.atan2(b[0] - a[0], b[1] - a[1])
+  }
+}
+
+/** Un tour compte si on passe la ligne après être passé par les 4 quarts du circuit. */
+export class CompteTours {
+  constructor(n) { this.n = n; this.quarts = new Set(); this.tours = 0; this.dernier = 0 }
+  maj(i) {
+    this.quarts.add(Math.floor((i * 4) / this.n))
+    const franchi = this.dernier > this.n * 0.9 && i < this.n * 0.1
+    this.dernier = i
+    if (franchi && this.quarts.size === 4) { this.tours++; this.quarts = new Set([0]); return true }
+    return false
+  }
+}
+
+/* ---------- Physique de dérive ---------- */
+const PUISSANCE = 26, NITRO = 1.7, FREINAGE = 32, TRAINEE = 0.0035, ROULEMENT = 1.2, EMPATTEMENT = 2.6
+const BRAQUAGE_MAX = (32 * Math.PI) / 180
+const ADHERENCE = 9, ADHERENCE_FREIN_MAIN = 1.2, ADHERENCE_HORS_PISTE = 3, V_MAX_HORS_PISTE = 18
+export const RESERVE_NITRO_S = 4
+
+export const nouvelleVoiture = (x = 0, z = 0, cap = 0) => ({ x, z, cap, vx: 0, vz: 0, rapport: 'D', nitro: RESERVE_NITRO_S })
+export const avant = (v) => [Math.sin(v.cap), Math.cos(v.cap)]
+export const vLong = (v) => { const [ax, az] = avant(v); return v.vx * ax + v.vz * az }
+export const vLat = (v) => { const [ax, az] = avant(v); return v.vx * az - v.vz * ax }
+export const vitesse = (v) => Math.hypot(v.vx, v.vz)
+
+/** Avance la voiture de dt secondes (modifie v). Voir physique.py pour l'explication des 4 étapes. */
+/**
+ * Catégories du permis. Chaque véhicule a sa conduite : coefficients appliqués à la physique de la voiture,
+ * vitesse maximale autorisée pour lui (camion, bus), équipement vérifié par la police.
+ */
+export const VEHICULES = {
+  A: { lettre: 'A', nom: 'Moto', icone: '🏍️', puissance: 1.35, freinage: 0.85, adherence: 0.8, braquage: 1.25, empattement: 0.6,
+    rayon: 0.7, limiteMax: Infinity, equipement: 'casque', conseil: 'Moto : casque obligatoire, freine en douceur (elle glisse vite sous la pluie).' },
+  B: { lettre: 'B', nom: 'Voiture', icone: '🚗', puissance: 1, freinage: 1, adherence: 1, braquage: 1, empattement: 1,
+    rayon: 1.1, limiteMax: Infinity, equipement: 'ceinture', conseil: 'Voiture : ceinture attachée avant de démarrer.' },
+  C: { lettre: 'C', nom: 'Camion', icone: '🚚', puissance: 0.5, freinage: 0.55, adherence: 0.85, braquage: 0.75, empattement: 2.2,
+    rayon: 1.6, limiteMax: 80, equipement: 'ceinture', conseil: 'Camion : 80 km/h maximum, il freine sur une longue distance. Anticipe !' },
+  D: { lettre: 'D', nom: 'Bus', icone: '🚌', puissance: 0.55, freinage: 0.6, adherence: 0.85, braquage: 0.75, empattement: 2.4,
+    rayon: 1.5, limiteMax: 80, equipement: 'ceinture', conseil: 'Bus : tu transportes des passagers. Freine et tourne en douceur, 80 km/h maximum.' },
+}
+/** Catégories accessibles : A et B tout de suite, C et D après le niveau 2 du permis B (comme en vrai, il faut le B d'abord). */
+export const categorieDebloquee = (lettre, niveauxObtenus) =>
+  lettre === 'A' || lettre === 'B' || ['debutant', 'intermediaire'].every((id) => niveauxObtenus?.B?.[id])
+
+/** mouille : 1 sur route sèche ; <1 sous la pluie (moins d'adhérence, freinage plus long). veh : coefficients du véhicule. */
+export function pas(v, volant, gaz, frein, freinMain, nitro, surPiste, dt, mouille = 1, veh = VEHICULES.B) {
+  let vl = vLong(v), vlat = vLat(v)
+  const sens = v.rapport === 'D' ? 1 : -0.45
+  const boost = nitro && v.nitro > 0 && gaz > 0 ? NITRO : 1
+  v.nitro = boost > 1 ? Math.max(0, v.nitro - dt) : Math.min(RESERVE_NITRO_S, v.nitro + dt * 0.25)
+  vl += sens * gaz * PUISSANCE * veh.puissance * boost * dt
+  const f = frein * FREINAGE * veh.freinage * (0.4 + 0.6 * mouille) * dt
+  vl = vl > 0 ? Math.max(0, vl - f) : Math.min(0, vl + f)
+  vl -= (TRAINEE * vl * Math.abs(vl) + ROULEMENT * Math.sign(vl) * (Math.abs(vl) > 0.1 ? 1 : 0)) * dt
+  if (Math.abs(vl) < 0.1 && gaz === 0) vl = 0
+  if (!surPiste) vl = Math.max(-V_MAX_HORS_PISTE, Math.min(V_MAX_HORS_PISTE, vl))
+
+  // 1. Vitesse remise dans les axes actuels.
+  let [ax, az] = avant(v)
+  v.vx = ax * vl + az * vlat; v.vz = az * vl - ax * vlat
+  // 2. Rotation : bicyclette, braquage réduit à haute vitesse, transfert de masse.
+  const braquage = (volant * BRAQUAGE_MAX * veh.braquage) / (1 + Math.abs(vl) / 45)
+  let lacet = (vl / (EMPATTEMENT * veh.empattement)) * Math.tan(braquage) * (1 + 0.35 * frein - 0.2 * gaz)
+  if (freinMain) lacet *= 1.5
+  v.cap += lacet * dt
+  // 3. Le cap a tourné, pas la vitesse : la différence devient de la glisse.
+  vl = vLong(v); vlat = vLat(v)
+  if (freinMain) vl *= 1 - 0.6 * dt
+  // 4. L'adhérence mange la glisse.
+  let grip = freinMain ? ADHERENCE_FREIN_MAIN : ADHERENCE
+  if (!surPiste) grip = Math.min(grip, ADHERENCE_HORS_PISTE)
+  vlat *= Math.exp(-grip * mouille * veh.adherence * dt);
+  [ax, az] = avant(v)
+  v.vx = ax * vl + az * vlat; v.vz = az * vl - ax * vlat
+  v.x += v.vx * dt; v.z += v.vz * dt
+  return v
+}
+
+/* ---------- Gestes (21 points MediaPipe, y vers le bas) ---------- */
+const DOIGTS = [[8, 6], [12, 10], [16, 14], [20, 18]]
+
+export function parRegles(p) {
+  const d = (a, b) => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1])
+  const echelle = d(0, 9) || 1e-6
+  const tendus = DOIGTS.map(([bout, art]) => d(bout, 0) > d(art, 0) * 1.1)
+  const pouce = d(4, 5) > 0.75 * echelle && d(4, 0) > d(3, 0)
+  const n = tendus.filter(Boolean).length
+  if (n === 0 && pouce) {
+    const dy = (p[4][1] - p[2][1]) / echelle
+    return dy < -0.5 ? 'pouce_haut' : dy > 0.5 ? 'pouce_bas' : 'aucun'
+  }
+  if (n === 0) return 'poing'
+  if (n === 4 || (n === 3 && tendus[3])) return 'ouverte' // petit doigt vu mais un autre doigt mal détecté : c'est quand même une main ouverte (frein)
+  if (tendus[0] && tendus[1] && tendus[2] && !tendus[3]) return 'trois'
+  if (tendus[0] && tendus[1] && !tendus[2] && !tendus[3]) return 'deux'
+  return 'aucun'
+}
+
+/** Vote sur les 5 dernières prédictions de chaque main : un geste ne clignote pas. */
+export class Classifieur {
+  constructor() { this.votes = new Map() }
+  reinitialiser() { this.votes.clear() }
+  predire(emplacement, points) {
+    const v = this.votes.get(emplacement) ?? []
+    v.push(parRegles(points))
+    if (v.length > 5) v.shift()
+    this.votes.set(emplacement, v)
+    const compte = {}
+    for (const g of v) compte[g] = (compte[g] ?? 0) + 1
+    return Object.entries(compte).sort((a, b) => b[1] - a[1])[0][0]
+  }
+}
+
+/** 1 joueur : toutes les mains. 2 joueurs : moitié gauche de l'image = J1, moitié droite = J2. */
+export function repartir(mains, joueurs) {
+  if (joueurs === 1) return [mains]
+  return [mains.filter((m) => m[0][0] < 0.5), mains.filter((m) => m[0][0] >= 0.5)]
+}
+
+export const ANGLE_MAX_VOLANT = 45
+export const commandesVides = () => ({ volant: 0, gaz: 0, frein: 0, freinMain: false, nitro: false, rapport: null, mains: 0, gestes: [] })
+
+/** Gestes + positions -> commandes brutes. mains : listes de 21 points, triées de gauche à droite. */
+export function calculerCommandes(mains, gestes) {
+  const c = { ...commandesVides(), mains: mains.length, gestes }
+  if (!mains.length) return c
+  let angle
+  if (mains.length >= 2) {
+    const [g, d] = [mains[0], mains[mains.length - 1]]
+    angle = (Math.atan2(d[0][1] - g[0][1], d[0][0] - g[0][0]) * 180) / Math.PI // volant : ligne entre les poignets
+  } else {
+    const p = mains[0]
+    angle = (Math.atan2(p[9][0] - p[0][0], p[0][1] - p[9][1]) * 180) / Math.PI // une main penchée
+  }
+  c.volant = Math.max(-1, Math.min(1, angle / ANGLE_MAX_VOLANT))
+  const n = mains.length
+  const nb = (g) => gestes.filter((x) => x === g).length
+  c.gaz = gestes.includes('ouverte') ? 0 : nb('poing') / n
+  // Frein : 2 mains ouvertes = freinage fort, 1 seule = freinage moyen (déjà efficace)
+  c.frein = nb('ouverte') === 0 ? 0 : nb('ouverte') >= 2 || n === 1 ? 1 : 0.7
+  c.freinMain = gestes.includes('deux')
+  c.nitro = gestes.includes('trois')
+  if (gestes.every((g) => g === 'pouce_haut')) c.rapport = 'D'
+  else if (gestes.every((g) => g === 'pouce_bas')) c.rapport = 'R'
+  return c
+}
+
+/* ---------- Auto-école : panneaux, obstacles, moniteur ---------- */
+
+/** Virage en un point : variation du cap de la piste (radians, > 0 = virage à droite). */
+export function courbure(piste, i, portee = 8) {
+  const cap = (k) => {
+    const a = piste.points[(k + piste.n) % piste.n], b = piste.points[(k + 1 + piste.n) % piste.n]
+    return Math.atan2(b[0] - a[0], b[1] - a[1])
+  }
+  let d = cap(i + portee) - cap(i - portee)
+  while (d > Math.PI) d -= 2 * Math.PI
+  while (d < -Math.PI) d += 2 * Math.PI
+  return d
+}
+
+/** Indice le plus droit autour d'une cible (pour poser un STOP ou un passage piéton hors virage). */
+function lePlusDroit(piste, cible, rayon = 25) {
+  let meilleur = cible
+  for (let k = cible - rayon; k <= cible + rayon; k++) {
+    const i = (k + piste.n) % piste.n
+    if (Math.abs(courbure(piste, i)) < Math.abs(courbure(piste, meilleur))) meilleur = i
+  }
+  return meilleur
+}
+
+/**
+ * Les 4 niveaux de formation, du débutant à l'expert : plus de panneaux, plus de chantiers,
+ * une voiture plus puissante et un moniteur plus sévère. On débloque le suivant en réussissant l'examen.
+ */
+export const NIVEAUX = [
+  { id: 'debutant', nom: 'Débutant', icone: '🟢', puissance: 0.22, limiteur: 60, tolerance: 10, obstacles: 2, reussite: 6,
+    panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'feu'], chauffard: { vitesse: 8, lateral: 1.2 },
+    resume: 'Limitations, virages, feux tricolores, ralentisseur, police. Un chauffard lent.' },
+  { id: 'intermediaire', nom: 'Intermédiaire', icone: '🟡', puissance: 0.3, limiteur: 80, tolerance: 5, obstacles: 3, reussite: 8,
+    panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'stop', 'pieton', 'radar', 'feu', 'travaux'], chauffard: { vitesse: 11, lateral: 2 },
+    resume: '+ STOP, passage piéton, radar, travaux.' },
+  { id: 'confirme', nom: 'Confirmé', icone: '🟠', puissance: 0.4, limiteur: 100, tolerance: 5, obstacles: 5, reussite: 9,
+    panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'stop', 'pieton', 'radar', 'feu', 'travaux', 'cedez', 'ecole', 'infos'], chauffard: { vitesse: 14, lateral: 3 },
+    resume: '+ Cédez le passage, zone école, panneaux de danger.' },
+  { id: 'expert', nom: 'Expert', icone: '🔴', puissance: 0.55, limiteur: 130, tolerance: 0, obstacles: 6, reussite: 10,
+    panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'stop', 'pieton', 'radar', 'feu', 'travaux', 'cedez', 'ecole', 'infos'], chauffard: { vitesse: 18, lateral: 4.5 },
+    resume: 'Tout le code, chantiers partout, chauffard agressif, aucune tolérance.' },
+]
+
+/** Panneaux et obstacles du niveau, toujours au même endroit (le parcours de formation est fixe). */
+export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
+  const n = piste.n
+  const a = (t) => niveau.panneaux.includes(t)
+  const stop = lePlusDroit(piste, Math.round(n * 0.3))
+  const pieton = lePlusDroit(piste, Math.round(n * 0.55))
+  const cedez = lePlusDroit(piste, Math.round(n * 0.15))
+  const ecole = lePlusDroit(piste, Math.round(n * 0.42), 10)
+  const panneaux = [
+    { type: 'limite', i: 2, valeur: 50 },
+    a('stop') && { type: 'stop', i: stop },
+    a('pieton') && { type: 'pieton', i: pieton },
+    a('cedez') && { type: 'cedez', i: cedez },
+    a('ecole') && { type: 'limite', i: ecole, valeur: 30, ecole: true },
+    a('ecole') && { type: 'limite', i: ecole + Math.round(n * 0.06), valeur: 50 },
+    { type: 'limite', i: lePlusDroit(piste, Math.round(n * 0.68)), valeur: 90 },
+    a('radar') && { type: 'radar', i: lePlusDroit(piste, Math.round(n * 0.68), 8) + 14 },
+    a('radar') && { type: 'radar', i: Math.round(n * 0.06) },
+    { type: 'limite', i: lePlusDroit(piste, Math.round(n * 0.9)), valeur: 50 },
+  ].filter(Boolean)
+  // Pose un panneau à l'endroit le plus droit près de f·n, décalé s'il y a déjà un panneau tout près.
+  const placer = (type, f, extra = {}) => {
+    let i = lePlusDroit(piste, Math.round(n * f), 10)
+    while (panneaux.some((p) => Math.abs(p.i - i) < 12)) i = (i + 6) % n
+    panneaux.push({ type, i, ...extra })
+    return i
+  }
+  // Feux tricolores : 3 sur le circuit, chacun décalé dans son cycle (ils ne passent pas au rouge en même temps).
+  // Rond-point (virage le plus serré) : panneau, puis feu tricolore à l'entrée
+  const rp = rondPoint(piste)
+  if (a('giratoire')) panneaux.push({ type: 'giratoire', i: (rp.entree - 14 + n) % n })
+  const feux = a('feu') ? [rp.entree / n, 0.22, 0.6].map((f, k) => (k === 0 ? (panneaux.push({ type: 'feu', i: rp.entree, decalage: 0, rondPoint: true }), rp.entree) : placer('feu', f, { decalage: k * 5 }))) : []
+  const dos = a('ralentisseur') ? placer('ralentisseur', 0.6) : -1e9
+  const police = a('police') ? placer('police', 0.09) : -1e9 // tôt dans le tour : on le croise vite
+  if (a('infos')) {
+    placer('glissant', 0.24); placer('animaux', 0.36); placer('depassement_interdit', 0.1); placer('priorite_droite', 0.95)
+  }
+  // Virages dangereux : un panneau 30 points avant chaque virage serré, pas deux trop proches.
+  let dernier = -1e9
+  for (let i = 0; i < n && a('virage'); i++) {
+    const c = courbure(piste, i)
+    if (Math.abs(c) > 0.55 && i - dernier > 70) {
+      const ou = (i - 30 + n) % n
+      if (!panneaux.some((p) => Math.abs(p.i - ou) < 12)) panneaux.push({ type: c > 0 ? 'virage_droite' : 'virage_gauche', i: ou })
+      dernier = i
+    }
+  }
+  // (après les virages, pour ne pas leur prendre la place) Traversée de village (ligne droite après le rond-point) : limite à 50, puis deux passages piétons protégés par des feux (les piétons passent au rouge).
+  const passages = a('feu') ? [placer('limite', 0.86, { valeur: 50 }), placer('feu', 0.89, { decalage: 2, pietons: true }), placer('feu', 0.93, { decalage: 7, pietons: true })].slice(1) : []
+  panneaux.sort((a, b) => a.i - b.i)
+  // Obstacles : chantier sur une voie (cônes), à éviter en changeant de voie. Jamais près d'un STOP ou d'un passage piéton.
+  const obstacles = []
+  const interdits = [a('stop') && stop, a('pieton') && pieton, a('cedez') && cedez, ...feux, ...passages, dos].filter((x) => x !== false)
+  const typeDe = (k) => (TYPES_OBSTACLES.includes(niveau.typeObstacles) ? niveau.typeObstacles : TYPES_OBSTACLES[k % TYPES_OBSTACLES.length])
+  ;[0.2, 0.62, 0.78, 0.5, 0.85, 0.12, 0.42, 0.33, 0.7, 0.93, 0.26, 0.56, 0.66, 0.89, 0.38, 0.97, 0.46, 0.74, 0.08, 0.16, 0.3, 0.52, 0.81, 0.6, 0.03, 0.14, 0.29, 0.4, 0.54, 0.71, 0.77, 0.9, 0.99, ...Array.from({ length: 56 }, (_, q) => q / 56)].forEach((f, k) => { // puis tout le tour si la place manque
+    if (obstacles.length >= niveau.obstacles) return
+    const i = lePlusDroit(piste, Math.round(n * f), k < 33 ? 15 : 2) // secours : position presque exacte
+    if (Math.abs(police - i) < 30) return
+    if (interdits.some((s) => Math.abs(s - i) < 20) || obstacles.some((o) => Math.abs(o.i - i) < 16)) return
+    const type = typeDe(obstacles.length) // rotation régulière des types, même si des places sont sautées
+    obstacles.push({ i, lat: k % 2 ? 3.2 : -3.2, rayon: RAYONS_OBSTACLES[type], type })
+  })
+  // Panneau « travaux » 25 points avant chaque chantier, si la place est libre.
+  if (a('travaux')) for (const o of obstacles) {
+    const i = (o.i - 25 + n) % n
+    if (!panneaux.some((p) => Math.abs(p.i - i) < 10)) panneaux.push({ type: 'travaux', i })
+  }
+  panneaux.sort((x, y) => x.i - y.i)
+  return { panneaux, obstacles }
+}
+
+export const positionObstacle = (piste, o) => [piste.points[o.i][0] + piste.normales[o.i][0] * o.lat, piste.points[o.i][1] + piste.normales[o.i][1] * o.lat]
+
+/** Obstacle touché par la voiture (rayon voiture ≈ 1,2 m), sinon null. */
+export function obstacleTouche(piste, obstacles, x, z) {
+  return obstacles.find((o) => { const [ox, oz] = positionObstacle(piste, o); return Math.hypot(ox - x, oz - z) < o.rayon + 1.2 }) ?? null
+}
+
+export const EXPLICATIONS = {
+  limite: (p) => p.ecole ? 'Zone école : 30 km/h, des enfants peuvent traverser.' : `Limitation à ${p.valeur} km/h : ne dépasse pas cette vitesse jusqu'au prochain panneau.`,
+  giratoire: () => 'Rond-point : ralentis (30 km/h max à l’entrée), respecte le feu et laisse passer ceux qui tournent déjà.',
+  police: () => 'Contrôle de police : arrête-toi complètement près du policier. Il vérifie ta ceinture (ou ton casque à moto).',
+  feu: () => 'Feu tricolore : rouge = arrêt avant la ligne. Orange = arrête-toi si tu peux le faire sans danger.',
+  ralentisseur: () => 'Ralentisseur (dos d’âne) : passe à 30 km/h maximum, sinon ça secoue.',
+  travaux: () => 'Travaux : chantier plus loin, une voie est fermée. Ralentis et prépare-toi à contourner.',
+  glissant: () => 'Chaussée glissante : freine doucement et tourne sans à-coups.',
+  animaux: () => 'Passage d’animaux : un animal peut surgir. Ralentis et regarde les bas-côtés.',
+  depassement_interdit: () => 'Dépassement interdit : reste derrière les autres voitures, ne mords pas la voie d’en face.',
+  priorite_droite: () => 'Intersection : priorité aux véhicules venant de ta droite. Ralentis et regarde à droite.',
+  radar: () => 'Contrôle radar : vérifie ton compteur, le radar flashe au-dessus de la limite.',
+  cedez: () => 'Cédez le passage : ralentis fort (20 km/h max) et regarde à gauche et à droite.',
+  stop: () => 'STOP : arrêt complet obligatoire avant la ligne blanche, même si personne ne vient.',
+  pieton: () => 'Passage piéton : ralentis (30 km/h max) et sois prête à t’arrêter.',
+  virage_droite: () => 'Virage dangereux à droite : ralentis avant le virage, pas dedans.',
+  virage_gauche: () => 'Virage dangereux à gauche : ralentis avant le virage, pas dedans.',
+}
+
+export const POINTS_PERMIS = 12
+export const MAX_OBSTACLES = 10
+/** Obstacles réels de la route, pour apprendre à les anticiper. */
+export const TYPES_OBSTACLES = ['cones', 'voiture_panne', 'nid', 'barriere', 'vache']
+export const RAYONS_OBSTACLES = { cones: 2, barriere: 2, voiture_panne: 2.4, nid: 1.2, vache: 1.6 }
+export const FAUTES_OBSTACLES = {
+  cones: 'Cônes de chantier percutés : contourne-les',
+  barriere: 'Barrière de chantier percutée : contourne-la',
+  voiture_panne: 'Voiture en panne percutée : regarde loin devant',
+  nid: 'Nid-de-poule pris à pleine vitesse : ralentis et contourne',
+  vache: 'Animal percuté : ralentis dès que tu le vois',
+}
+export const CONSEILS_OBSTACLES = {
+  cones: 'Chantier devant : vérifie que la voie d’à côté est libre, puis contourne les cônes.',
+  barriere: 'Barrière : la voie est fermée. Change de voie tôt, sans coup de volant.',
+  voiture_panne: 'Voiture en panne (triangle rouge) : ralentis, contourne-la largement.',
+  nid: 'Nid-de-poule : ralentis et évite-le, il peut abîmer un pneu.',
+  vache: 'Animal sur la route : ralentis fort, il peut bouger. Ne klaxonne pas, contourne doucement.',
+}
+/** Le piéton du passage piéton : cycle de 24 s (attend à gauche, traverse, attend à droite, revient). */
+export function latPieton(t) {
+  const c = ((t % 24) + 24) % 24, bord = DEMI_LARGEUR + 1.5
+  if (c < 5) return -bord
+  if (c < 12) return -bord + (2 * bord * (c - 5)) / 7
+  if (c < 17) return bord
+  return bord - (2 * bord * (c - 17)) / 7
+}
+export const pietonSurLaRoute = (t) => Math.abs(latPieton(t)) < DEMI_LARGEUR
+/** Piéton d'un passage protégé par un feu : il traverse pendant que le feu des voitures est rouge (9,2 → 13,8 s),
+ *  un rouge sur deux dans un sens puis dans l'autre (cycle de 28 s). sens = 1 ou −1 : côté de départ. */
+export function latPietonFeu(t, sens = 1) {
+  const c = ((t % 28) + 28) % 28, bord = DEMI_LARGEUR + 1.5, aller = (u) => -bord + 2 * bord * Math.min(1, Math.max(0, u))
+  const lat = c < 14 ? aller((c - 9.2) / 4.6) : -aller((c - 23.2) / 4.6)
+  return sens * lat
+}
+/** Chauffard au choix sur l'accueil (null = pas de chauffard). */
+export const CHAUFFARDS = {
+  aucun: null, lent: { vitesse: 8, lateral: 1.2 }, normal: { vitesse: 12, lateral: 2.2 },
+  rapide: { vitesse: 16, lateral: 3.5 }, fou: { vitesse: 22, lateral: 5.5 },
+}
+
+/**
+ * Le moniteur d'auto-école : suit la voiture, explique le prochain panneau, note les fautes.
+ * Points retirés (inspirés du permis à points) : STOP grillé 4, excès de vitesse 1, passage piéton 2, obstacle 1, sortie de route 1.
+ */
+export class Moniteur {
+  constructor(parcours, n, tolerance = 5, veh = VEHICULES.B) {
+    this.parcours = parcours; this.n = n; this.tolerance = tolerance; this.veh = veh
+    this.points = POINTS_PERMIS; this.fautes = []
+    this.precedent = null; this.arreteAuStop = false; this.tempsExces = 0; this.enExces = false
+    this.etaitSurPiste = true; this.obstacleTouche = null
+  }
+
+  limiteA(i) {
+    const limites = this.parcours.panneaux.filter((p) => p.type === 'limite')
+    const avant = limites.filter((p) => p.i <= i)
+    // avant le 1er panneau : celle du tour précédent ; camion et bus plafonnés (80 km/h)
+    return Math.min((avant.length ? avant.at(-1) : limites.at(-1)).valeur, this.veh.limiteMax)
+  }
+
+  /** Prochain panneau dans les `portee` points à venir (pour le conseil du moniteur). */
+  prochainPanneau(i, portee = 45) {
+    let meilleur = null, dMin = Infinity
+    for (const p of this.parcours.panneaux) {
+      const d = (p.i - i + this.n) % this.n
+      if (d <= portee && d < dMin) { dMin = d; meilleur = p }
+    }
+    return meilleur
+  }
+
+  faute(texte, retrait) {
+    this.points = Math.max(0, this.points - retrait)
+    const f = { texte, retrait }
+    this.fautes.push(f)
+    return f
+  }
+
+  /** etat : { i, kmh, surPiste, obstacle } ; renvoie les nouvelles fautes de cette image. */
+  maj({ i, kmh, surPiste, obstacle, t = 0, accident = false, decor = false, pieton = false, ceinture = true, chocTaxi = false, tropPres = false }, dt) {
+    const nouvelles = []
+    const prec = this.precedent ?? i
+    this.precedent = i
+    const franchit = (s) => prec < s && i >= s && i - prec < 20 // on passe la ligne en avançant
+
+    // Vitesse : plus de 1,5 s au-dessus de la limite (+5 km/h de tolérance) = une faute, puis on attend de redescendre.
+    const limite = this.limiteA(i)
+    if (kmh > limite + this.tolerance) {
+      this.tempsExces += dt
+      if (this.tempsExces > 1.5 && !this.enExces) {
+        this.enExces = true
+        nouvelles.push(this.faute(`Excès de vitesse : ${Math.round(kmh)} km/h pour ${limite}`, 1))
+      }
+    } else { this.tempsExces = 0; this.enExces = false }
+
+    for (const p of this.parcours.panneaux) {
+      if (p.type === 'stop') {
+        const d = (p.i - i + this.n) % this.n
+        if (d <= 20 && kmh < 3) this.arreteAuStop = true // arrêt dans les 20 points avant la ligne
+        if (franchit(p.i)) {
+          if (!this.arreteAuStop) nouvelles.push(this.faute('STOP non respecté : il fallait t’arrêter complètement', 4))
+          this.arreteAuStop = false
+        }
+      }
+      if (p.type === 'giratoire' && franchit((p.i + 14) % this.n) && kmh > 30) {
+        nouvelles.push(this.faute(`Entrée dans le rond-point à ${Math.round(kmh)} km/h : 30 maximum`, 2))
+      }
+      if (p.type === 'police') {
+        const d = (p.i - i + this.n) % this.n
+        if (d <= 25 && kmh < 3) this.arretePolice = true
+        if (franchit(p.i)) {
+          if (!this.arretePolice) nouvelles.push(this.faute('Refus de s’arrêter au contrôle de police', 4))
+          else if (!ceinture) nouvelles.push(this.faute(`Contrôle de police : ${this.veh.equipement} non ${this.veh.equipement === 'casque' ? 'mis' : 'attachée'} !`, 3))
+          else this.controle = 'ok' // lu (et remis à null) par le jeu pour féliciter
+          this.arretePolice = false
+        }
+      }
+      if (p.type === 'feu' && franchit(p.i) && etatFeu(t + (p.decalage ?? 0)) === 'rouge') {
+        nouvelles.push(this.faute('Feu rouge grillé', 4))
+      }
+      if (p.type === 'ralentisseur' && franchit(p.i) && kmh > 30) {
+        nouvelles.push(this.faute(`Ralentisseur pris à ${Math.round(kmh)} km/h : 30 maximum`, 1))
+      }
+      if (p.type === 'radar' && franchit(p.i) && kmh > limite + this.tolerance) {
+        nouvelles.push(this.faute(`📸 Flashé par le radar : ${Math.round(kmh)} km/h pour ${limite}`, 2))
+      }
+      if (p.type === 'cedez' && franchit(p.i) && kmh > 20) {
+        nouvelles.push(this.faute(`Cédez le passage à ${Math.round(kmh)} km/h : 20 maximum`, 2))
+      }
+      if (p.type === 'pieton' && franchit(p.i) && pietonSurLaRoute(t)) {
+        nouvelles.push(this.faute('Piéton sur le passage : tu devais le laisser traverser', 4))
+      } else if (p.type === 'pieton' && franchit(p.i) && kmh > 30) {
+        nouvelles.push(this.faute(`Passage piéton à ${Math.round(kmh)} km/h : 30 maximum`, 2))
+      }
+    }
+
+    if (chocTaxi) nouvelles.push(this.faute('Collision avec le taxi : garde tes distances (2 secondes)', 2))
+    // Distance de sécurité : plus de 3 s collé au taxi = une faute, puis on attend de reprendre ses distances
+    this.tempsColle = tropPres ? (this.tempsColle ?? 0) + dt : 0
+    if (this.tempsColle > 3 && !this.dejaColle) { this.dejaColle = true; nouvelles.push(this.faute('Distance de sécurité non respectée', 1)) }
+    if (!tropPres) this.dejaColle = false
+    if (accident) nouvelles.push(this.faute('Accident avec le chauffard : il fallait l’esquiver', 2))
+    if (this.etaitSurPiste && !surPiste) nouvelles.push(this.faute('Sortie de route', 1))
+    this.etaitSurPiste = surPiste
+    if (decor && !this.decorTouche) nouvelles.push(this.faute('Choc contre le décor : reste sur la route', 2))
+    this.decorTouche = decor
+    if (obstacle && obstacle !== this.obstacleTouche) nouvelles.push(this.faute(FAUTES_OBSTACLES[obstacle.type] ?? 'Obstacle percuté', obstacle.type === 'vache' ? 2 : 1))
+    if (pieton && !this.pietonTouche) nouvelles.push(this.faute('Piéton renversé ! Il fallait t’arrêter', 6))
+    this.pietonTouche = pieton
+    this.obstacleTouche = obstacle // la même collision ne compte qu'une fois
+    return nouvelles
+  }
+}
+
+/** Feu tricolore : cycle de 14 s, identique pour tous les feux. */
+export function etatFeu(t) {
+  const c = ((t % 14) + 14) % 14
+  return c < 7 ? 'vert' : c < 9 ? 'orange' : 'rouge'
+}
+
+/** Décalage latéral signé d'un point par rapport au centre de la route (>0 du côté des normales). */
+export function decalageLateral(piste, i, x, z) {
+  const [px, pz] = piste.points[i], [nx, nz] = piste.normales[i]
+  return (x - px) * nx + (z - pz) * nz
+}
+
+/**
+ * Le chauffard : une voiture qui arrive en face, à contresens, et se rabat sur ta trajectoire.
+ * Il se verrouille sur toi à 20 m : un écart au dernier moment permet de l'esquiver.
+ */
+export class Chauffard {
+  constructor(piste, { vitesse, lateral }, hasard = Math.random) {
+    this.piste = piste; this.vitesse = vitesse; this.lateral = lateral; this.hasard = hasard
+    let L = 0
+    for (let i = 0; i < piste.n; i++) { const a = piste.points[i], b = piste.points[(i + 1) % piste.n]; L += Math.hypot(a[0] - b[0], a[1] - b[1]) }
+    this.ecart = L / piste.n // mètres entre deux points de la piste
+    this.actif = false; this.attente = 4; this.s = 0; this.lat = 0; this.distMin = Infinity
+  }
+
+  apparaitre(iJoueur) {
+    this.s = (iJoueur + 110 + this.hasard() * 60) % this.piste.n
+    this.lat = (this.hasard() < 0.5 ? -1 : 1) * DEMI_LARGEUR * 0.5
+    this.actif = true; this.distMin = Infinity
+  }
+
+  /** Position [x, z] et cap (il roule dans le sens inverse de la piste). */
+  position() {
+    const { points, normales, n } = this.piste
+    const k = Math.floor(this.s) % n, f = this.s - Math.floor(this.s), k2 = (k + 1) % n
+    const cx = points[k][0] + (points[k2][0] - points[k][0]) * f, cz = points[k][1] + (points[k2][1] - points[k][1]) * f
+    const cap = Math.atan2(points[k2][0] - points[k][0], points[k2][1] - points[k][1]) + Math.PI
+    return [cx + normales[k][0] * this.lat, cz + normales[k][1] * this.lat, cap]
+  }
+
+  /** joueur : { x, z, i }. Renvoie 'choc', 'esquive' ou null. */
+  maj({ x, z, i }, dt) {
+    const n = this.piste.n
+    if (!this.actif) { this.attente -= dt; if (this.attente <= 0) this.apparaitre(i); return null }
+    this.s = (this.s - (this.vitesse * dt) / this.ecart + n) % n
+    const devant = (this.s - i + n) % n // en points, devant le joueur
+    if (devant > 10 && devant < 45) { // il vise ta trajectoire, puis ne corrige plus
+      const cible = decalageLateral(this.piste, i, x, z)
+      const pasMax = this.lateral * dt
+      this.lat += Math.max(-pasMax, Math.min(pasMax, cible - this.lat))
+    }
+    this.lat = Math.max(-DEMI_LARGEUR + 1, Math.min(DEMI_LARGEUR - 1, this.lat))
+    const [cx, cz] = this.position()
+    const d = Math.hypot(cx - x, cz - z)
+    this.distMin = Math.min(this.distMin, d)
+    if (d < 2.6) { this.actif = false; this.attente = 4; return 'choc' }
+    if (devant > n / 2 && n - devant > 8) { // passé derrière toi
+      this.actif = false; this.attente = 2 + this.hasard() * 3
+      return this.distMin < 8 ? 'esquive' : null
+    }
+    return null
+  }
+}
+
+/**
+ * Collision avec le décor (arbres, maisons, poteaux). solides : { x, z, r } (cercle)
+ * ou { x, z, dl, dp, angle } (boîte : demi-longueur le long de `angle`, demi-profondeur en travers).
+ * Renvoie la normale de sortie et l'enfoncement, ou null.
+ */
+export function collisionDecor(solides, x, z, rayon = 1.1) {
+  for (const s of solides) {
+    const dx = x - s.x, dz = z - s.z
+    if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue
+    if (s.r != null) {
+      const d = Math.hypot(dx, dz)
+      if (d < s.r + rayon) return { nx: d ? dx / d : 1, nz: d ? dz / d : 0, enfoncement: s.r + rayon - d }
+    } else {
+      const ca = Math.cos(s.angle), sa = Math.sin(s.angle) // axe « long » = (sa, ca), axe « travers » = (ca, -sa)
+      const u = dx * sa + dz * ca, w = dx * ca - dz * sa
+      const cu = Math.max(-s.dl, Math.min(s.dl, u)), cw = Math.max(-s.dp, Math.min(s.dp, w))
+      const eu = u - cu, ew = w - cw, d = Math.hypot(eu, ew)
+      if (d < rayon) {
+        if (d > 1e-6) return { nx: (eu * sa + ew * ca) / d, nz: (eu * ca - ew * sa) / d, enfoncement: rayon - d }
+        // centre dans la boîte : sortir par le côté le plus proche
+        const su = s.dl - Math.abs(u), sw = s.dp - Math.abs(w)
+        return su < sw ? { nx: Math.sign(u) * sa, nz: Math.sign(u) * ca, enfoncement: su + rayon } : { nx: Math.sign(w) * ca, nz: -Math.sign(w) * sa, enfoncement: sw + rayon }
+      }
+    }
+  }
+  return null
+}
+
+/** Rond-point posé sur le virage le plus serré : centre, rayon de l'îlot, entrée (indice). */
+export function rondPoint(piste) {
+  const n = piste.n
+  let i = 0
+  for (let k = 0; k < n; k++) if (Math.abs(courbure(piste, k, 12)) > Math.abs(courbure(piste, i, 12))) i = k
+  const [A, B, C] = [-12, 0, 12].map((d) => piste.points[(i + d + n) % n])
+  const d = 2 * (A[0] * (B[1] - C[1]) + B[0] * (C[1] - A[1]) + C[0] * (A[1] - B[1]))
+  const sq = (p) => p[0] ** 2 + p[1] ** 2
+  const cx = (sq(A) * (B[1] - C[1]) + sq(B) * (C[1] - A[1]) + sq(C) * (A[1] - B[1])) / d
+  const cz = (sq(A) * (C[0] - B[0]) + sq(B) * (A[0] - C[0]) + sq(C) * (B[0] - A[0])) / d
+  const R = Math.hypot(cx - B[0], cz - B[1])
+  return { i, cx, cz, rayonIle: Math.max(4, R - DEMI_LARGEUR - 2), rayonExt: R + DEMI_LARGEUR, entree: (i - 24 + n) % n }
+}
+
+/**
+ * Taxi devant toi, dans le même sens. De temps en temps il s'arrête net pour prendre un client :
+ * il faut freiner à temps et garder ses distances (règle des 2 secondes).
+ */
+export class Taxi {
+  constructor(piste, hasard = Math.random) {
+    this.piste = piste; this.hasard = hasard
+    let L = 0
+    for (let i = 0; i < piste.n; i++) { const a = piste.points[i], b = piste.points[(i + 1) % piste.n]; L += Math.hypot(a[0] - b[0], a[1] - b[1]) }
+    this.ecart = L / piste.n
+    this.actif = false; this.attente = 2; this.s = 0; this.lat = 0; this.v = 0; this.vCroisiere = 11
+    this.etat = 'roule'; this.minuteur = 0
+  }
+  apparaitre(iJoueur) {
+    this.s = (iJoueur + 30 + this.hasard() * 20) % this.piste.n
+    this.lat = 0; this.vCroisiere = 9 + this.hasard() * 4; this.v = this.vCroisiere
+    this.actif = true; this.etat = 'roule'; this.minuteur = 3 + this.hasard() * 4
+  }
+  position() {
+    const { points, normales, n } = this.piste
+    const k = Math.floor(this.s) % n, f = this.s - Math.floor(this.s), k2 = (k + 1) % n
+    const cx = points[k][0] + (points[k2][0] - points[k][0]) * f, cz = points[k][1] + (points[k2][1] - points[k][1]) * f
+    return [cx + normales[k][0] * this.lat, cz + normales[k][1] * this.lat, Math.atan2(points[k2][0] - points[k][0], points[k2][1] - points[k][1])]
+  }
+  /** joueur : { x, z, i, vitesse (m/s) }. Renvoie 'choc', 'trop_pres', 'freine' (il pile devant toi) ou null. */
+  maj({ x, z, i, vitesse }, dt) {
+    const n = this.piste.n
+    if (!this.actif) { this.attente -= dt; if (this.attente <= 0) this.apparaitre(i); return null }
+    this.minuteur -= dt
+    if (this.etat === 'roule' && this.minuteur <= 0) { this.etat = 'arret'; this.minuteur = 4 } // un client lui fait signe
+    else if (this.etat === 'arret' && this.minuteur <= 0) { this.etat = 'roule'; this.minuteur = 6 + this.hasard() * 6 }
+    const cible = this.etat === 'arret' ? 0 : this.vCroisiere
+    this.v += Math.max(-9 * dt, Math.min(3 * dt, cible - this.v)) // freinage brutal, redémarrage doux
+    this.s = (this.s + (this.v * dt) / this.ecart) % n
+    const devant = (this.s - i + n) % n // en points devant le joueur
+    if (devant > n / 2 && n - devant > 20) { this.actif = false; this.attente = 3; return null } // doublé et loin derrière
+    const [tx, tz] = this.position()
+    if (Math.hypot(tx - x, tz - z) < 2.8) {
+      const r = this.etat === 'arret' || vitesse > this.v + 1 ? 'choc' : null
+      if (r) { this.s = (this.s + 3) % n; return r } // le taxi est poussé
+    }
+    const distance = devant < n / 2 ? devant * this.ecart : Infinity
+    if (this.etat === 'arret' && distance < 40) return 'freine'
+    if (distance < Math.max(6, vitesse * 1.5) && vitesse > 3) return 'trop_pres' // moins de 1,5 s derrière lui
+    return null
+  }
+}

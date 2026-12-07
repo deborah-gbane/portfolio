@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mains au Volant</title>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
+    canvas#scene { display: block; width: 100vw; height: 100vh; }
+    .ombre { text-shadow: 0 1px 3px #000, 0 0 2px #000; }
+    .hud { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+    .hud .tour { position: absolute; left: 12px; top: 8px; font-size: 18px; line-height: 1.3; }
+    .hud .score { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); font-size: 24px; color: #ffd84a; }
+    .hud .place { position: absolute; right: 12px; top: 8px; font-size: 28px; font-weight: 700; }
+    .hud .alerte { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font-size: 30px; color: #ff4b4b; white-space: nowrap; }
+    .hud .vitesse { position: absolute; right: 12px; bottom: 34px; font-size: 44px; }
+    .hud .rapport { color: #ffb000; margin-right: 14px; }
+    .hud .nitro { position: absolute; right: 12px; bottom: 16px; width: 180px; height: 10px; background: #0006; }
+    .hud .barres { position: absolute; left: 12px; bottom: 14px; font-size: 12px; }
+    .barre { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+    .barre .fond { width: 180px; height: 12px; background: #000a; }
+    .barre .plein, .nitro .plein { height: 100%; width: 0; }
+    .hud .volant { position: absolute; left: 50%; bottom: 8px; width: 190px; margin-left: -95px; opacity: 0.93; filter: drop-shadow(0 4px 6px #0008); }
+    body.deux .hud .volant { width: 110px; left: 50%; margin-left: -55px; }
+    .hud .conseil { position: absolute; left: 50%; top: 90px; transform: translateX(-50%); max-width: 90%; text-align: center;
+      background: #1f5fd3dd; border-radius: 10px; padding: 6px 12px; font-size: 16px; }
+    .hud .conseil:empty { display: none; }
+    .hud .panneau-limite { display: none; }
+    body.auto-ecole .hud .panneau-limite { display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 50%;
+      background: #fff; border: 7px solid #d31f1f; color: #111; font-size: 22px; font-weight: 700; text-shadow: none; margin-right: 12px; vertical-align: middle; }
+    body.auto-ecole .hud .nitro { display: none; }
+    .hud .alerte { font-size: 24px; background: #0007; border-radius: 10px; padding: 4px 12px; }
+    .hud .alerte:empty { display: none; }
+    /* Écran partagé : rien ne déborde sur l'autre moitié, rien sous la webcam ni sous le bouton Pause */
+    .hud .alerte { white-space: normal; max-width: 90%; text-align: center; }
+    body.deux .hud .alerte { max-width: calc(100% - 290px); font-size: 19px; top: 38%; }
+    body.deux .hud .conseil { max-width: calc(100% - 290px); font-size: 15px; }
+    body.deux #pip { left: calc(50% - 120px); right: auto; width: 240px; height: 180px; top: 56px; }
+    body.deux #huds .hud:nth-child(2) .progres-examen { left: 136px; width: calc(100% - 160px); }
+    body.deux #bouton-pause { top: 244px; }
+    body.deux .hud .vitesse { font-size: 32px; }
+    body.deux #vision { bottom: 130px; font-size: 11px; }
+    #classement { position: absolute; right: 12px; top: 264px; z-index: 2; background: #000a; color: #fff; border-radius: 10px; padding: 8px 12px; font-size: 15px; line-height: 1.5; white-space: pre; }
+    #classement:empty { display: none; }
+    #separation { position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #000; display: none; }
+    #aide { position: absolute; left: 12px; top: 100px; background: #000a; border-radius: 12px; padding: 10px 14px; font-size: 12px; line-height: 1.5; white-space: pre; }
+    #vision { position: absolute; left: 12px; bottom: 90px; color: #7dffa0; font-size: 13px; white-space: pre; }
+    #pip { position: absolute; top: 12px; right: 12px; width: 320px; height: 240px; border: 2px solid #fff; border-radius: 8px; background: #000; cursor: grab; touch-action: none; z-index: 2; transition: left .25s, top .25s; }
+    #pip.glisse { cursor: grabbing; transition: none; opacity: .85; }
+    #accueil { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; background: linear-gradient(#5aa9d6, #2f7a3a); }
+    #accueil .boite { text-align: center; max-width: 560px; padding: 24px; }
+    #accueil h1 { font-size: 48px; margin: 0 0 8px; }
+    #accueil button { font-size: 20px; font-weight: 700; padding: 14px 28px; margin: 8px; border: 0; border-radius: 14px; cursor: pointer; background: #fff; color: #1d2333; }
+    #accueil button:focus-visible { outline: 3px solid #ffd84a; }
+    #accueil label { display: block; margin: 14px 0; font-size: 16px; }
+    .hud .regul { position: absolute; right: 12px; bottom: 96px; pointer-events: auto; display: flex; gap: 6px; align-items: stretch; }
+    .hud .regul button { font: inherit; color: #fff; background: #000a; border: 2px solid #fff; border-radius: 12px; cursor: pointer; }
+    .hud .regul .moins, .hud .regul .plus { width: 46px; font-size: 28px; font-weight: 700; }
+    .hud .regul .bascule { font-size: 13px; line-height: 1.2; padding: 6px 12px; min-width: 110px; }
+    .hud .regul .bascule b { font-size: 20px; }
+    .hud .regul.actif .bascule { background: #1fbf4a; }
+    .hud .regul button:focus-visible { outline: 3px solid #ffd84a; }
+    #reglages { border: 2px solid #fff6; border-radius: 12px; margin: 10px 0; padding: 6px 14px; text-align: left; }
+    #reglages label { margin: 8px 0; font-size: 15px; }
+    #reglages input[type=range] { width: 100%; }
+    #reglages b { display: inline; }
+    #reglages select { font-size: 15px; border-radius: 6px; padding: 2px 6px; }
+    #bouton-pause { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); z-index: 3; font-size: 16px; font-weight: 700;
+      padding: 6px 16px; border-radius: 10px; border: 2px solid #fff; background: #000a; color: #fff; cursor: pointer; }
+    #pause { position: absolute; inset: 0; background: #0009; display: grid; place-items: center; z-index: 4; }
+    #pause[hidden], #bouton-pause[hidden] { display: none; }
+    #pause .boite { background: #fff; color: #1d2333; border-radius: 16px; padding: 20px 30px; text-align: center; }
+    #pause button { font-size: 18px; font-weight: 700; padding: 10px 22px; border: 0; border-radius: 12px; background: #1f5fd3; color: #fff; cursor: pointer; margin: 6px; }
+    #pause button:focus-visible, #bouton-pause:focus-visible { outline: 3px solid #ffd84a; }
+    .hud .frein-btn { position: absolute; right: 12px; bottom: 170px; width: 90px; height: 74px; pointer-events: auto; touch-action: none; user-select: none;
+      font-size: 16px; font-weight: 800; color: #fff; background: #c21a1acc; border: 3px solid #fff; border-radius: 14px; cursor: pointer; }
+    .hud .frein-btn:active { background: #ff2a2a; transform: scale(0.96); }
+    #ambiance { border: 2px solid #fff6; border-radius: 12px; margin: 10px 0; padding: 6px 14px; text-align: left; }
+    #ambiance label { margin: 8px 0; font-size: 15px; }
+    #ambiance select { font-size: 15px; border-radius: 6px; padding: 2px 6px; }
+    #progression { background: #0005; border-radius: 14px; padding: 10px 16px; margin: 4px 0 12px; text-align: left; }
+    #progression .ligne { display: flex; justify-content: space-between; font-size: 16px; }
+    #progression .ligne span { font-weight: 800; letter-spacing: 0.04em; }
+    #progression .barre-fond, .progres-examen .barre-fond { height: 12px; background: #ffffff40; border-radius: 6px; overflow: hidden; margin: 6px 0; }
+    #progression .barre-plein, .progres-examen .barre-plein { height: 100%; border-radius: 6px; transition: width 0.3s; }
+    #progression .etapes { display: flex; justify-content: space-between; font-size: 13px; opacity: 0.85; }
+    #progression .etapes .ok { font-weight: 800; color: #b6ffc8; }
+    .hud .progres-examen { position: absolute; left: 12px; top: 58px; width: min(420px, 45%); font-size: 13px; }
+    .hud .progres-examen:has(.etiquette:empty) { display: none; }
+    .hud .frein-btn.actif { background: #ff2a2a; box-shadow: 0 0 18px #ff2a2a; }
+    #categories { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
+    #categories .categorie { margin: 0; padding: 8px 6px; font-size: 15px; display: grid; gap: 2px; justify-items: center; background: #ffffffcc; border: 3px solid transparent; }
+    #categories .categorie .lettre { font-size: 22px; font-weight: 900; color: #13285c; }
+    #categories .categorie small { font-weight: 500; font-size: 12px; }
+    #categories .categorie.choisi { background: #fff; border-color: #2a4f9e; }
+    #categories .categorie:disabled { opacity: 0.5; cursor: not-allowed; }
+    #progression .cat-ligne { display: grid; grid-template-columns: 54px 1fr 34px; gap: 8px; align-items: center; font-size: 14px; }
+    #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+    #niveaux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+    #niveaux[hidden] { display: none; }
+    #niveaux .niveau { margin: 0; padding: 10px; font-size: 16px; text-align: left; background: #ffffffcc; border: 3px solid transparent; }
+    #niveaux .niveau small { display: block; font-weight: 400; font-size: 13px; margin-top: 4px; }
+    #niveaux .niveau.choisi { background: #fff; border-color: #ffb000; }
+    #niveaux .niveau:disabled { opacity: 0.5; cursor: not-allowed; }
+    #accueil .boite { max-width: 640px; }
+    #code { position: absolute; inset: 0; background: #000a; display: grid; place-items: center; z-index: 5; }
+    #code[hidden], #permis[hidden], #salon[hidden] { display: none; }
+    #salon { position: absolute; inset: 0; background: #000b; display: grid; place-items: center; z-index: 6; }
+    #salon .boite { background: #fff; color: #13285c; border-radius: 18px; padding: 22px 26px; width: min(560px, 92vw); max-height: 92vh; overflow: auto; }
+    #salon h2 { margin: 0 0 6px; } #salon h3 { margin: 14px 0 4px; } #salon .petit { font-size: 14px; margin: 0 0 8px; }
+    #salon-code { font-family: ui-monospace, monospace; letter-spacing: 4px; background: #fde8ef; padding: 0 10px; border-radius: 8px; }
+    #salon .ligne { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    #salon input { flex: 1; min-width: 200px; font-size: 14px; padding: 8px; border: 1px solid #b8c2d8; border-radius: 8px; }
+    #salon button { font: inherit; font-weight: 700; padding: 8px 14px; border-radius: 10px; border: 0; background: #e2eefc; color: #13285c; cursor: pointer; }
+    #salon button:disabled { opacity: .45; cursor: not-allowed; }
+    #salon button:focus-visible { outline: 3px solid #1f5fd3; }
+    #salon-pret[aria-pressed="true"] { background: #1fbf4a; color: #fff; }
+    #salon-lancer:not(:disabled) { background: #ff4a1c; color: #fff; }
+    #salon ul { list-style: none; padding: 0; margin: 0; } #salon li { padding: 6px 10px; border-radius: 8px; background: #f4f0fb; margin: 4px 0; }
+    #salon .avert { background: #fff4d6; border-radius: 8px; padding: 8px; font-size: 14px; }
+    #salon-decompte { font-size: 64px; font-weight: 800; text-align: center; color: #ff4a1c; }
+    #salon-decompte:empty { display: none; }
+    #permis { position: absolute; inset: 0; background: #000a; display: grid; place-items: center; z-index: 5; }
+    #permis .feuille { background: #fff; color: #1d2333; border-radius: 16px; padding: 18px; max-width: min(1040px, 96vw); max-height: 96vh; overflow: auto; text-align: center; }
+    #permis canvas { max-width: 100%; height: auto; }
+    #permis button { font-size: 17px; font-weight: 700; padding: 10px 20px; border: 0; border-radius: 12px; background: #1f5fd3; color: #fff; cursor: pointer; }
+    .hud .ceinture { position: absolute; right: 108px; bottom: 170px; height: 74px; pointer-events: auto; font-size: 14px; font-weight: 700;
+      color: #fff; background: #d97a00e0; border: 3px solid #fff; border-radius: 14px; cursor: pointer; padding: 0 10px; animation: clignote 1s steps(2) infinite; }
+    .hud .ceinture.ok { background: #1fbf4acc; animation: none; }
+    @keyframes clignote { 50% { background: #8a4a00e0; } }
+    @media (prefers-reduced-motion: reduce) { .hud .ceinture { animation: none; } }
+    #code .feuille { background: #fff; color: #1d2333; max-width: 720px; max-height: 92vh; overflow: auto; border-radius: 16px; padding: 20px 24px; }
+    #code h2 { margin: 0 0 6px; } #code h3 { margin: 16px 0 4px; }
+    #code .lecon { display: flex; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid #e3e3e8; }
+    #code .lecon img, #code .cones { width: 64px; height: 64px; flex: none; font-size: 52px; text-align: center; }
+    #code .lecon p { margin: 2px 0; font-size: 14px; } #code .lecon small { color: #c21a1a; font-weight: 600; }
+    #code button { font-size: 18px; font-weight: 700; padding: 12px 24px; border: 0; border-radius: 12px; background: #1f5fd3; color: #fff; cursor: pointer; margin-top: 8px; }
+    #message { position: absolute; left: 50%; bottom: 50%; transform: translateX(-50%); background: #000c; padding: 14px 20px; border-radius: 12px; font-size: 18px; display: none; text-align: center; white-space: pre-line; }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="separation"></div>
+  <div id="huds"></div>
+  <div id="classement" class="ombre" aria-live="polite"></div>
+  <div id="aide" class="ombre"></div>
+  <div id="vision" class="ombre"></div>
+  <canvas id="pip" width="320" height="240" hidden></canvas>
+  <div id="message"></div>
+  <div id="flash"></div>
+  <button id="bouton-pause" type="button" hidden>⏸ Pause</button>
+  <div id="pause" hidden>
+    <div class="boite"><h2>⏸ Pause</h2><p>Le jeu est arrêté. Touche P pour reprendre.</p>
+      <button id="reprendre" type="button">▶ Reprendre</button> <button id="menu" type="button">Menu</button></div>
+  </div>
+  <div id="code" hidden></div>
+  <div id="salon" hidden role="dialog" aria-modal="true" aria-labelledby="salon-titre">
+    <div class="boite">
+      <h2 id="salon-titre">🌐 Salle <span id="salon-code"></span></h2>
+      <p class="petit">Envoie ce lien à tes amis (WhatsApp, SMS…). Ils l'ouvrent, et vous jouez chacun sur votre écran.</p>
+      <div class="ligne"><input id="salon-lien" readonly aria-label="Lien d'invitation" />
+        <button id="salon-copier" type="button">📋 Copier</button><button id="salon-partager" type="button">📤 Partager</button></div>
+      <p id="salon-avert" class="avert" hidden>⚠ Le serveur ne tourne que sur cet ordinateur : pour inviter quelqu'un, relance-le avec <code>python3 serveur.py --reseau</code>, puis rouvre le jeu avec l'adresse https affichée.</p>
+      <h3>Joueurs</h3>
+      <ul id="salon-joueurs"></ul>
+      <p id="salon-etat" aria-live="polite"></p>
+      <div id="salon-decompte" aria-live="assertive"></div>
+      <div class="ligne">
+        <button id="salon-pret" type="button" aria-pressed="false">✋ Je suis prêt</button>
+        <button id="salon-lancer" type="button" disabled>🏁 Lancer la course</button>
+        <button id="salon-rejoindre" type="button" hidden>🏎 Rejoindre la course en cours</button>
+        <button id="salon-quitter" type="button">Quitter</button>
+      </div>
+    </div>
+  </div>
+  <div id="permis" hidden>
+    <div class="feuille" role="dialog" aria-modal="true" aria-label="Mon permis virtuel">
+      <canvas id="carte-permis" width="1000" height="630"></canvas>
+      <p style="margin:6px 0">Réussis un examen d’auto-école pour ajouter une catégorie. Ta photo est prise par la webcam au moment de la réussite.</p>
+      <button id="telecharger-permis" type="button">⬇ Télécharger l’image</button> <button id="fermer-permis" type="button">Fermer</button>
+    </div>
+  </div>
+
+  <div id="accueil">
+    <div class="boite ombre">
+      <h1>Mains au Volant</h1>
+      <div id="progression"></div>
+      <p>Pilote avec tes mains devant la webcam : deux mains comme un volant, poing pour accélérer, mains ouvertes pour freiner.</p>
+      <fieldset style="border:0;font-size:18px">
+        <label style="display:inline;margin:0 10px"><input type="radio" name="mode" id="mode-auto" checked /> 🚦 Auto-école (panneaux, moniteur, permis)</label>
+        <label style="display:inline;margin:0 10px"><input type="radio" name="mode" id="mode-course" /> 🏁 Course (dérive, nitro)</label>
+      </fieldset>
+      <div id="categories" role="group" aria-label="Catégorie du permis"></div>
+      <div id="niveaux" role="group" aria-label="Niveau de l'auto-école"></div>
+      <fieldset id="reglages">
+        <legend>Obstacles (à ton choix)</legend>
+        <label>🚧 Chantiers sur la route : <b id="nb-obstacles-val">2</b>
+          <input type="range" id="nb-obstacles" min="0" max="10" step="1" value="2" /></label>
+        <label>Type :
+          <select id="type-obstacles"><option value="melange">tout mélangé</option><option value="cones">cônes</option><option value="barriere">barrières</option><option value="voiture_panne">voitures en panne</option><option value="nid">nids-de-poule</option><option value="vache">animaux (vaches)</option></select></label>
+        <label>🚘 Voitures qui arrivent en face : <b id="nb-chauffards-val">1</b>
+          <input type="range" id="nb-chauffards" min="0" max="5" step="1" value="1" /></label>
+        <label>🚕 Taxis devant toi (ils s'arrêtent net) : <b id="nb-taxis-val">1</b>
+          <input type="range" id="nb-taxis" min="0" max="3" step="1" value="1" /></label>
+        <label>Conduite de ces voitures :
+          <select id="chauffard"><option value="lent">lentes</option><option value="normal">normales</option><option value="rapide">rapides</option><option value="fou">très agressives</option></select></label>
+      </fieldset>
+      <fieldset id="ambiance">
+        <legend>Ambiance</legend>
+        <label>🕐 Moment : <select id="moment"><option value="jour">☀️ jour</option><option value="nuit">🌙 nuit (phares allumés)</option></select></label>
+        <label>🌦 Temps : <select id="temps"><option value="sec">sec</option><option value="pluie">🌧 pluie (route glissante, freinage plus long)</option></select></label>
+      </fieldset>
+      <label><input type="checkbox" id="webcam" checked /> Utiliser la webcam (sinon : clavier)</label>
+      <label>Ton prénom (pour ton permis) : <input id="prenom" maxlength="20" autocomplete="given-name" style="font-size:16px;border-radius:6px;padding:3px 8px;border:0" /></label>
+      <button id="ouvrir-permis" type="button" style="background:#f9d3e0">🪪 Mon permis</button>
+      <button id="ouvrir-code" type="button" style="background:#1f5fd3;color:#fff">📖 Apprendre le code de la route</button><br>
+      <button id="solo">▶ Jouer</button>
+      <fieldset id="distance-bloc">
+        <legend>🌐 Jouer à plusieurs (chacun sur son écran)</legend>
+        <button id="creer-salle" type="button">➕ Créer une salle et inviter</button>
+        <span style="margin:0 8px">ou</span>
+        <label>code reçu : <input id="salle" maxlength="8" placeholder="ABCD" autocapitalize="characters" style="font-size:16px;width:5em;border-radius:6px;padding:3px 8px;border:0;text-transform:uppercase" /></label>
+        <button id="distance" type="button">Rejoindre</button>
+      </fieldset>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

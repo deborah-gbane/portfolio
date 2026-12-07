@@ -22,7 +22,7 @@ export const metrics = [
   { value: 16.67, decimals: 2, unit: "/20", label: { fr: "Moyenne de licence — mention très bien", en: "Bachelor's average — highest honours" } },
   { value: 10700, decimals: 0, unit: "", label: { fr: "Phrases annotées, corpus baoulé–dioula", en: "Annotated sentences, Baoulé–Dioula corpus" } },
   { value: 84.36, decimals: 2, unit: "%", label: { fr: "Accuracy en validation — modèle Titanic", en: "Validation accuracy — Titanic model" } },
-  { value: 10, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
+  { value: 12, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
 ];
 
 /* ---------- À propos ---------- */
@@ -148,6 +148,57 @@ export const projects = [
     ],
     stack: ["FastAPI", "InsightFace", "FAISS", "PostgreSQL"],
     fig: { fr: "Espace d'embeddings projeté en 2D : une requête et ses 3 plus proches voisins.", en: "Embedding space projected to 2D: a query and its 3 nearest neighbours." },
+  },
+  {
+    id: "air-canvas", year: "2026", cat: "vision", viz: "cloud",
+    title: { fr: "Air Canvas — dessiner dans l'air avec la main", en: "Air Canvas — drawing in the air by hand" },
+    summary: {
+      fr: "Application qui transforme l'index en pinceau : la webcam suit la main en temps réel et les gestes pilotent le dessin.",
+      en: "An app that turns the index finger into a brush: the webcam tracks the hand in real time and gestures drive the drawing.",
+    },
+    context: {
+      fr: "Premier pas en vision par ordinateur : interagir avec une machine sans clavier ni souris, uniquement avec des gestes captés par une simple webcam.",
+      en: "A first step into computer vision: interacting with a computer without keyboard or mouse, using only gestures captured by a plain webcam.",
+    },
+    steps: [
+      { fr: "Détection de la main et de ses 21 points de repère avec MediaPipe Hands, image par image.", en: "Hand detection and its 21 landmarks with MediaPipe Hands, frame by frame." },
+      { fr: "Reconnaissance des gestes en comparant la position du bout de chaque doigt à son articulation.", en: "Gesture recognition by comparing each fingertip position with its joint." },
+      { fr: "Index levé : dessin ; index + majeur : choix de la couleur ; main ouverte : tout effacer.", en: "Index up: draw; index + middle: pick a colour; open palm: clear all." },
+      { fr: "Toile NumPy fusionnée avec le flux vidéo OpenCV, gomme, annulation et export PNG.", en: "NumPy canvas blended with the OpenCV video feed, eraser, undo and PNG export." },
+    ],
+    results: [
+      { fr: "Suivi de la main et dessin en temps réel depuis une webcam", en: "Real-time hand tracking and drawing from a webcam" },
+      { fr: "3 gestes reconnus, 6 couleurs et une gomme", en: "3 recognised gestures, 6 colours and an eraser" },
+    ],
+    stack: ["Python", "OpenCV", "MediaPipe", "NumPy"],
+    fig: { fr: "Nuage de points (illustration des repères suivis).", en: "Point cloud (illustration of tracked landmarks)." },
+  },
+  {
+    id: "mains-au-volant", year: "2026", cat: "vision", viz: "cloud",
+    images: [asset("projects/mains-au-volant.jpg"), asset("projects/mains-au-volant-moto.jpg"), asset("projects/mains-au-volant-accueil.jpg")],
+    demo: "https://deborah-gbane.github.io/portfolio/mains-au-volant/",
+    title: { fr: "Mains au Volant — auto-école 3D pilotée à la main", en: "Mains au Volant — a 3D driving school steered by hand" },
+    summary: {
+      fr: "Un jeu de conduite en 3D dans le navigateur : la webcam suit les mains, qui servent de volant, d'accélérateur et de frein, pour apprendre le code de la route.",
+      en: "A 3D driving game in the browser: the webcam tracks the hands, which act as steering wheel, throttle and brake, to learn the highway code.",
+    },
+    context: {
+      fr: "Apprendre le code de la route de façon active : on conduit vraiment, un moniteur explique chaque panneau, et chaque faute coûte des points, comme à l'examen du permis.",
+      en: "Learning the highway code actively: you really drive, an instructor explains every sign, and every mistake costs points, as in the driving test.",
+    },
+    steps: [
+      { fr: "Suivi des deux mains en temps réel avec MediaPipe Hand Landmarker (21 points par main), dans le navigateur.", en: "Real-time tracking of both hands with MediaPipe Hand Landmarker (21 landmarks per hand), in the browser." },
+      { fr: "Gestes traduits en commandes : deux mains = volant, poing = gaz, mains ouvertes = frein, avec lissage.", en: "Gestures turned into controls: two hands = wheel, fist = throttle, open hands = brake, with smoothing." },
+      { fr: "Circuit 3D en Three.js : panneaux, feux tricolores, rond-point, radars, police, piétons, taxis, pluie et nuit.", en: "3D track in Three.js: signs, traffic lights, roundabout, speed cameras, police, pedestrians, taxis, rain and night." },
+      { fr: "Moniteur virtuel, 4 niveaux et 4 catégories de permis (moto, voiture, camion, bus), permis virtuel qui évolue.", en: "Virtual instructor, 4 levels and 4 licence categories (motorbike, car, truck, bus), and an evolving virtual licence." },
+      { fr: "Logique de jeu testée automatiquement ; mode multijoueur en réseau local avec salle, invitation et départ commun.", en: "Automatically tested game logic; local-network multiplayer with rooms, invitations and a shared start." },
+    ],
+    results: [
+      { fr: "Jouable en ligne, sans installation, avec une simple webcam", en: "Playable online, no install, with a plain webcam" },
+      { fr: "Tout tourne dans le navigateur : aucune image de la webcam n'est envoyée", en: "Everything runs in the browser: no webcam image is sent anywhere" },
+    ],
+    stack: ["JavaScript", "Three.js", "MediaPipe", { fr: "Vision par ordinateur", en: "Computer vision" }],
+    fig: { fr: "", en: "" },
   },
   {
     id: "titanic", year: "2026", cat: "ml", viz: "sigmoid",

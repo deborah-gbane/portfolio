@@ -1,0 +1,1827 @@
+// Mains au Volant, version navigateur : Three.js (3D) + MediaPipe (mains). Logique dans logique.js.
+import * as THREE from 'three'
+import {
+  ANGLE_MAX_VOLANT, Classifieur, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, latPieton, latPietonFeu, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
+  avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
+  vLat, vLong, vitesse,
+} from './logique.js'
+
+// Servis depuis ce dossier (vendor/) : ~18 Mo qu'on ne retélécharge pas à chaque partie.
+const MP = './vendor'
+const MODELE_MAIN = './vendor/hand_landmarker.task'
+const LIAISONS = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]]
+const LISSAGE = 0.35
+const $ = (s) => document.querySelector(s)
+
+// Monde 3D : la physique a +x à droite ; Three.js (repère direct) l'aurait à gauche vu de derrière → on inverse x.
+const V3 = (x, y, z) => new THREE.Vector3(-x, y, z)
+
+/* ---------- Scène ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('#scene'), antialias: true })
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+renderer.toneMapping = THREE.ACESFilmicToneMapping // couleurs plus douces et plus réalistes
+renderer.toneMappingExposure = 1.15
+const scene = new THREE.Scene()
+scene.background = new THREE.Color('#87ceeb')
+scene.fog = new THREE.Fog('#87ceeb', 180, 650)
+const ciel = new THREE.HemisphereLight('#ffffff', '#4a6b3a', 1.6)
+scene.add(ciel)
+const soleil = new THREE.DirectionalLight('#ffffff', 1.4)
+soleil.position.set(-80, 120, 40)
+scene.add(soleil)
+
+const piste = new Piste()
+const P = piste.points, N = piste.normales
+const centre = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0])
+const sol = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500), new THREE.MeshLambertMaterial({ color: '#3f7f3a' }))
+sol.rotation.x = -Math.PI / 2
+sol.position.copy(V3(centre[0], 0, centre[1]))
+scene.add(sol)
+
+/** Bandes de quads le long de la piste, entre deux décalages latéraux. */
+function bande(interieur, exterieur, y, couleurDe, pasI = 1, longueur = 1, debut = 0) {
+  const pos = [], col = [], c = new THREE.Color()
+  for (let i = debut; i < debut + piste.n; i += pasI) {
+    const j = (i + longueur) % piste.n
+    if (i >= piste.n) break
+    const coin = (k, off) => V3(P[k][0] + N[k][0] * off, y, P[k][1] + N[k][1] * off)
+    const q = [coin(i, interieur), coin(i, exterieur), coin(j, exterieur), coin(j, interieur)]
+    c.set(couleurDe(i))
+    for (const s of [q[0], q[1], q[2], q[0], q[2], q[3]]) { pos.push(s.x, s.y, s.z); col.push(c.r, c.g, c.b) }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })))
+}
+bande(-W, W, 0.02, (i) => ['#3b3b40', '#37373c', '#3f3f44', '#3a3a3f'][(i * 7) % 4]) // asphalte légèrement tacheté
+bande(W - 0.65, W - 0.4, 0.035, () => '#e8e8e8') // lignes de rive
+bande(-W + 0.4, -W + 0.65, 0.035, () => '#e8e8e8')
+const rougeBlanc = (i) => (Math.floor(i / 4) % 2 ? '#d6332b' : '#ffffff')
+bande(W, W + 1.6, 0.03, rougeBlanc) // vibreurs
+bande(-W - 1.6, -W, 0.03, rougeBlanc)
+bande(-0.15, 0.15, 0.04, () => '#ffffff', 8, 4) // pointillés
+bande(-W, W, 0.05, () => '#ffffff', piste.n, 1) // ligne de départ
+
+/* ---------- Paysage : ciel, collines, palmiers, flamboyants, maisons, lampadaires ----------
+   Tous les objets d'une même couleur sont fusionnés en un seul maillage : peu d'appels de dessin,
+   le jeu reste fluide même avec le suivi des mains qui tourne en parallèle. */
+let graine = 4
+const hasard = () => ((graine = (graine * 1664525 + 1013904223) >>> 0) / 2 ** 32)
+const lots = new Map()
+const solides = [] // décor qu'on ne peut pas traverser (coordonnées de la physique)
+const maillages = new Map() // couleur → maillage fusionné (pour changer la matière la nuit)
+const lampadaires = []
+const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler()
+function poser(geo, couleur, x, y, z, { rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 } = {}) {
+  m4.compose(V3(x, y, z), q4.setFromEuler(e4.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz))
+  const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m4)
+  if (!lots.has(couleur)) lots.set(couleur, [])
+  lots.get(couleur).push(g)
+}
+function fusionnerLots() {
+  for (const [couleur, geos] of lots) {
+    const total = geos.reduce((t, g) => t + g.attributes.position.count, 0)
+    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3)
+    let k = 0
+    for (const g of geos) { pos.set(g.attributes.position.array, k * 3); nor.set(g.attributes.normal.array, k * 3); k += g.attributes.position.count }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: couleur, flatShading: true }))
+    maillages.set(couleur, m)
+    scene.add(m)
+  }
+}
+const rp = rondPoint(piste)
+// Rien sur la route ni sur le rond-point (anneau complet, îlot compris)
+const loinDeLaRoute = (x, z, marge) => piste.plusProche(x, z)[1] > W + marge && Math.hypot(x - rp.cx, z - rp.cz) > rp.rayonExt + marge
+
+/* Rond-point : îlot central (pelouse, bordure, palmier, fontaine), anneau d'asphalte complet, deux routes qui en partent. */
+{
+  const c = V3(rp.cx, 0, rp.cz)
+  const anneau = new THREE.Mesh(new THREE.RingGeometry(rp.rayonIle, rp.rayonExt, 64), new THREE.MeshLambertMaterial({ color: '#3b3b40' }))
+  anneau.rotation.x = -Math.PI / 2; anneau.position.copy(c).setY(0.018); scene.add(anneau)
+  const bordure = new THREE.Mesh(new THREE.CylinderGeometry(rp.rayonIle, rp.rayonIle, 0.35, 48, 1, true), new THREE.MeshLambertMaterial({ color: '#e8e8e8', side: THREE.DoubleSide }))
+  bordure.position.copy(c).setY(0.17); scene.add(bordure)
+  const ile = new THREE.Mesh(new THREE.CircleGeometry(rp.rayonIle, 48), new THREE.MeshLambertMaterial({ color: '#4f9a3a' }))
+  ile.rotation.x = -Math.PI / 2; ile.position.copy(c).setY(0.34); scene.add(ile)
+  const fleurs = new THREE.Mesh(new THREE.RingGeometry(rp.rayonIle * 0.45, rp.rayonIle * 0.6, 32), new THREE.MeshLambertMaterial({ color: '#e0457b' }))
+  fleurs.rotation.x = -Math.PI / 2; fleurs.position.copy(c).setY(0.36); scene.add(fleurs)
+  const bassin = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.4, 0.6, 24), new THREE.MeshLambertMaterial({ color: '#d8d2c4' }))
+  bassin.position.copy(c).setY(0.6); scene.add(bassin)
+  const eau = new THREE.Mesh(new THREE.CircleGeometry(1.9, 24), new THREE.MeshLambertMaterial({ color: '#3fa9f5' }))
+  eau.rotation.x = -Math.PI / 2; eau.position.copy(c).setY(0.92); scene.add(eau)
+  const jet = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2.4, 12), new THREE.MeshLambertMaterial({ color: '#bfe6ff', transparent: true, opacity: 0.7 }))
+  jet.position.copy(c).setY(2.1); scene.add(jet)
+  // Routes qui partent du rond-point, là où il n'y a pas le circuit
+  for (let a = 0; a < 2 * Math.PI; a += Math.PI / 18) {
+    const ux = Math.cos(a), uz = Math.sin(a), long = 45
+    const libre = [0.25, 0.5, 0.75, 1].every((f) => piste.plusProche(rp.cx + ux * (rp.rayonExt + f * long), rp.cz + uz * (rp.rayonExt + f * long))[1] > W + 10)
+    const dejaUne = (rp.routes ??= []).some((b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1.2)
+    if (!libre || dejaUne || rp.routes.length >= 2) continue
+    rp.routes.push(a)
+    const route = new THREE.Mesh(new THREE.PlaneGeometry(2 * W, long), new THREE.MeshLambertMaterial({ color: '#3b3b40' }))
+    route.rotation.x = -Math.PI / 2; route.rotation.z = Math.atan2(-ux, uz) // V3 inverse x
+    route.position.copy(V3(rp.cx + ux * (rp.rayonExt + long / 2 - 1), 0.017, rp.cz + uz * (rp.rayonExt + long / 2 - 1)))
+    scene.add(route)
+  }
+}
+solides.push({ x: rp.cx, z: rp.cz, r: rp.rayonIle }) // îlot du rond-point : on ne le traverse pas
+const autour = (r) => [centre[0] + (hasard() - 0.5) * r, centre[1] + (hasard() - 0.5) * r]
+
+// Ciel en dégradé + brume de la même couleur que l'horizon
+{
+  const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256
+  const g = cv.getContext('2d'), d = g.createLinearGradient(0, 0, 0, 256)
+  d.addColorStop(0, '#2f7fd0'); d.addColorStop(0.55, '#8cc6ee'); d.addColorStop(1, '#e8f3f7')
+  g.fillStyle = d; g.fillRect(0, 0, 2, 256)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  scene.background = t
+  scene.fog.color.set('#d6ebf3')
+}
+// Herbe tachetée (texture répétée) et terre rouge (latérite) sur les bas-côtés
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128
+  const g = cv.getContext('2d')
+  g.fillStyle = '#4a8a3c'; g.fillRect(0, 0, 128, 128)
+  for (let k = 0; k < 900; k++) { g.fillStyle = ['#3f7d33', '#579a45', '#6a9e3e', '#3a6e2e'][k % 4]; g.fillRect(hasard() * 128, hasard() * 128, 2 + hasard() * 3, 2 + hasard() * 3) }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(150, 150); t.colorSpace = THREE.SRGBColorSpace
+  sol.material = new THREE.MeshLambertMaterial({ map: t })
+}
+bande(W + 1.6, W + 4, 0.015, (i) => (i % 7 ? '#b4643a' : '#a9592f'))
+bande(-W - 4, -W - 1.6, 0.015, (i) => (i % 5 ? '#b4643a' : '#a9592f'))
+
+// Collines au loin (dans la brume)
+for (let k = 0; k < 26; k++) {
+  const a = (k / 26) * 2 * Math.PI + hasard() * 0.2, r = 440 + hasard() * 70 // circuit : rayon ~180 m
+  const h = 25 + hasard() * 45
+  poser(new THREE.SphereGeometry(1, 9, 6, 0, 2 * Math.PI, 0, Math.PI / 2), k % 2 ? '#4f7f4a' : '#5c8c52',
+    centre[0] + Math.cos(a) * r, 0, centre[1] + Math.sin(a) * r, { sx: 60 + hasard() * 50, sy: h, sz: 50 + hasard() * 40 })
+  solides.push({ x: centre[0] + Math.cos(a) * r, z: centre[1] + Math.sin(a) * r, r: 45 })
+}
+
+// Palmiers : tronc courbé en segments, palmes retombantes
+const segTronc = new THREE.CylinderGeometry(0.22, 0.3, 1.6, 6), palme = new THREE.BoxGeometry(0.5, 0.08, 3.6)
+for (let k = 0; k < 55; k++) {
+  const [x, z] = autour(480)
+  if (!loinDeLaRoute(x, z, 6)) continue
+  const n = 5 + Math.floor(hasard() * 3), pente = (hasard() - 0.5) * 0.5, sens = hasard() * 2 * Math.PI
+  let px = x, py = 0, pz = z
+  solides.push({ x, z, r: 0.5 })
+  for (let s = 0; s < n; s++) {
+    const inc = pente * (s / n)
+    poser(segTronc, s % 2 ? '#7a5a3a' : '#8a6a48', px, py + 0.8, pz, { rx: inc * Math.cos(sens), rz: inc * Math.sin(sens) })
+    px += Math.sin(inc) * Math.sin(sens) * 1.6; pz += Math.sin(inc) * Math.cos(sens) * 1.6; py += 1.5
+  }
+  for (let f = 0; f < 8; f++) {
+    const a = (f / 8) * 2 * Math.PI
+    poser(palme, f % 2 ? '#2f8a3a' : '#3fa045', px - Math.sin(a) * 1.6, py + 0.1, pz + Math.cos(a) * 1.6, { ry: a, rx: 0.45 })
+  }
+  poser(new THREE.SphereGeometry(0.35, 6, 4), '#6b4a1f', px, py - 0.2, pz) // noix de coco
+}
+
+// Arbres ronds et flamboyants (fleurs rouge-orangé)
+const tronc = new THREE.CylinderGeometry(0.3, 0.45, 1, 6), houppier = new THREE.IcosahedronGeometry(1, 1)
+for (let k = 0; k < 60; k++) {
+  const [x, z] = autour(520)
+  if (!loinDeLaRoute(x, z, 7)) continue
+  const h = 2.5 + hasard() * 2.5, flamboyant = k % 6 === 0
+  poser(tronc, '#6b4a2f', x, h / 2, z, { sy: h })
+  solides.push({ x, z, r: 0.6 })
+  const r = 1.8 + hasard() * 1.4
+  poser(houppier, flamboyant ? '#d9482b' : ['#2f6b2a', '#3c8a34', '#4f9a3a'][k % 3], x, h + r * 0.5, z, { sx: r * 1.3, sy: r * 0.8, sz: r * 1.3 })
+}
+// Buissons le long de la route
+const buisson = new THREE.IcosahedronGeometry(0.8, 1)
+for (let k = 0; k < 120; k++) {
+  const i = Math.floor(hasard() * piste.n), cote = hasard() < 0.5 ? -1 : 1, d = W + 5 + hasard() * 6
+  poser(buisson, k % 2 ? '#3d7a33' : '#4b8c3a', P[i][0] + N[i][0] * d * cote, 0.4, P[i][1] + N[i][1] * d * cote, { sx: 1 + hasard(), sy: 0.7, sz: 1 + hasard() })
+}
+
+// Maisons : murs colorés, toit en tôle ou en tuiles, porte et fenêtres
+const cube = new THREE.BoxGeometry(1, 1, 1), toit = new THREE.ConeGeometry(Math.SQRT2 * 0.5 * 1.25, 1, 4).rotateY(Math.PI / 4) // base carrée alignée, 1,25 × la maison
+const murs = ['#e9d8a6', '#f2efe6', '#e8b4a0', '#a7c7e7', '#f0c75e', '#d98e5f']
+for (let k = 0, posees = 0; k < 200 && posees < 32; k++) {
+  const i = Math.floor(hasard() * piste.n), cote = hasard() < 0.5 ? -1 : 1, d = W + 16 + hasard() * 30
+  const x = P[i][0] + N[i][0] * d * cote, z = P[i][1] + N[i][1] * d * cote
+  if (!loinDeLaRoute(x, z, 14)) continue
+  posees++
+  const l = 5 + hasard() * 4, p = 4 + hasard() * 3, h = 3 + hasard() * 1.5 // l le long de la route, p en profondeur
+  const s = P[(i + 1) % piste.n], ry = -Math.atan2(s[0] - P[i][0], s[1] - P[i][1]) // x local = travers, z local = le long
+  solides.push({ x, z, dl: l / 2, dp: p / 2, angle: -ry })
+  poser(cube, murs[k % murs.length], x, h / 2, z, { ry, sx: p, sy: h, sz: l })
+  poser(toit, k % 3 ? '#9aa3ab' : '#a84a2a', x, h + 1, z, { ry, sx: p * 0.78, sy: 2, sz: l * 0.78 })
+  // Façade tournée vers la route : porte + 2 fenêtres
+  const nx = N[i][0] * -cote, nz = N[i][1] * -cote, f = p / 2 + 0.05
+  const ox = s[0] - P[i][0], oz = s[1] - P[i][1], nrm = Math.hypot(ox, oz)
+  poser(cube, '#5a3a22', x + nx * f, 1, z + nz * f, { ry, sx: 0.1, sy: 2, sz: 1.1 })
+  for (const dec of [-1, 1]) {
+    poser(cube, '#2c3e50', x + nx * f + (ox / nrm) * dec * l * 0.3, h * 0.6, z + nz * f + (oz / nrm) * dec * l * 0.3, { ry, sx: 0.1, sy: 0.9, sz: 1 })
+  }
+}
+
+// Lampadaires d'un côté de la route
+const poteauL = new THREE.CylinderGeometry(0.09, 0.12, 6, 6), bras = new THREE.BoxGeometry(0.12, 0.12, 2)
+for (let i = 10; i < piste.n; i += 35) {
+  const d = -W - 2.6
+  const x = P[i][0] + N[i][0] * d, z = P[i][1] + N[i][1] * d
+  poser(poteauL, '#7d838a', x, 3, z)
+  solides.push({ x, z, r: 0.3 })
+  const bx = P[i][0] + N[i][0] * (d + 1), bz = P[i][1] + N[i][1] * (d + 1)
+  poser(cube, '#7d838a', bx, 6, bz, { sx: 0.12, sy: 0.12, sz: 0.12 })
+  poser(cube, '#fff3c4', bx, 5.9, bz, { sx: 0.6, sy: 0.15, sz: 0.4 })
+  lampadaires.push([bx, bz])
+}
+fusionnerLots()
+
+// Nuages (hors brume pour rester blancs)
+/* Les nuages sont aussi assombris par la pluie et la nuit (voir appliquerAmbiance). */
+const nuageMat = new THREE.MeshLambertMaterial({ color: '#ffffff', fog: false, transparent: true, opacity: 0.92 })
+for (let k = 0; k < 16; k++) {
+  const g = new THREE.Group()
+  for (let b = 0; b < 5; b++) {
+    const boule = new THREE.Mesh(new THREE.IcosahedronGeometry(6 + hasard() * 6, 1), nuageMat)
+    boule.position.set((b - 2) * 8 + hasard() * 4, hasard() * 4, hasard() * 6)
+    boule.scale.y = 0.55
+    g.add(boule)
+  }
+  const a = hasard() * 2 * Math.PI, r = 120 + hasard() * 220
+  g.position.copy(V3(centre[0] + Math.cos(a) * r, 70 + hasard() * 40, centre[1] + Math.sin(a) * r))
+  scene.add(g)
+}
+
+/* ---------- Ambiance : jour / nuit, sec / pluie ---------- */
+const meteo = { nuit: false, pluie: false }
+function degrade(haut, milieu, bas) {
+  const cv = document.createElement('canvas'); cv.width = 2; cv.height = 256
+  const g = cv.getContext('2d'), d = g.createLinearGradient(0, 0, 0, 256)
+  d.addColorStop(0, haut); d.addColorStop(0.55, milieu); d.addColorStop(1, bas)
+  g.fillStyle = d; g.fillRect(0, 0, 2, 256)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+let pluie = null
+function appliquerAmbiance() {
+  const { nuit, pluie: pleut } = meteo
+  if (nuit) {
+    scene.background = degrade('#02050f', '#0b1733', pleut ? '#1a2333' : '#1d2b4a')
+    scene.fog.color.set(pleut ? '#151c28' : '#101a30'); scene.fog.near = 25; scene.fog.far = pleut ? 170 : 260
+    ciel.intensity = 0.22; ciel.color.set('#9fb4ff'); soleil.intensity = 0.18; soleil.color.set('#9fb4ff')
+    nuageMat.color.set('#2a3244')
+    // lampes des lampadaires et fenêtres des maisons allumées
+    for (const [c, couleur] of [['#fff3c4', '#ffe9a0'], ['#2c3e50', '#f7d774']]) maillages.get(c).material = new THREE.MeshBasicMaterial({ color: couleur })
+    const halo = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.22, depthWrite: false })
+    for (const [x, z] of lampadaires) { const d = new THREE.Mesh(new THREE.CircleGeometry(5, 20), halo); d.rotation.x = -Math.PI / 2; d.position.copy(V3(x, 0.07, z)); scene.add(d) }
+    if (!pleut) { // étoiles et lune
+      const pos = []
+      for (let k = 0; k < 700; k++) { const a = hasard() * 2 * Math.PI, h = 0.15 + hasard() * 0.85; pos.push(Math.cos(a) * 800 * Math.sqrt(1 - h * h), 800 * h, Math.sin(a) * 800 * Math.sqrt(1 - h * h)) }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      const etoiles = new THREE.Points(g, new THREE.PointsMaterial({ color: '#ffffff', size: 2, sizeAttenuation: false, fog: false }))
+      etoiles.position.copy(V3(centre[0], 0, centre[1])); scene.add(etoiles)
+      const lune = new THREE.Mesh(new THREE.SphereGeometry(18, 20, 12), new THREE.MeshBasicMaterial({ color: '#f4f1de', fog: false }))
+      lune.position.copy(V3(centre[0] - 300, 260, centre[1] + 500)); scene.add(lune)
+    }
+  } else if (pleut) {
+    scene.background = degrade('#4d5862', '#7d8892', '#a9b3ba')
+    scene.fog.color.set('#9aa5ad'); scene.fog.near = 50; scene.fog.far = 300
+    ciel.intensity = 1.0; soleil.intensity = 0.45
+    nuageMat.color.set('#8a939b')
+  }
+  if (pleut) { // gouttes : traits qui tombent dans une boîte autour de la caméra
+    const nb = 2600, pos = new Float32Array(nb * 6)
+    for (let k = 0; k < nb; k++) {
+      const x = (hasard() - 0.5) * 120, y = hasard() * 45, z = (hasard() - 0.5) * 120
+      pos.set([x, y, z, x + 0.15, y + 1.1, z], k * 6)
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    pluie = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: nuit ? '#8a9bb8' : '#d6e2ec', transparent: true, opacity: 0.55 }))
+    scene.add(pluie)
+  }
+}
+/** Paysage du permis moto : route de savane (herbe sèche, collines ocre, arbres olive, ciel chaud). */
+function paysageMoto() {
+  const SAVANE = { '#4f7f4a': '#b0703c', '#5c8c52': '#c4854a', '#2f6b2a': '#6f7a26', '#3c8a34': '#8a8f2e', '#4f9a3a': '#a39a3a',
+    '#3d7a33': '#8c7f35', '#4b8c3a': '#a08d3e', '#2f8a3a': '#5d8a2a', '#3fa045': '#76983a' }
+  for (const [de, vers] of Object.entries(SAVANE)) maillages.get(de)?.material.color.set(vers)
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128
+  const g = cv.getContext('2d'); g.fillStyle = '#b59a4f'; g.fillRect(0, 0, 128, 128)
+  for (let k = 0; k < 900; k++) { g.fillStyle = ['#a88a42', '#c7ad5f', '#9c7f3a', '#8f9a45'][k % 4]; g.fillRect(hasard() * 128, hasard() * 128, 2 + hasard() * 3, 2 + hasard() * 3) }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(150, 150); t.colorSpace = THREE.SRGBColorSpace
+  sol.material = new THREE.MeshLambertMaterial({ map: t })
+  scene.background = degrade('#3d86c9', '#f2c48a', '#f7e2bc'); scene.fog.color.set('#f0d9b0')
+  ciel.groundColor.set('#8a6a3a'); soleil.color.set('#ffe3b0')
+}
+function majPluie(dt, centreX, centreZ) {
+  if (!pluie) return
+  pluie.position.set(centreX, 0, centreZ)
+  const a = pluie.geometry.attributes.position.array
+  for (let k = 0; k < a.length; k += 6) {
+    a[k + 1] -= 32 * dt; a[k + 4] -= 32 * dt
+    if (a[k + 1] < 0) { a[k + 1] += 45; a[k + 4] += 45 }
+  }
+  pluie.geometry.attributes.position.needsUpdate = true
+}
+/** Phares (de vrais projecteurs) pour rouler la nuit. */
+function ajouterPhares(voiture) {
+  const phare = new THREE.SpotLight('#fff4d6', 60, 70, 0.55, 0.5, 1.2)
+  phare.position.set(0, 1, 2.2)
+  phare.target.position.set(0, 0, 18)
+  voiture.add(phare, phare.target)
+}
+
+/* ---------- Parcours de formation : panneaux, marquages, chantiers ---------- */
+let parcours = { panneaux: [], obstacles: [] } // mode course : route libre
+let niveau = NIVEAUX[0]
+let reglages = { obstacles: 2, typeObstacles: 'melange', chauffard: CHAUFFARDS.lent, nbChauffards: 1, nbTaxis: 1 } // choisis sur l'accueil
+
+/** Pictogrammes des triangles de danger. */
+const pictogramme = (emoji, taille = 46) => (g) => { g.font = `${taille}px Arial`; g.fillStyle = '#111'; g.fillText(emoji, 64, 80) }
+const DANGERS = {
+  travaux: pictogramme('🚧'),
+  glissant: pictogramme('🚗', 34),
+  animaux: pictogramme('🦌'),
+  ralentisseur: (g) => { g.fillStyle = '#111'; g.beginPath(); g.ellipse(64, 92, 34, 16, 0, Math.PI, 0); g.fill() },
+  priorite_droite: (g) => { g.strokeStyle = '#111'; g.lineWidth = 9; g.beginPath(); g.moveTo(46, 62); g.lineTo(82, 100); g.moveTo(82, 62); g.lineTo(46, 100); g.stroke() },
+}
+const rond = (fond, bord) => (g) => {
+  g.fillStyle = bord; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill()
+  g.fillStyle = fond; g.beginPath(); g.arc(64, 64, bord === fond ? 60 : 48, 0, 7); g.fill()
+}
+const INTERDITS = {
+  depassement_interdit: (g) => { rond('#fff', '#d31f1f')(g); g.fillStyle = '#d31f1f'; g.fillRect(70, 50, 22, 30); g.fillStyle = '#111'; g.fillRect(36, 50, 22, 30) },
+  sens_interdit: (g) => { rond('#d31f1f', '#d31f1f')(g); g.fillStyle = '#fff'; g.fillRect(22, 54, 84, 20) },
+  stationnement_interdit: (g) => { rond('#1f5fd3', '#d31f1f')(g); g.strokeStyle = '#d31f1f'; g.lineWidth = 12; g.beginPath(); g.moveTo(32, 32); g.lineTo(96, 96); g.stroke() },
+  giratoire: (g) => { rond('#1f5fd3', '#1f5fd3')(g); g.fillStyle = '#fff'; g.font = 'bold 70px Arial'; g.fillText('⟳', 64, 66) },
+  obligation_droite: (g) => { rond('#1f5fd3', '#1f5fd3')(g); g.fillStyle = '#fff'; g.font = 'bold 72px Arial'; g.fillText('➜', 66, 64) },
+  fin_limitation: (g) => {
+    rond('#fff', '#111')(g); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.fill()
+    g.fillStyle = '#888'; g.font = 'bold 48px Arial'; g.fillText('50', 64, 68)
+    g.strokeStyle = '#111'; g.lineWidth = 6; for (const d of [-10, 0, 10]) { g.beginPath(); g.moveTo(26 + d, 102 + d); g.lineTo(102 + d, 26 + d); g.stroke() }
+  },
+}
+
+/** Dessine un panneau routier dans une texture (pas d'image à télécharger). */
+function texturePanneau(p) {
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = 128
+  const g = cv.getContext('2d')
+  g.textAlign = 'center'; g.textBaseline = 'middle'
+  if (p.type === 'limite') {
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill()
+    g.strokeStyle = '#d31f1f'; g.lineWidth = 14; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke()
+    g.fillStyle = '#111'; g.font = 'bold 52px Arial'; g.fillText(String(p.valeur), 64, p.ecole ? 58 : 68)
+    if (p.ecole) { g.font = 'bold 15px Arial'; g.fillText('ÉCOLE', 64, 92) }
+  } else if (p.type === 'cedez') { // triangle pointe en bas
+    g.fillStyle = '#fff'; g.strokeStyle = '#d31f1f'; g.lineWidth = 14; g.lineJoin = 'round'; g.beginPath()
+    g.moveTo(10, 16); g.lineTo(118, 16); g.lineTo(64, 116); g.closePath(); g.fill(); g.stroke()
+  } else if (p.type === 'police') {
+    g.fillStyle = '#1d3f8a'; g.fillRect(4, 4, 120, 120)
+    g.fillStyle = '#fff'; g.font = '52px Arial'; g.fillText('👮🏾', 64, 48)
+    g.font = 'bold 17px Arial'; g.fillText('CONTRÔLE', 64, 96); g.fillText('POLICE', 64, 114)
+  } else if (p.type === 'radar') {
+    g.fillStyle = '#1f5fd3'; g.fillRect(4, 4, 120, 120)
+    g.fillStyle = '#fff'; g.font = '56px Arial'; g.fillText('📸', 64, 54)
+    g.font = 'bold 17px Arial'; g.fillText('CONTRÔLE', 64, 98); g.fillText('RADAR', 64, 116)
+  } else if (p.type === 'stop') {
+    g.fillStyle = '#d31f1f'; g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath()
+    for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + (k * Math.PI) / 4; g.lineTo(64 + 60 * Math.cos(a), 64 + 60 * Math.sin(a)) }
+    g.closePath(); g.fill(); g.stroke()
+    g.fillStyle = '#fff'; g.font = 'bold 38px Arial'; g.fillText('STOP', 64, 66)
+  } else if (p.type === 'pieton') {
+    g.fillStyle = '#1f5fd3'; g.fillRect(4, 4, 120, 120)
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(64, 14); g.lineTo(116, 110); g.lineTo(12, 110); g.closePath(); g.fill()
+    g.font = '50px Arial'; g.fillText('🚶', 64, 80)
+  } else if (DANGERS[p.type]) { // triangle de danger + pictogramme
+    g.fillStyle = '#fff'; g.strokeStyle = '#d31f1f'; g.lineWidth = 12; g.lineJoin = 'round'; g.beginPath()
+    g.moveTo(64, 10); g.lineTo(120, 112); g.lineTo(8, 112); g.closePath(); g.fill(); g.stroke()
+    DANGERS[p.type](g)
+  } else if (INTERDITS[p.type]) { // rond : interdiction, obligation ou fin
+    INTERDITS[p.type](g)
+  } else if (p.type === 'priorite') {
+    g.translate(64, 64); g.rotate(Math.PI / 4)
+    g.fillStyle = '#fff'; g.fillRect(-42, -42, 84, 84); g.fillStyle = '#f5c400'; g.fillRect(-30, -30, 60, 60)
+    g.strokeStyle = '#111'; g.lineWidth = 2; g.strokeRect(-42, -42, 84, 84)
+  } else if (p.type === 'feu') {
+    g.fillStyle = '#222'; g.fillRect(40, 4, 48, 120)
+    ;['#e0101a', '#ffb000', '#1fbf4a'].forEach((c, k) => { g.fillStyle = c; g.beginPath(); g.arc(64, 26 + k * 38, 15, 0, 7); g.fill() })
+  } else { // virage dangereux : triangle rouge, flèche courbée
+    g.fillStyle = '#fff'; g.strokeStyle = '#d31f1f'; g.lineWidth = 12; g.lineJoin = 'round'; g.beginPath()
+    g.moveTo(64, 10); g.lineTo(120, 112); g.lineTo(8, 112); g.closePath(); g.fill(); g.stroke()
+    const sens = p.type === 'virage_droite' ? 1 : -1
+    g.strokeStyle = '#111'; g.lineWidth = 9; g.beginPath(); g.moveTo(64 - 8 * sens, 100); g.lineTo(64 - 8 * sens, 72)
+    g.quadraticCurveTo(64 - 8 * sens, 56, 64 + 14 * sens, 54); g.stroke()
+    g.fillStyle = '#111'; g.beginPath(); g.moveTo(64 + 28 * sens, 54); g.lineTo(64 + 12 * sens, 42); g.lineTo(64 + 12 * sens, 66); g.closePath(); g.fill()
+  }
+  const t = new THREE.CanvasTexture(cv)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+const poteauMat = new THREE.MeshLambertMaterial({ color: '#9aa0a6' })
+const coneMat = new THREE.MeshLambertMaterial({ color: '#ff7a00' })
+const rougeMat = new THREE.MeshLambertMaterial({ color: '#d31f1f' }), blancMat = new THREE.MeshLambertMaterial({ color: '#ffffff' })
+const radarMat = new THREE.MeshLambertMaterial({ color: '#5b6068' })
+
+function textureTriangle() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64
+  const c = cv.getContext('2d')
+  c.strokeStyle = '#e0101a'; c.lineWidth = 9; c.lineJoin = 'round'
+  c.beginPath(); c.moveTo(32, 6); c.lineTo(59, 56); c.lineTo(5, 56); c.closePath(); c.stroke()
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** Contrôle de police : voiture de police (gyrophare qui clignote) + agent au bord de la route. */
+const gyrophares = []
+function construirePolice(i) {
+  const k = (i + 4) % piste.n, s2 = P[(k + 1) % piste.n], cap = Math.atan2(s2[0] - P[k][0], s2[1] - P[k][1])
+  const lat = W + 3.4, x = P[k][0] + N[k][0] * lat, z = P[k][1] + N[k][1] * lat
+  const voiture = voiture3d('#f4f4f4')
+  voiture.position.copy(V3(x, 0, z)); voiture.rotation.y = -cap
+  const bande = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.18, 3.6), new THREE.MeshLambertMaterial({ color: '#1d3f8a' }))
+  bande.position.y = 0.75; voiture.add(bande)
+  const bleu = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.25), new THREE.MeshBasicMaterial({ color: '#2f6bff' }))
+  const rouge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.25), new THREE.MeshBasicMaterial({ color: '#ff2a2a' }))
+  bleu.position.set(-0.25, 1.68, -0.5); rouge.position.set(0.25, 1.68, -0.5)
+  voiture.add(bleu, rouge)
+  gyrophares.push([bleu, rouge])
+  solides.push({ x, z, dl: 2.2, dp: 1, angle: cap })
+  // L'agent, gilet jaune, au bord de la route avant la voiture
+  const a = new THREE.Group(), m = (c) => new THREE.MeshLambertMaterial({ color: c })
+  const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 1, 8), m('#1d3f8a')); corps.position.y = 1.25
+  const gilet = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.31, 0.5, 8), m('#d8ff3a')); gilet.position.y = 1.4
+  const tete = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), m('#4a2e1e')); tete.position.y = 1.95
+  const kepi = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10), m('#1d3f8a')); kepi.position.y = 2.15
+  const jambes = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.75, 0.2), m('#16264f')); jambes.position.y = 0.38
+  jambes.scale.set(1, 1, 1); jambes.visible = false // remplacé par deux jambes qui marchent
+  const jb = [-0.11, 0.11].map((dx) => { const l = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.75, 0.2), m('#16264f')); l.geometry.translate(0, -0.37, 0); l.position.set(dx, 0.75, 0); a.add(l); return l })
+  const bras = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, 0.12), m('#1d3f8a')); bras.geometry.translate(0, 0.33, 0); bras.position.set(0.32, 1.6, 0)
+  a.add(corps, gilet, tete, kepi, jambes, bras)
+  const la = W + 1.2, ia = (i - 2 + piste.n) % piste.n
+  const base = [P[ia][0] + N[ia][0] * la, P[ia][1] + N[ia][1] * la]
+  a.position.copy(V3(base[0], 0, base[1]))
+  scene.add(a)
+  agent = { g: a, bras, jambes: jb, base, x: base[0], z: base[1], cap: 0 }
+}
+/** L'agent de police : bras levé quand une voiture arrive, marche jusqu'à la portière pendant le contrôle, puis revient. */
+let agent = null
+const ECART = P.reduce((t, p, k) => t + Math.hypot(p[0] - P[(k + 1) % P.length][0], p[1] - P[(k + 1) % P.length][1]), 0) / P.length // mètres entre deux points
+function majAgent(dt, cible, signe) {
+  if (!agent) return false
+  const [cx, cz] = cible ?? agent.base, dx = cx - agent.x, dz = cz - agent.z, d = Math.hypot(dx, dz)
+  const marche = d > 0.15
+  if (marche) { const pasM = Math.min(d, 2.2 * dt); agent.x += (dx / d) * pasM; agent.z += (dz / d) * pasM; agent.cap = Math.atan2(dx, dz) }
+  agent.g.position.copy(V3(agent.x, 0, agent.z)); agent.g.rotation.y = -agent.cap
+  agent.jambes.forEach((l, k) => { l.rotation.x = marche ? Math.sin(tempsJeu * 7 + k * Math.PI) * 0.5 : 0 })
+  agent.bras.rotation.z = signe ? 0.2 + Math.sin(tempsJeu * 5) * 0.15 : marche ? Math.PI - 0.1 : Math.PI / 2 // signe « stop », bras le long du corps, ou main tendue (papiers)
+  return !marche
+}
+function majGyrophares(t) {
+  const on = Math.floor(t * 4) % 2 === 0
+  for (const [b, r] of gyrophares) { b.material.color.set(on ? '#2f6bff' : '#0a1640'); r.material.color.set(on ? '#3a0a0a' : '#ff2a2a') }
+}
+
+/** Piétons : celui du passage piéton (en boucle) et ceux des passages à feu (ils traversent au rouge). */
+const pietons = [] // { i, lat(t), avance, g, jambes }
+function modelePieton(habit, pagne, foulard) {
+  const g = new THREE.Group()
+  const m = (c) => new THREE.MeshLambertMaterial({ color: c })
+  const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.32, 0.9, 8), m(habit)); corps.position.y = 1.25
+  const bas = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.6, 8), m(pagne)); bas.position.y = 0.6
+  const tete = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), m('#5a3a26')); tete.position.y = 1.9
+  const fou = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 6, 0, 7, 0, 1.4), m(foulard)); fou.position.y = 1.95
+  const jambes = [-0.12, 0.12].map((dx) => { const j = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.35, 0.12), m('#5a3a26')); j.position.set(dx, 0.17, 0); g.add(j); return j })
+  g.add(corps, bas, tete, fou)
+  scene.add(g)
+  return { g, jambes }
+}
+function construirePieton(i) { pietons.push({ i, lat: latPieton, avance: 0, ...modelePieton('#e0662b', '#1f8a5a', '#f5c400') }) }
+function construirePietonsFeu(i, decalage) {
+  const habits = [['#2b6fd6', '#f2c14e', '#d9482b'], ['#ffffff', '#8a3fb8', '#1fbf4a'], ['#d9482b', '#14324f', '#ffd400']]
+  habits.forEach((h, k) => pietons.push({ i, lat: (t) => latPietonFeu(t + decalage - k * 0.15, k === 1 ? -1 : 1), avance: (k - 1) * 0.9, ...modelePieton(...h) }))
+}
+const positionPieton = (p, t) => {
+  const lat = p.lat(t), s2 = P[(p.i + 1) % piste.n], tx = s2[0] - P[p.i][0], tz = s2[1] - P[p.i][1], l = Math.hypot(tx, tz)
+  return [P[p.i][0] + N[p.i][0] * lat + (tx / l) * p.avance, P[p.i][1] + N[p.i][1] * lat + (tz / l) * p.avance]
+}
+function majPieton(t) {
+  for (const p of pietons) {
+    const [x, z] = positionPieton(p, t), bouge = Math.abs(p.lat(t + 0.1) - p.lat(t)) > 0.01
+    p.g.position.copy(V3(x, bouge ? Math.abs(Math.sin(t * 8)) * 0.06 : 0, z)) // petits pas
+    p.jambes.forEach((jb, k) => { jb.rotation.x = bouge ? Math.sin(t * 8 + k * Math.PI) * 0.5 : 0 })
+  }
+}
+
+/** Feu tricolore en 3D : poteau au bord + potence au-dessus de la voie, deux têtes de feux, halo sur la lampe allumée. */
+const feux = []
+const haloTexture = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64
+  const g = cv.getContext('2d'), d = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  d.addColorStop(0, '#ffffffff'); d.addColorStop(0.35, '#ffffff88'); d.addColorStop(1, '#ffffff00')
+  g.fillStyle = d; g.fillRect(0, 0, 64, 64)
+  return new THREE.CanvasTexture(cv)
+})()
+function teteDeFeu(pos) {
+  const tete = new THREE.Group()
+  tete.position.copy(pos)
+  const boitier = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.1, 0.5), new THREE.MeshLambertMaterial({ color: '#1b1b1b' }))
+  const fond = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.4, 0.06), new THREE.MeshLambertMaterial({ color: '#f5f5f5' })) // plaque blanche : contraste
+  fond.position.z = -0.27
+  tete.add(fond, boitier)
+  const lampes = ['rouge', 'orange', 'vert'].map((etat, k) => {
+    const l = new THREE.Mesh(new THREE.CircleGeometry(0.26, 18), new THREE.MeshBasicMaterial({ color: '#333' }))
+    l.position.set(0, 0.68 - k * 0.68, 0.26)
+    l.userData.etat = etat
+    const visiere = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.3, 14, 1, true, 0, Math.PI), new THREE.MeshLambertMaterial({ color: '#111', side: THREE.DoubleSide }))
+    visiere.rotation.x = Math.PI / 2; visiere.rotation.y = Math.PI / 2; visiere.position.set(0, 0.68 - k * 0.68 + 0.05, 0.4)
+    tete.add(l, visiere)
+    return l
+  })
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture, color: '#ff2020', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+  halo.scale.set(1.8, 1.8, 1); halo.position.z = 0.35
+  tete.add(halo)
+  return { tete, lampes, halo }
+}
+function construireFeu(p) {
+  const lat = W + 2.2, x = P[p.i][0] + N[p.i][0] * lat, z = P[p.i][1] + N[p.i][1] * lat
+  const s2 = P[(p.i + 1) % piste.n], cap = Math.atan2(s2[0] - P[p.i][0], s2[1] - P[p.i][1])
+  const g = new THREE.Group()
+  g.position.copy(V3(x, 0, z)); g.rotation.y = -cap + Math.PI // les feux regardent les voitures qui arrivent
+  const metal = new THREE.MeshLambertMaterial({ color: '#59606a' })
+  const poteau = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 6.6, 10), metal); poteau.position.y = 3.3
+  // Potence : bras au-dessus de la voie (le côté route est vers -x local après la rotation de demi-tour)
+  const cote = Math.sign(V3(N[p.i][0], 0, N[p.i][1]).x) || 1
+  const bras = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.18, 0.18), metal); bras.position.set(cote * 2.75, 6.4, 0)
+  g.add(poteau, bras)
+  const haut = teteDeFeu(new THREE.Vector3(cote * 4.6, 5.1, 0.2))
+  const bas = teteDeFeu(new THREE.Vector3(0, 3.0, 0.25)); bas.tete.scale.setScalar(0.8)
+  g.add(haut.tete, bas.tete)
+  scene.add(g)
+  solides.push({ x, z, r: 0.35 })
+  bande(-W, W, 0.06, () => '#ffffff', piste.n, 1, p.i) // ligne d'arrêt
+  if (p.pietons) { // passage piéton juste après la ligne d'arrêt, avec ses piétons
+    const ip = (p.i + 2) % piste.n
+    for (let lt = -W + 0.6; lt < W - 0.6; lt += 1.8) bande(lt, lt + 0.9, 0.06, () => '#ffffff', piste.n, 2, ip)
+    construirePietonsFeu(ip, p.decalage ?? 0)
+  }
+  feux.push({ decalage: p.decalage ?? 0, tetes: [haut, bas] })
+}
+const COULEURS_FEU = { rouge: '#ff2020', orange: '#ffb000', vert: '#20e050' }
+function majFeux(t) {
+  for (const f of feux) {
+    const etat = etatFeu(t + f.decalage)
+    for (const { lampes, halo } of f.tetes) {
+      for (const l of lampes) {
+        const allume = l.userData.etat === etat
+        l.material.color.set(allume ? COULEURS_FEU[etat] : '#2a2a2a')
+        if (allume) halo.position.y = l.position.y
+      }
+      halo.material.color.set(COULEURS_FEU[etat])
+    }
+  }
+}
+
+/** Pose les panneaux, marquages et chantiers du niveau choisi (une fois, au démarrage). */
+function construireParcours(p) {
+  parcours = p
+for (const p of parcours.panneaux) {
+  if (p.type === 'feu') { construireFeu(p); continue }
+  const lat = W + 2.6 // bord droit de la route, dans le sens de circulation
+  const base = V3(P[p.i][0] + N[p.i][0] * lat, 0, P[p.i][1] + N[p.i][1] * lat)
+  const poteau = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3), poteauMat)
+  poteau.position.copy(base).setY(1.5)
+  const face = new THREE.Sprite(new THREE.SpriteMaterial({ map: texturePanneau(p) }))
+  face.scale.set(2.4, 2.4, 1)
+  face.position.copy(base).setY(3.6)
+  scene.add(poteau, face)
+  solides.push({ x: P[p.i][0] + N[p.i][0] * lat, z: P[p.i][1] + N[p.i][1] * lat, r: 0.25 })
+  if (p.type === 'stop') bande(-W, W, 0.06, () => '#ffffff', piste.n, 1, p.i) // ligne d'arrêt
+  if (p.type === 'pieton') construirePieton(p.i)
+  if (p.type === 'police') construirePolice(p.i)
+  if (p.type === 'pieton') for (let lt = -W + 0.6; lt < W - 0.6; lt += 1.8) bande(lt, lt + 0.9, 0.06, () => '#ffffff', piste.n, 2, p.i) // zébras
+  if (p.type === 'ralentisseur') { // bosse jaune et noire en travers de la route
+    for (let k = 0, lt = -W; lt < W; lt += 1, k++) bande(lt, lt + 1, 0.12, () => (k % 2 ? '#f5c400' : '#1b1b1b'), piste.n, 2, p.i)
+  }
+  if (p.type === 'cedez') for (let lt = -W; lt < W; lt += 1.2) bande(lt, lt + 0.6, 0.06, () => '#ffffff', piste.n, 1, p.i) // ligne pointillée
+  if (p.type === 'radar') { // cabine du radar, un peu après le panneau
+    const k = (p.i + 12) % piste.n, l = W + 2.2
+    const cabine = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.9), radarMat)
+    cabine.position.copy(V3(P[k][0] + N[k][0] * l, 2.2, P[k][1] + N[k][1] * l))
+    const pied = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.7), poteauMat)
+    pied.position.copy(cabine.position).setY(0.85)
+    scene.add(cabine, pied)
+    solides.push({ x: P[k][0] + N[k][0] * l, z: P[k][1] + N[k][1] * l, r: 0.6 })
+  }
+}
+
+for (const o of parcours.obstacles) {
+  const [ox, oz] = positionObstacle(piste, o)
+  const g = new THREE.Group()
+  g.position.copy(V3(ox, 0, oz))
+  const s = P[(o.i + 1) % piste.n]
+  g.rotation.y = -Math.atan2(s[0] - P[o.i][0], s[1] - P[o.i][1]) // aligné sur la route (x local = travers)
+  if (o.type === 'cones') {
+    for (const dx of [-1.4, 0, 1.4]) {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12), coneMat)
+      c.position.set(dx, 0.45, 0)
+      g.add(c)
+    }
+  } else if (o.type === 'voiture_panne') { // capot levé, warnings, triangle 8 m avant
+    const car = voiture3d('#8d99a6')
+    car.position.set(0, 0, 0)
+    g.add(car)
+    const tri = new THREE.Sprite(new THREE.SpriteMaterial({ map: textureTriangle() }))
+    tri.scale.set(0.9, 0.9, 1); tri.position.set(0, 0.45, -8)
+    g.add(tri)
+  } else if (o.type === 'nid') { // trou sombre dans l'asphalte
+    const trou = new THREE.Mesh(new THREE.CircleGeometry(1.1, 16), new THREE.MeshLambertMaterial({ color: '#141414' }))
+    trou.rotation.x = -Math.PI / 2; trou.position.y = 0.045; trou.scale.set(1, 0.7, 1)
+    const bord = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 16), new THREE.MeshLambertMaterial({ color: '#5a5650' }))
+    bord.rotation.x = -Math.PI / 2; bord.position.y = 0.04; bord.scale.set(1, 0.7, 1)
+    g.add(trou, bord)
+  } else if (o.type === 'vache') { // vache blanche tachetée, en travers de la route
+    const blanc = new THREE.MeshLambertMaterial({ color: '#f1ece4' }), noir = new THREE.MeshLambertMaterial({ color: '#2a2522' })
+    const vache = new THREE.Group()
+    const corps = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.85, 1.8), blanc); corps.position.y = 1.15
+    const tache = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.5, 0.6), noir); tache.position.set(0, 1.25, 0.2)
+    const tete = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.6), blanc); tete.position.set(0, 1.5, 1.1)
+    for (const dx of [-0.2, 0.2]) { const corne = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 6), blanc); corne.position.set(dx, 1.85, 1.0); vache.add(corne) }
+    for (const [dx, dz] of [[-0.3, -0.7], [0.3, -0.7], [-0.3, 0.7], [0.3, 0.7]]) { const patte = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.75, 0.18), noir); patte.position.set(dx, 0.37, dz); vache.add(patte) }
+    vache.add(corps, tache, tete)
+    vache.rotation.y = Math.PI / 2 // en travers
+    g.add(vache)
+  } else {
+    for (let k = 0; k < 5; k++) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.25), k % 2 ? blancMat : rougeMat)
+      b.position.set(-1.6 + k * 0.8, 0.9, 0)
+      g.add(b)
+    }
+    for (const dx of [-1.6, 1.6]) { const pied = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), poteauMat); pied.position.set(dx, 0.45, 0); g.add(pied) }
+  }
+  scene.add(g)
+}
+}
+
+/** Extrusion d'un profil latéral (z = avant/arrière, y = hauteur) sur la largeur de la voiture. */
+function profil(points, largeur, mat, biseau = 0.08) {
+  const forme = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)))
+  const geo = new THREE.ExtrudeGeometry(forme, { depth: largeur - 2 * biseau, bevelEnabled: true, bevelSize: biseau, bevelThickness: biseau, bevelSegments: 3 })
+  geo.rotateY(-Math.PI / 2) // x du profil → z de la voiture, extrusion → largeur
+  geo.translate((largeur - 2 * biseau) / 2, 0, 0)
+  return new THREE.Mesh(geo, mat)
+}
+
+/** Citadine 3D sans fichier externe : carrosserie galbée, vitres, jantes, phares, rétroviseurs. Avant = +z. */
+function voiture3d(couleur) {
+  const g = new THREE.Group()
+  const peinture = new THREE.MeshStandardMaterial({ color: couleur, metalness: 0.15, roughness: 0.35 })
+  const vitre = new THREE.MeshStandardMaterial({ color: '#16202c', metalness: 0.4, roughness: 0.1 })
+  const noir = new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.8 })
+  const chrome = new THREE.MeshStandardMaterial({ color: '#c9ccd2', metalness: 0.6, roughness: 0.3 })
+  const lumiere = (c) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.8 })
+  const boite = (sx, sy, sz, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); g.add(b); return b }
+
+  // Bas de caisse + capot + coffre (ligne de ceinture à ~1 m)
+  g.add(profil([[-2.1, 0.32], [2.05, 0.32], [2.15, 0.55], [2.1, 0.8], [1.3, 0.98], [-1.8, 1.02], [-2.12, 0.95], [-2.15, 0.45]], 1.9, peinture))
+  // Habitacle vitré, puis toit peint par-dessus
+  g.add(profil([[1.1, 0.98], [0.2, 1.52], [-1.15, 1.52], [-1.75, 1.0]], 1.66, vitre, 0.05))
+  g.add(profil([[0.12, 1.5], [-1.1, 1.5], [-1.1, 1.58], [0.05, 1.58]], 1.6, peinture, 0.04))
+  // Montants (piliers) pour séparer les vitres
+  for (const x of [-0.81, 0.81]) boite(0.06, 0.5, 0.12, x, 1.26, -0.45, peinture)
+
+  // Pare-chocs, calandre, phares, feux, plaque
+  boite(1.95, 0.22, 0.2, 0, 0.42, 2.12, noir)
+  boite(1.95, 0.22, 0.2, 0, 0.42, -2.18, noir)
+  boite(0.9, 0.16, 0.06, 0, 0.66, 2.17, noir)
+  for (const x of [-0.68, 0.68]) {
+    boite(0.42, 0.14, 0.06, x, 0.74, 2.14, lumiere('#fff6d8'))
+    const feuArriere = boite(0.4, 0.14, 0.06, x, 0.82, -2.16, lumiere('#e0101a'))
+    ;(g.userData.feuxStop ??= []).push(feuArriere.material)
+    boite(0.08, 0.14, 0.22, x * 1.48, 1.08, 0.95, peinture) // rétroviseurs
+  }
+  boite(0.52, 0.14, 0.03, 0, 0.6, -2.2, new THREE.MeshStandardMaterial({ color: '#f4f4f4' }))
+
+  // Roues : pneu + jante chromée ; les roues avant braquent (userData.avant)
+  g.userData.avant = []
+  const pneu = new THREE.CylinderGeometry(0.37, 0.37, 0.26, 24).rotateZ(Math.PI / 2)
+  const jante = new THREE.CylinderGeometry(0.22, 0.22, 0.28, 12).rotateZ(Math.PI / 2)
+  for (const rz of [1.35, -1.35]) for (const rx of [-0.86, 0.86]) {
+    const roue = new THREE.Group()
+    roue.position.set(rx, 0.37, rz)
+    roue.add(new THREE.Mesh(pneu, noir), new THREE.Mesh(jante, chrome))
+    g.add(roue)
+    if (rz > 0) g.userData.avant.push(roue)
+  }
+  // Ombre douce au sol (pas de calcul d'ombres : trop coûteux avec la vision)
+  const ombre = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 4.6), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.3 }))
+  ombre.rotation.x = -Math.PI / 2; ombre.position.y = 0.03
+  g.add(ombre)
+  scene.add(g)
+  return g
+}
+
+/** Taxi orange : enseigne TAXI sur le toit, feux de détresse qui clignotent à l'arrêt, client qui fait signe. */
+function modeleTaxi() {
+  const g = voiture3d('#f28c00')
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 48
+  const c = cv.getContext('2d'); c.fillStyle = '#fff8d0'; c.fillRect(0, 0, 128, 48); c.fillStyle = '#111'; c.font = 'bold 34px Arial'; c.textAlign = 'center'; c.fillText('TAXI', 64, 37)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  const enseigne = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.32, 0.35), new THREE.MeshBasicMaterial({ map: t }))
+  enseigne.position.set(0, 1.76, -0.5); enseigne.rotation.y = Math.PI / 2; g.add(enseigne)
+  const damier = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.12, 2.6), new THREE.MeshLambertMaterial({ color: '#111' })); damier.position.set(0, 0.95, -0.2); g.add(damier)
+  g.userData.detresse = []
+  for (const [x, z] of [[-0.85, 2.13], [0.85, 2.13], [-0.85, -2.18], [0.85, -2.18]]) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.08), new THREE.MeshBasicMaterial({ color: '#ffb000' }))
+    l.position.set(x, 0.62, z); g.add(l); g.userData.detresse.push(l)
+  }
+  // Client au bord de la route (visible quand le taxi s'arrête), bras levé
+  const client = new THREE.Group(), m = (c2) => new THREE.MeshLambertMaterial({ color: c2 })
+  const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 1.1, 8), m('#7a3fd0')); corps.position.y = 1.0
+  const tete = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), m('#4a2e1e')); tete.position.y = 1.75
+  const bras = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.6, 0.1), m('#4a2e1e')); bras.position.set(0.32, 1.85, 0)
+  client.add(corps, tete, bras); client.position.set(2.2, 0, 1.0); client.visible = false
+  g.add(client); g.userData.client = client
+  return g
+}
+
+/** Le chauffard : voiture jaune vif avec un ⚠ rouge au-dessus, visible de loin. */
+function modeleChauffard(couleur = '#ffd400') {
+  const g = voiture3d(couleur)
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64
+  const c = cv.getContext('2d')
+  c.fillStyle = '#e0101a'; c.beginPath(); c.moveTo(32, 2); c.lineTo(62, 58); c.lineTo(2, 58); c.closePath(); c.fill()
+  c.fillStyle = '#fff'; c.font = 'bold 40px Arial'; c.textAlign = 'center'; c.fillText('!', 32, 52)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  const alerte = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }))
+  alerte.scale.set(3.4, 3.4, 1); alerte.position.y = 4.4
+  g.add(alerte)
+  return g
+}
+
+/** Modèle 3D selon la catégorie du permis. Tous exposent userData.avant (roues qui braquent) et userData.feuxStop. */
+function vehicule3d(cat, couleur) {
+  if (cat === 'B') return voiture3d(couleur)
+  const g = new THREE.Group()
+  const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, metalness: 0.1, ...o })
+  const peinture = mat(couleur), noir = mat('#141416', { roughness: 0.8 }), vitre = mat('#16202c', { metalness: 0.4, roughness: 0.1 }), chrome = mat('#c9ccd2', { metalness: 0.6, roughness: 0.3 })
+  const lumiere = (c) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.8 })
+  const boite = (parent, sx, sy, sz, x, y, z, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); parent.add(b); return b }
+  const roue = (parent, r, l, x, y, z) => {
+    const w = new THREE.Group(); w.position.set(x, y, z)
+    w.add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 20).rotateZ(Math.PI / 2), noir), new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, l + 0.02, 10).rotateZ(Math.PI / 2), chrome))
+    parent.add(w); return w
+  }
+  g.userData.avant = []; g.userData.feuxStop = []
+  if (cat === 'A') { // moto sportive + pilote casqué ; le « corps » se penche dans les virages
+    const corps = new THREE.Group(); g.add(corps); g.userData.corps = corps
+    const ajoute = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); corps.add(o); return o }
+    const tube = (r, l, m, x, y, z, rx = 0, rz = 0) => ajoute(new THREE.CylinderGeometry(r, r, l, 10), m, x, y, z, rx, 0, rz)
+    const roueMoto = (z, larg) => { // pneu rond + jante à rayons + disque de frein
+      const w = new THREE.Group(); w.position.set(0, 0.33, z); corps.add(w)
+      w.add(new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.075 + larg, 12, 28).rotateY(Math.PI / 2), noir))
+      w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 20).rotateZ(Math.PI / 2), mat('#2b2b30', { metalness: 0.7, roughness: 0.3 })))
+      for (let k = 0; k < 5; k++) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.04), chrome); r.rotation.x = (k * Math.PI) / 5; w.add(r) }
+      w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 16).rotateZ(Math.PI / 2), mat('#9aa0a8', { metalness: 0.8, roughness: 0.25 })))
+      return w
+    }
+    g.userData.avant.push(roueMoto(0.78, 0)); roueMoto(-0.72, 0.02)
+    // Fourche inclinée, bras oscillant, moteur
+    for (const x of [-0.1, 0.1]) tube(0.03, 0.75, chrome, x, 0.66, 0.68, -0.35)
+    for (const x of [-0.12, 0.12]) tube(0.03, 0.62, noir, x, 0.4, -0.42, Math.PI / 2 - 0.12)
+    ajoute(new THREE.BoxGeometry(0.34, 0.32, 0.46), mat('#3a3d44', { metalness: 0.6, roughness: 0.35 }), 0, 0.5, 0.08)
+    // Carénage avant + bulle, réservoir galbé, selle, coque arrière
+    const carene = ajoute(new THREE.SphereGeometry(0.3, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.85, 1.2, 1.5), peinture, 0, 0.72, 0.5, Math.PI / 2 + 0.25)
+    carene.scale.set(1, 1, 1)
+    ajoute(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.6).scale(1, 1.3, 0.5), mat('#9fc6e8', { transparent: true, opacity: 0.55, metalness: 0.3, roughness: 0.05 }), 0, 1.06, 0.6, -0.5)
+    for (const x of [-0.19, 0.19]) ajoute(new THREE.BoxGeometry(0.03, 0.34, 0.7), peinture, x, 0.6, 0.18, 0.15) // flancs
+    ajoute(new THREE.SphereGeometry(0.22, 16, 12).scale(0.95, 0.75, 1.5), peinture, 0, 0.9, 0.12)
+    ajoute(new THREE.BoxGeometry(0.26, 0.08, 0.5), mat('#1b1b1f', { roughness: 0.9 }), 0, 0.88, -0.3, -0.12)
+    ajoute(new THREE.ConeGeometry(0.15, 0.55, 10).rotateX(-Math.PI / 2), peinture, 0, 0.92, -0.62, -0.15)
+    ajoute(new THREE.BoxGeometry(0.26, 0.04, 0.38), noir, 0, 0.62, -0.72, 0.3) // garde-boue arrière
+    ajoute(new THREE.TorusGeometry(0.3, 0.025, 6, 16, Math.PI * 0.55).rotateY(Math.PI / 2), peinture, 0, 0.33, 0.78, -Math.PI * 0.05) // garde-boue avant
+    // Échappement chromé, guidon bracelets, rétroviseurs
+    tube(0.05, 0.6, chrome, 0.17, 0.48, -0.45, Math.PI / 2 - 0.25)
+    tube(0.055, 0.04, mat('#111'), 0.17, 0.55, -0.75, Math.PI / 2 - 0.25)
+    tube(0.022, 0.62, noir, 0, 0.98, 0.5, 0, Math.PI / 2)
+    for (const x of [-0.26, 0.26]) { tube(0.01, 0.18, noir, x, 1.06, 0.55); ajoute(new THREE.BoxGeometry(0.1, 0.05, 0.02), noir, x, 1.16, 0.56) }
+    // Phare double et feu stop LED
+    for (const x of [-0.07, 0.07]) ajoute(new THREE.SphereGeometry(0.05, 10, 8), lumiere('#fff6d8'), x, 0.88, 0.86)
+    const stop = boite(corps, 0.18, 0.05, 0.04, 0, 0.97, -0.88, lumiere('#e0101a')); g.userData.feuxStop.push(stop.material)
+    boite(corps, 0.12, 0.08, 0.02, 0, 0.66, -0.9, mat('#f2f2f2')) // plaque
+    // Pilote penché vers l'avant : veste, pantalon, gants, bottes, casque intégral
+    const veste = mat('#20242c', { roughness: 0.7 }), bleu = mat('#1c2a44', { roughness: 0.8 }), gant = mat('#101010', { roughness: 0.6 })
+    ajoute(new THREE.CapsuleGeometry(0.17, 0.42, 4, 10), veste, 0, 1.2, -0.12, 0.75) // buste
+    ajoute(new THREE.BoxGeometry(0.36, 0.06, 0.26), mat(couleur), 0, 1.33, -0.05, 0.75) // bande couleur sur la veste
+    for (const x of [-0.13, 0.13]) {
+      ajoute(new THREE.CapsuleGeometry(0.075, 0.38, 4, 8), bleu, x, 0.98, -0.12, 1.25) // cuisse
+      ajoute(new THREE.CapsuleGeometry(0.065, 0.36, 4, 8), bleu, x * 1.25, 0.74, 0.02, -0.5) // tibia
+      ajoute(new THREE.BoxGeometry(0.1, 0.1, 0.22), gant, x * 1.3, 0.54, 0.08) // botte
+      ajoute(new THREE.CapsuleGeometry(0.055, 0.36, 4, 8), veste, x * 1.75, 1.18, 0.26, 1.0, 0, -x * 0.6) // bras
+      ajoute(new THREE.SphereGeometry(0.055, 8, 6), gant, x * 1.95, 1.0, 0.48) // gant
+    }
+    const casque = ajoute(new THREE.SphereGeometry(0.17, 18, 14).scale(1, 1, 1.12), mat('#e0101a', { metalness: 0.35, roughness: 0.25 }), 0, 1.5, 0.15)
+    ajoute(new THREE.SphereGeometry(0.172, 16, 8, -0.95, 1.9, 1.05, 0.62).scale(1, 1, 1.12), vitre, 0, 1.5, 0.15)
+    ajoute(new THREE.BoxGeometry(0.02, 0.05, 0.36), mat('#ffffff'), 0, 1.67, 0.12) // liseré blanc
+    casque.castShadow = true
+    } else if (cat === 'C') { // camion : cabine + remorque bâchée, 6 roues
+    boite(g, 2.3, 2.1, 1.8, 0, 1.5, 2.9, peinture) // cabine
+    boite(g, 2.1, 0.8, 0.06, 0, 1.95, 3.81, vitre) // pare-brise
+    boite(g, 2.4, 2.8, 6.2, 0, 2.0, -1.2, mat('#e9e4d8')) // remorque
+    boite(g, 2.42, 0.25, 6.2, 0, 1.2, -1.2, peinture) // bande
+    boite(g, 2.2, 0.4, 8.4, 0, 0.6, 0, noir) // châssis
+    for (const x of [-0.8, 0.8]) { boite(g, 0.3, 0.2, 0.06, x, 0.95, 3.82, lumiere('#fff6d8')); const st = boite(g, 0.3, 0.2, 0.06, x, 0.9, -4.32, lumiere('#e0101a')); g.userData.feuxStop.push(st.material) }
+    for (const z of [2.6, -2.2, -3.4]) for (const x of [-1.05, 1.05]) { const w = roue(g, 0.5, 0.35, x, 0.5, z); if (z > 0) g.userData.avant.push(w) }
+  } else { // D : bus, bandeau de vitres, porte
+    boite(g, 2.5, 2.9, 10.5, 0, 1.85, 0, peinture)
+    for (const x of [-1.26, 1.26]) boite(g, 0.04, 0.9, 9.2, x, 2.45, -0.3, vitre)
+    boite(g, 2.3, 1.3, 0.06, 0, 2.3, 5.26, vitre) // pare-brise
+    boite(g, 0.05, 2.1, 1.1, 1.27, 1.45, 3.9, vitre) // porte
+    boite(g, 2.52, 0.3, 10.52, 0, 0.75, 0, mat('#f4f4f4'))
+    for (const x of [-0.85, 0.85]) { boite(g, 0.35, 0.2, 0.06, x, 0.9, 5.27, lumiere('#fff6d8')); const st = boite(g, 0.3, 0.25, 0.06, x, 1.1, -5.27, lumiere('#e0101a')); g.userData.feuxStop.push(st.material) }
+    for (const z of [3.6, -3.4]) for (const x of [-1.1, 1.1]) { const w = roue(g, 0.55, 0.35, x, 0.55, z); if (z > 0) g.userData.avant.push(w) }
+  }
+  const ombre = new THREE.Mesh(new THREE.PlaneGeometry(cat === 'A' ? 0.9 : 2.6, cat === 'A' ? 2.2 : cat === 'C' ? 8.8 : 10.8), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.3 }))
+  ombre.rotation.x = -Math.PI / 2; ombre.position.y = 0.03; g.add(ombre)
+  scene.add(g)
+  return g
+}
+const CAMERAS = { A: [5.5, 2.4], B: [13, 5.5], C: [19, 8], D: [20, 8] } // distance, hauteur de la caméra poursuite
+
+/* ---------- Joueurs ---------- */
+const fmt = (t) => (t == null ? '--:--.--' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`)
+const TOUCHES = {
+  solo: { ceinture: ['KeyB'], regul: ['KeyV'], regulMoins: ['Minus', 'NumpadSubtract'], regulPlus: ['Equal', 'NumpadAdd'], gauche: ['KeyA', 'ArrowLeft'], droite: ['KeyD', 'ArrowRight'], gaz: ['KeyW', 'ArrowUp'], frein: ['KeyS', 'ArrowDown'],
+    freinMain: ['Space'], nitro: ['ShiftLeft', 'ShiftRight'], rapport: ['KeyG'] },
+  // e.code = position physique : KeyW/KeyA = Z/Q sur un clavier AZERTY.
+  j1: { ceinture: ['KeyB'], regul: ['KeyV'], regulMoins: ['Minus'], regulPlus: ['Equal'], gauche: ['KeyA'], droite: ['KeyD'], gaz: ['KeyW'], frein: ['KeyS'], freinMain: ['Space'], nitro: ['ShiftLeft'], rapport: ['KeyG'] },
+  j2: { ceinture: ['Numpad0'], regul: ['ControlRight'], regulMoins: ['NumpadSubtract'], regulPlus: ['NumpadAdd'], gauche: ['ArrowLeft'], droite: ['ArrowRight'], gaz: ['ArrowUp'], frein: ['ArrowDown'], freinMain: ['Enter'], nitro: ['ShiftRight'], rapport: ['Backspace'] },
+}
+const appuyees = new Set()
+
+const VOLANT_SVG = `<svg class="volant" viewBox="-100 -100 200 200" aria-hidden="true">
+  <circle r="84" fill="none" stroke="#1b1b1f" stroke-width="20"/><circle r="84" fill="none" stroke="#3a3a42" stroke-width="5"/>
+  <path d="M-76 6 L-26 6 M26 6 L76 6 M0 30 L0 78" stroke="#1b1b1f" stroke-width="18" stroke-linecap="round"/>
+  <circle r="30" fill="#2a2a30" stroke="#111" stroke-width="3"/><circle r="11" fill="#ff4a1c"/>
+  <rect x="-7" y="-104" width="14" height="22" rx="3" fill="#ffd84a"/></svg>`
+
+function creerHud(gauche, largeur, couleur, deux) {
+  const el = document.createElement('div')
+  el.className = 'hud ombre'
+  el.style.left = `${gauche * 100}%`
+  el.style.width = `${largeur * 100}%`
+  el.innerHTML = `<div class="progres-examen"><span class="etiquette"></span><div class="barre-fond"><div class="barre-plein"></div></div></div><div class="tour"></div><div class="score"></div>${deux ? `<div class="place" style="color:${couleur}"></div>` : ''}
+    <div class="alerte"></div><div class="conseil"></div>${VOLANT_SVG}
+    <button type="button" class="ceinture" aria-pressed="false"></button>
+    <button type="button" class="frein-btn" aria-label="Freiner (maintenir appuyé)">🛑<br>FREIN</button>
+    <div class="regul" role="group" aria-label="Régulateur de vitesse">
+      <button type="button" class="moins" aria-label="Baisser la vitesse du régulateur">−</button>
+      <button type="button" class="bascule" aria-pressed="false">⏱ Régulateur<br><b>50 km/h</b><br><small>OFF</small></button>
+      <button type="button" class="plus" aria-label="Monter la vitesse du régulateur">+</button>
+    </div>
+    <div class="vitesse"><span class="panneau-limite"></span><span class="rapport"></span><span class="kmh"></span></div>
+    <div class="nitro"><div class="plein" style="background:#3fa9f5"></div></div>
+    <div class="barres">${[['VOLANT', '#ffa500'], ['GAZ', '#2ecc71'], ['FREIN', '#e74c3c']].map(([n, c]) =>
+      `<div class="barre"><div class="fond"><div class="plein" style="background:${c}"></div></div>${n}</div>`).join('')}</div>`
+  $('#huds').append(el)
+  const q = (s) => el.querySelector(s)
+  const [bv, bg, bf] = el.querySelectorAll('.barre .plein')
+  return { tour: q('.tour'), score: q('.score'), place: q('.place'), alerte: q('.alerte'), rapport: q('.rapport'), kmh: q('.kmh'),
+    volantSvg: q('.volant'), regul: q('.regul'), regulTexte: q('.regul .bascule'), freinBouton: q('.frein-btn'), ceinture: q('.ceinture'),
+    progresTexte: q('.progres-examen .etiquette'), progresBarre: q('.progres-examen .barre-plein'), conseil: q('.conseil'), limite: q('.panneau-limite'),
+    nitro: q('.nitro .plein'), volant: bv, gaz: bg, frein: bf }
+}
+
+// ?depart=0.5 : départ à mi-tour (sert aux tests, pour aller voir un endroit précis du circuit)
+const iDepart = Math.floor(((Number(new URLSearchParams(location.search).get('depart')) || 0) % 1) * piste.n)
+function creerJoueur(num, couleur, decalage, touches, vue, deux) {
+  const j = {
+    num, touches, vue, prefixe: deux ? `J${num + 1}  ` : '',
+    v: nouvelleVoiture(P[iDepart][0] + N[iDepart][0] * decalage, P[iDepart][1] + N[iDepart][1] * decalage,
+      Math.atan2(P[(iDepart + 1) % piste.n][0] - P[iDepart][0], P[(iDepart + 1) % piste.n][1] - P[iDepart][1])),
+    tours: new CompteTours(piste.n), indice: 0, score: 0, combo: 0,
+    debutTour: performance.now(), meilleur: null, dernier: null,
+    moniteur: autoEcole ? new Moniteur(parcours, piste.n, niveau.tolerance, veh) : null, messageJusqua: 0, dernierObstacle: null,
+    // Plusieurs voitures à contresens, qui arrivent les unes après les autres
+    chauffards: Array.from({ length: reglages.chauffard ? reglages.nbChauffards : 0 }, (_, k) => {
+      const ia = new Chauffard(piste, reglages.chauffard)
+      ia.attente = 4 + k * 3.5
+      return { ia, modele: modeleChauffard(['#ffd400', '#ff6ad5', '#3fe0ff', '#9dff3f', '#ffffff'][k % 5]) }
+    }),
+    // Taxis devant toi, qui s'arrêtent net pour prendre des clients
+    taxis: Array.from({ length: reglages.nbTaxis }, (_, k) => {
+      const ia = new Taxi(piste)
+      ia.attente = 2 + k * 6
+      return { ia, modele: modeleTaxi() }
+    }),
+    regulActif: false, regulCible: 50, freinBouton: false, contreDecor: false, ceinture: false, surDos: false, secousse: 0, // régulateur : vitesse choisie par le joueur
+    modele: vehicule3d(categorie, couleur), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
+    hud: creerHud(vue[0], vue[1], couleur, deux),
+  }
+  if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis]) ajouterPhares(ch.modele) }
+  // Bouton FREIN à l'écran : on appuie (souris ou doigt) tant qu'on veut freiner.
+  const fb = j.hud.freinBouton
+  fb.onpointerdown = (e) => { j.freinBouton = true; fb.setPointerCapture(e.pointerId) }
+  fb.onpointerup = fb.onpointercancel = () => { j.freinBouton = false }
+  basculerCeinture(j, false)
+  j.hud.ceinture.onclick = (e) => { basculerCeinture(j); e.currentTarget.blur() }
+  const clic = (sel, f) => { j.hud.regul.querySelector(sel).onclick = (e) => { f(); e.currentTarget.blur() } }
+  clic('.bascule', () => basculerRegulateur(j))
+  clic('.moins', () => reglerRegulateur(j, -5))
+  clic('.plus', () => reglerRegulateur(j, +5))
+  return j
+}
+
+/** Régulateur : tu choisis la vitesse (− / +), il la garde. Freiner le coupe. */
+const basculerRegulateur = (j) => { j.regulActif = !j.regulActif }
+/** Équipement vérifié par la police : ceinture (voiture, camion, bus) ou casque (moto). */
+const EQUIP = {
+  ceinture: { on: '🔒 Ceinture<br><small>attachée</small>', off: '🔓 Ceinture<br><small>non attachée</small>', nom: 'ceinture', sans: 'SANS CEINTURE', mettre: 'Attachez-la' },
+  casque: { on: '🪖 Casque<br><small>mis</small>', off: '⛑️ Casque<br><small>pas mis</small>', nom: 'casque', sans: 'SANS CASQUE', mettre: 'Mettez-le' },
+}
+const equip = () => EQUIP[veh.equipement]
+function basculerCeinture(j, valeur = !j.ceinture) {
+  j.ceinture = valeur
+  j.hud.ceinture.innerHTML = j.ceinture ? equip().on : equip().off
+  j.hud.ceinture.classList.toggle('ok', j.ceinture)
+  j.hud.ceinture.setAttribute('aria-pressed', j.ceinture)
+}
+const reglerRegulateur = (j, d) => { j.regulCible = Math.max(10, Math.min(130, j.regulCible + d)) }
+
+function clavier(j) {
+  const a = (k) => j.touches[k].some((c) => appuyees.has(c))
+  return { ...commandesVides(), volant: a('droite') - a('gauche'), gaz: +a('gaz'), frein: +a('frein'), freinMain: a('freinMain'), nitro: a('nitro') }
+}
+
+function replacer(j) {
+  const [i] = piste.plusProche(j.v.x, j.v.z)
+  const s = P[(i + 1) % piste.n]
+  Object.assign(j.v, { x: P[i][0], z: P[i][1], cap: Math.atan2(s[0] - P[i][0], s[1] - P[i][1]), vx: 0, vz: 0 })
+}
+
+function changerRapport(j) {
+  if (Math.abs(vLong(j.v)) < 4) j.v.rapport = j.v.rapport === 'D' ? 'R' : 'D' // seulement à l'arrêt
+}
+
+let modeCamera = 'poursuite'
+let autoEcole = true
+
+/* Progression : niveau le plus haut débloqué, gardé dans le navigateur. */
+let categorie = 'B', veh = VEHICULES.B
+const CATS = Object.keys(VEHICULES)
+const rangCategorie = (permis, cat) => NIVEAUX.filter((nv) => permis.niveaux[cat]?.[nv.id]).length
+// Niveau débloqué par catégorie (l'ancienne clé sans catégorie = permis B)
+const CLE_PROGRES = 'mains-au-volant-niveau'
+const cleProgres = (cat) => (cat === 'B' ? CLE_PROGRES : `${CLE_PROGRES}-${cat}`)
+const niveauDebloque = (cat = categorie) => Math.min(NIVEAUX.length - 1, Number(localStorage.getItem(cleProgres(cat))) || 0)
+
+function majJoueur(j, cv, dt) {
+  const v = j.v, cl = clavier(j)
+  // Le clavier reste utilisable en même temps que les mains.
+  const c = { volant: cl.volant || cv.volant, gaz: Math.max(cl.gaz, cv.gaz), frein: Math.max(cl.frein, cv.frein),
+    freinMain: cl.freinMain || cv.freinMain, nitro: (cl.nitro || cv.nitro) && !autoEcole }
+  if (cv.rapport && Math.abs(vLong(v)) < 4) v.rapport = cv.rapport
+
+  const [i, dist] = piste.plusProche(v.x, v.z)
+  const surPiste = dist < W + 1.6
+  const kmhAvant = Math.abs(vLong(v) * 3.6)
+  if (j.freinBouton) c.frein = 1
+
+  // Régulateur : suit la limitation, se coupe dès qu'on freine.
+  if (j.regulActif) {
+    if (c.frein > 0.3) j.regulActif = false
+    else {
+      c.gaz = Math.max(c.gaz, Math.min(1, Math.max(0, (j.regulCible - kmhAvant) / 6)))
+      if (kmhAvant > j.regulCible + 4) c.frein = Math.max(c.frein, 0.25)
+    }
+  }
+  const texte = `⏱ Régulateur<br><b>${j.regulCible} km/h</b><br><small>${j.regulActif ? 'ON' : 'OFF'}</small>`
+  if (j.hud.regulTexte.innerHTML !== texte) j.hud.regulTexte.innerHTML = texte
+  j.hud.regul.classList.toggle('actif', j.regulActif)
+  j.hud.regulTexte.setAttribute('aria-pressed', j.regulActif)
+
+  // Contrôle de police : l'agent fait signe de s'arrêter, la voiture est arrêtée sur le bas-côté.
+  // Sans ceinture : −3 points, et on ne repart qu'une fois la ceinture attachée.
+  const police = j.moniteur && parcours.panneaux.find((p) => p.type === 'police')
+  if (police) {
+    const d = (police.i - i + piste.n) % piste.n
+    if (d > piste.n / 2) { j.controle = null; j.controleFait = false } // police derrière nous : prochain contrôle au tour suivant
+    if (!j.controle && !j.controleFait && d <= 15 && d > 2) j.controle = { depuis: 0, amende: false }
+    let cibleAgent = null
+    if (j.controle) {
+      const ct = j.controle
+      // Le policier fait signe : on freine pour s'arrêter à sa hauteur (≈ 3 points avant lui), puis on avance au pas si on est trop loin.
+      const reste = Math.max(0, (d - 3) * ECART), vm = Math.abs(vLong(v))
+      j.regulActif = false; c.gaz = 0
+      const vCible = reste < 1 ? 0 : Math.min(8, Math.sqrt(2 * 2.5 * reste)) // vitesse qui baisse en douceur jusqu'à l'agent
+      if (vm > vCible) c.frein = reste < 1 ? 1 : Math.min(1, (vm - vCible) / 3 + 0.2)
+      else { c.frein = 0; c.gaz = 1 } // la voiture est bridée au niveau débutant : plein gaz = avancer doucement
+      if (kmhAvant < 3 && reste <= 6) {
+        cibleAgent = [v.x + N[i][0] * 1.9, v.z + N[i][1] * 1.9] // il vient à la portière
+        if (!majAgent(dt, cibleAgent, false)) cibleAgent = 'en route'
+        else ct.depuis += dt
+        if (cibleAgent !== 'en route' && !j.ceinture && !ct.amende) {
+          ct.amende = true
+          j.moniteur.faute(`Contrôle de police : ${equip().nom} absent${veh.equipement === 'ceinture' ? 'e' : ''} !`, 3)
+        }
+        if (j.ceinture && ct.depuis > 2) { j.controle = null; j.controleFait = true } // ceinture OK : on repart
+      }
+      if (j.controle) {
+        j.hud.alerte.textContent = kmhAvant >= 3 || reste > 6 ? '👮🏾 POLICE ! Arrêtez-vous à hauteur de l’agent !'
+          : cibleAgent === 'en route' ? '👮🏾 L’agent s’approche de ta portière… reste arrêté·e.'
+          : j.ceinture ? `👮🏾 Contrôle : ${equip().nom} OK, permis ${veh.lettre} en règle… Vous pouvez repartir.`
+          : `👮🏾 Vous roulez ${equip().sans} : −3 points. ${equip().mettre} (bouton ou touche B) pour repartir.`
+        j.messageJusqua = performance.now() + 300
+      }
+    }
+    if (!cibleAgent) majAgent(dt, null, j.controle != null && d < 40) // retour à sa place ; bras levé si on arrive
+  }
+
+  // Ralentisseur : trop vite, ça secoue et ça freine.
+  const dos = parcours.panneaux.some((p) => p.type === 'ralentisseur' && Math.abs(p.i - i) <= 1)
+  if (dos && !j.surDos && kmhAvant > 30) { v.vx *= 0.6; v.vz *= 0.6; j.secousse = 0.4 }
+  j.surDos = dos
+  // Auto-école : voiture bridée selon le niveau, avec limiteur (au-dessus de 90 possible : le moniteur sanctionne).
+  const bride = autoEcole ? (Math.abs(vLong(v) * 3.6) > niveau.limiteur ? 0 : niveau.puissance) : 1
+  pas(v, c.volant, c.gaz * bride, c.frein, c.freinMain, c.nitro, surPiste, dt, meteo.pluie ? 0.55 : 1, veh)
+  j.indice = i
+  if (j.num === 0) { stats.km += (vitesse(v) * dt) / 1000; stats.minutes += dt / 60 } // sauvés à chaque examen et toutes les 10 s
+  // Décor solide : arbres, maisons, poteaux. On rebondit dessus au lieu de passer au travers.
+  const choc = collisionDecor(solides, v.x, v.z, veh.rayon)
+  if (choc) {
+    v.x += choc.nx * choc.enfoncement; v.z += choc.nz * choc.enfoncement
+    const vn = v.vx * choc.nx + v.vz * choc.nz
+    if (vn < 0) { v.vx -= 1.3 * vn * choc.nx; v.vz -= 1.3 * vn * choc.nz } // rebond amorti
+    v.vx *= 0.5; v.vz *= 0.5
+    if (!j.contreDecor) {
+      j.secousse = 0.5; j.regulActif = false
+      if (!j.moniteur) { j.combo = 0; j.score = Math.max(0, j.score - 200); j.hud.alerte.textContent = '💥 Choc contre le décor (−200)'; j.messageJusqua = performance.now() + 2000 }
+    }
+  }
+  j.contreDecor = !!choc
+
+  // Chantier percuté : la voiture est freinée net (une fois par contact).
+  const obstacle = obstacleTouche(piste, parcours.obstacles, v.x, v.z)
+  if (obstacle && obstacle !== j.dernierObstacle) { v.vx *= 0.25; v.vz *= 0.25 }
+  j.dernierObstacle = obstacle
+  const kmh = Math.abs(vLong(v) * 3.6)
+
+  // Taxis : ils pilent devant toi pour prendre un client. Freine à temps et garde 2 secondes d'écart.
+  let chocTaxi = false, tropPres = false
+  for (const tx of j.taxis) {
+    const r = tx.ia.maj({ x: v.x, z: v.z, i, vitesse: Math.abs(vLong(v)) }, dt)
+    const [px2, pz2, pcap] = tx.ia.position()
+    tx.modele.visible = tx.ia.actif
+    tx.modele.position.copy(V3(px2, 0, pz2)); tx.modele.rotation.y = -pcap
+    const arret = tx.ia.etat === 'arret'
+    tx.modele.userData.client.visible = arret && tx.ia.v < 2
+    for (const l of tx.modele.userData.detresse) l.material.color.set(arret && Math.floor(tempsJeu * 3) % 2 ? '#ffb000' : '#5a3a00')
+    for (const mat of tx.modele.userData.feuxStop) mat.emissiveIntensity = arret ? 4 : 0.8
+    if (r === 'choc') {
+      chocTaxi = true; v.vx *= 0.15; v.vz *= 0.15; j.secousse = 0.6; j.regulActif = false
+      j.hud.alerte.textContent = '💥 Tu as percuté le taxi ! Garde tes distances.'; j.messageJusqua = performance.now() + 2500
+      if (!j.moniteur) { j.combo = 0; j.score = Math.max(0, j.score - 300) }
+    } else if (r === 'freine' && performance.now() > j.messageJusqua) {
+      j.hud.alerte.textContent = '🚕 Le taxi s’arrête pour un client : FREINE ! (mains ouvertes, ↓ ou bouton FREIN)'; j.messageJusqua = performance.now() + 400
+    } else if (r === 'trop_pres') tropPres = true
+  }
+
+  // Piéton : si on le touche, la voiture s'arrête net.
+  let pietonTouche = false
+  for (const p of pietons) {
+    const [px, pz] = positionPieton(p, tempsJeu)
+    if (Math.hypot(px - v.x, pz - v.z) < 1.6) { pietonTouche = true; v.vx = 0; v.vz = 0; j.secousse = 0.6 }
+  }
+
+  // Chauffard à contresens : il fonce sur toi, à toi de l'esquiver.
+  let attaque = null, procheEnFace = false
+  for (const ch of j.chauffards) {
+    const r = ch.ia.maj({ x: v.x, z: v.z, i }, dt)
+    if (r === 'choc' || (r === 'esquive' && attaque !== 'choc')) attaque = r
+    const [cx, cz, ccap] = ch.ia.position()
+    ch.modele.visible = ch.ia.actif
+    ch.modele.position.copy(V3(cx, 0, cz))
+    ch.modele.rotation.y = -ccap
+    if (ch.ia.actif && ((ch.ia.s - i + piste.n) % piste.n) < 70) procheEnFace = true
+  }
+  if (attaque === 'choc') {
+    v.vx *= -0.3; v.vz *= -0.3; j.secousse = 0.6; j.regulActif = false; j.combo = 0
+    j.hud.alerte.textContent = '💥 Accident ! Le chauffard t’a percuté'; j.messageJusqua = performance.now() + 2500
+  } else if (attaque === 'esquive') {
+    j.hud.alerte.textContent = '✓ Esquive réussie !'; j.messageJusqua = performance.now() + 2000
+    if (!j.moniteur) j.score += 500
+  } else if (procheEnFace && performance.now() > j.messageJusqua) {
+    j.hud.alerte.textContent = '⚠ Chauffard en face !'; j.messageJusqua = performance.now() + 300
+  }
+
+  if (j.moniteur) {
+    const m = j.moniteur
+    const fautes = m.maj({ i, kmh, surPiste, obstacle, t: tempsJeu, accident: attaque === 'choc', decor: !!choc, pieton: pietonTouche, ceinture: j.ceinture, chocTaxi, tropPres }, dt)
+    if (fautes.length) {
+      j.hud.alerte.textContent = `✗ ${fautes.at(-1).texte}  (−${fautes.at(-1).retrait} pt)`
+      j.messageJusqua = performance.now() + 3500
+      if (fautes.some((f) => f.texte.includes('radar'))) flash()
+    } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? 'Permis perdu ! Touche N pour recommencer.' : ''
+    if (m.controle === 'ok') {
+      m.controle = null
+      j.hud.alerte.textContent = `👮🏾 Contrôle OK : ${equip().nom} en place. Bonne route !`; j.messageJusqua = performance.now() + 3000
+    }
+    const prochain = m.prochainPanneau(i)
+    const devant = (o) => (o.i - i + piste.n) % piste.n
+    const obst = parcours.obstacles.filter((o) => devant(o) <= 40).sort((a, b) => devant(a) - devant(b))[0]
+    const police = parcours.panneaux.find((p) => p.type === 'police')
+    if (police && kmh < 3 && (police.i - i + piste.n) % piste.n <= 25 && performance.now() > j.messageJusqua) {
+      j.hud.alerte.textContent = j.ceinture ? `👮🏾 Le policier vérifie… ${equip().nom} OK, tu peux repartir.` : `👮🏾 Le policier regarde ton ${equip().nom}… (touche B !)`
+      j.messageJusqua = performance.now() + 400
+    }
+    j.hud.conseil.textContent = tropPres ? '🚕 Moniteur : trop près du taxi ! Lâche le gaz et laisse 2 secondes d’écart (un poteau = « un… deux… »).'
+      : !j.ceinture && kmh > 3 ? `🔔 Moniteur : ${veh.equipement === 'casque' ? 'mets ton casque' : 'attache ta ceinture'} (bouton ou touche B) !`
+      : obst && (!prochain || devant(obst) < devant(prochain)) ? `Moniteur : ${CONSEILS_OBSTACLES[obst.type]}`
+      : prochain?.type === 'feu' ? `Moniteur : ${conseilFeu(etatFeu(tempsJeu + (prochain.decalage ?? 0)))}${prochain.pietons ? ' 🚶🏾 Passage piéton juste après : au rouge, les piétons traversent.' : ''}`
+      : prochain ? `Moniteur : ${EXPLICATIONS[prochain.type](prochain)}` : ''
+    j.hud.limite.textContent = m.limiteA(i)
+    j.hud.score.textContent = `PERMIS ${m.points}/${POINTS_PERMIS}  ·  fautes ${m.fautes.length}`
+  }
+
+  // Score de dérive (mode course) : la glisse à bonne vitesse rapporte, sortir de la piste fait tout perdre.
+  if (j.moniteur) { /* auto-école : messages gérés par le moniteur */ }
+  else if (!surPiste && j.combo > 0) { j.combo = 0; j.hud.alerte.textContent = 'DÉRIVE PERDUE – hors piste' }
+  else if (Math.abs(vLat(v)) > 2.5 && vitesse(v) > 8) { j.combo += Math.abs(vLat(v)) * dt * 25; j.hud.alerte.textContent = `DÉRIVE +${Math.floor(j.combo)}` }
+  else { j.score += j.combo; j.combo = 0; if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = surPiste ? '' : 'HORS PISTE' }
+
+  if (j.tours.maj(i)) {
+    const t = (performance.now() - j.debutTour) / 1000
+    j.dernier = t; j.debutTour = performance.now()
+    j.meilleur = j.meilleur == null ? t : Math.min(t, j.meilleur)
+    if (j.moniteur) finExamen(j)
+  }
+
+  j.modele.position.copy(V3(v.x, 0, v.z))
+  j.modele.rotation.y = -v.cap // x inversé → rotation inversée
+  for (const r of j.modele.userData.avant) r.rotation.y = -c.volant * 0.5 // les roues avant braquent avec le volant
+  if (j.modele.userData.corps) j.modele.userData.corps.rotation.z = c.volant * 0.35 * Math.min(1, vitesse(v) / 8) // la moto se penche
+  const [ax, az] = avant(v)
+  if (modeCamera === 'poursuite') {
+    const [dc, hc] = CAMERAS[categorie]
+    j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), Math.min(1, dt * 5))
+    j.cam.lookAt(V3(v.x + ax * 4, 1.2, v.z + az * 4))
+    if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.4 }
+  } else {
+    j.cam.position.copy(V3(v.x + ax * 0.2, 1.6, v.z + az * 0.2))
+    j.cam.lookAt(V3(v.x + ax * 10, 1.3, v.z + az * 10))
+  }
+
+  const h = j.hud
+  // Progression de l'examen en cours : part du tour parcourue (sur les quarts validés) et objectif de points
+  const fait = ((j.indice - iDepart + piste.n) % piste.n) / piste.n
+  if (j.moniteur) {
+    const pct = Math.round(fait * 100)
+    h.progresTexte.textContent = `${veh.icone} Permis ${veh.lettre} · ${niveau.icone} ${niveau.nom} : ${pct} % · objectif ${niveau.reussite}/${POINTS_PERMIS} · niveau ${NIVEAUX.indexOf(niveau) + 1}/${NIVEAUX.length}`
+    h.progresBarre.style.width = `${pct}%`
+    h.progresBarre.style.background = j.moniteur.points >= niveau.reussite ? '#1fbf4a' : '#e0101a'
+  }
+  h.tour.innerHTML = `${j.prefixe}TOUR ${j.tours.tours + 1}  ${fmt((performance.now() - j.debutTour) / 1000)}<br>DERNIER ${fmt(j.dernier)}   MEILLEUR ${fmt(j.meilleur)}`
+  if (!j.moniteur) h.score.textContent = `SCORE ${Math.floor(j.score + j.combo).toLocaleString('fr-FR')}`
+  // Freinage (mains ouvertes, clavier ou bouton) : feux stop allumés et bouton FREIN qui s'éclaire
+  const freine = c.frein > 0.3
+  for (const mat of j.modele.userData.feuxStop) mat.emissiveIntensity = freine ? 4 : 0.8
+  h.freinBouton.classList.toggle('actif', freine)
+  h.volantSvg.style.transform = `rotate(${c.volant * 120}deg)` // le volant tourne comme tes mains
+  h.rapport.textContent = v.rapport
+  h.kmh.textContent = `${kmh.toFixed(0)} km/h`
+  h.volant.style.width = `${Math.abs(c.volant) * 100}%`
+  h.gaz.style.width = `${c.gaz * 100}%`
+  h.frein.style.width = `${c.frein * 100}%`
+  h.nitro.style.width = `${(v.nitro / RESERVE_NITRO_S) * 100}%`
+}
+
+/* ---------- Vision (webcam + MediaPipe) ---------- */
+const vision = { actif: false, pret: false, etape: '', detecteur: null, video: null, commandes: [], classifieurs: [], lisses: [], nbAvant: [],
+  fps: 0, ms: 0, dernierTemps: -1, t0: performance.now(), erreur: '' }
+const pip = $('#pip'), ctx = pip.getContext('2d')
+// Webcam déplaçable comme le bouton flottant de l'iPhone : on la glisse, elle se colle au bord le plus proche.
+{
+  let prise = null
+  const placer = (x, y) => Object.assign(pip.style, { left: `${x}px`, top: `${y}px`, right: 'auto' })
+  pip.onpointerdown = (e) => { const r = pip.getBoundingClientRect(); prise = [e.clientX - r.left, e.clientY - r.top]; pip.setPointerCapture(e.pointerId); pip.classList.add('glisse') }
+  pip.onpointermove = (e) => { if (prise) placer(e.clientX - prise[0], e.clientY - prise[1]) }
+  pip.onpointerup = pip.onpointercancel = () => {
+    if (!prise) return
+    prise = null; pip.classList.remove('glisse')
+    const r = pip.getBoundingClientRect(), m = 12
+    const x = r.left + r.width / 2 < innerWidth / 2 ? m : innerWidth - r.width - m // bord gauche ou droit
+    const y = Math.min(Math.max(r.top, m), innerHeight - r.height - m)
+    placer(x, y); localStorage.setItem('mains-au-volant-pip', JSON.stringify([x / innerWidth, y / innerHeight]))
+  }
+  const memo = JSON.parse(localStorage.getItem('mains-au-volant-pip') || 'null')
+  if (memo) placer(Math.min(memo[0] * innerWidth, innerWidth - 100), Math.min(memo[1] * innerHeight, innerHeight - 100))
+}
+
+async function demarrerVision(joueurs) {
+  vision.commandes = Array.from({ length: joueurs }, commandesVides)
+  vision.lisses = Array.from({ length: joueurs }, commandesVides)
+  vision.classifieurs = Array.from({ length: joueurs }, () => new Classifieur())
+  vision.nbAvant = Array(joueurs).fill(0)
+  try {
+    message('Ouverture de la webcam…')
+    const video = document.createElement('video')
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+    video.muted = true
+    video.playsInline = true
+    await video.play()
+    vision.video = video
+    pip.hidden = false
+    message('')
+    vision.etape = 'Chargement de MediaPipe…'
+    const { FilesetResolver, HandLandmarker } = await import(`${MP}/vision_bundle.mjs`)
+    vision.etape = 'Chargement du moteur WebAssembly…'
+    const fichiers = await FilesetResolver.forVisionTasks(`${MP}/wasm`)
+    vision.etape = 'Chargement du modèle de main…'
+    // CPU : le délégué GPU peut se bloquer sans erreur sur certains Mac ; le CPU suffit pour du 640×480.
+    vision.detecteur = await HandLandmarker.createFromOptions(fichiers, {
+      baseOptions: { modelAssetPath: MODELE_MAIN, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2 * joueurs,
+      minHandDetectionConfidence: 0.6, minTrackingConfidence: 0.5,
+    })
+    vision.actif = vision.pret = true
+    message('')
+  } catch (e) {
+    vision.erreur = e.name === 'NotAllowedError' ? 'Webcam refusée : autorise-la dans le navigateur, puis recharge la page.'
+      : `Vision indisponible : ${e.message}`
+    message(`${vision.erreur}\nTu peux jouer au clavier.`, 6000)
+  }
+}
+
+function majVision(joueurs) {
+  const video = vision.video
+  if (!video || video.currentTime === vision.dernierTemps) return
+  if (!vision.pret) return dessinerPip(video, [], joueurs, []) // la webcam s'affiche pendant le chargement
+  vision.dernierTemps = video.currentTime
+  const debut = performance.now()
+  if (!video.videoWidth) return
+  const res = vision.detecteur.detectForVideo(video, debut)
+  // Image en miroir (comme un selfie) : x → 1 - x.
+  const mains = res.landmarks.map((pts) => pts.map((p) => [1 - p.x, p.y, p.z])).sort((a, b) => a[0][0] - b[0][0])
+  const groupes = repartir(mains, joueurs)
+  const dessin = []
+  groupes.forEach((groupe, k) => {
+    if (groupe.length !== vision.nbAvant[k]) { vision.classifieurs[k].reinitialiser(); vision.nbAvant[k] = groupe.length }
+    const gestes = groupe.map((p, i) => vision.classifieurs[k].predire(i, p))
+    const brut = calculerCommandes(groupe, gestes)
+    // Lissage exponentiel : le suivi tremble, la voiture ne doit pas trembler.
+    const l = vision.lisses[k]
+    brut.volant = groupe.length ? l.volant + LISSAGE * (brut.volant - l.volant) : 0
+    brut.gaz = l.gaz + 0.5 * (brut.gaz - l.gaz)
+    brut.frein = l.frein + 0.5 * (brut.frein - l.frein)
+    vision.lisses[k] = brut
+    groupe.forEach((p, i) => dessin.push([p, gestes[i]]))
+  })
+  vision.commandes = vision.lisses.map((c) => ({ ...c }))
+  vision.ms = performance.now() - debut
+  const dt = (performance.now() - vision.t0) / 1000
+  vision.t0 = performance.now()
+  vision.fps = 0.9 * vision.fps + 0.1 * (dt ? 1 / dt : 0)
+  dessinerPip(video, dessin, joueurs, groupes)
+}
+
+function dessinerPip(video, dessin, joueurs, groupes) {
+  const w = pip.width, h = pip.height
+  ctx.save(); ctx.scale(-1, 1); ctx.drawImage(video, -w, 0, w, h); ctx.restore()
+  for (const [p, geste] of dessin) {
+    ctx.strokeStyle = '#50dc78'; ctx.lineWidth = 2
+    for (const [a, b] of LIAISONS) { ctx.beginPath(); ctx.moveTo(p[a][0] * w, p[a][1] * h); ctx.lineTo(p[b][0] * w, p[b][1] * h); ctx.stroke() }
+    ctx.fillStyle = '#ffb000'; ctx.font = 'bold 14px system-ui'
+    ctx.fillText(geste, p[0][0] * w - 20, p[0][1] * h + 20)
+  }
+  if (joueurs === 2) {
+    ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke()
+    ctx.font = 'bold 18px system-ui'; ctx.fillStyle = '#ff4a1c'; ctx.fillText('J1', 8, 22); ctx.fillStyle = '#2f7dff'; ctx.fillText('J2', w - 30, 22)
+  }
+}
+
+/* Pause : le jeu s'arrête (voitures, chauffard, chrono du moniteur), l'image reste affichée. */
+let enPause = false
+let tempsJeu = 0 // horloge du jeu (feux, piéton, moniteur) : s'arrête pendant la pause
+function basculerPause() {
+  enPause = !enPause
+  $('#pause').hidden = !enPause
+  $('#bouton-pause').textContent = enPause ? '▶ Reprendre' : '⏸ Pause'
+  if (enPause) $('#reprendre').focus()
+}
+
+/** Un tour complet = un examen. Réussi : on débloque le niveau suivant. */
+function finExamen(j) {
+  const pts = j.moniteur.points, k = NIVEAUX.indexOf(niveau), suivant = NIVEAUX[k + 1]
+  stats.examens++; stats.fautes += j.moniteur.fautes.length
+  if (pts >= niveau.reussite) stats.reussis++
+  sauverStats()
+  const pe = lirePermis(), es = (pe.essais[categorie] ??= {})
+  es[niveau.id] = Math.max(es[niveau.id] ?? 0, pts)
+  localStorage.setItem(CLE_PERMIS, JSON.stringify(pe))
+  if (pts >= niveau.reussite) {
+    enregistrerPermis(niveau, pts)
+    if (suivant && niveauDebloque() <= k) localStorage.setItem(cleProgres(categorie), String(k + 1))
+    message(`🎓 ${j.prefixe}Examen ${niveau.nom} réussi : ${pts}/${POINTS_PERMIS} !\n🪪 Ton permis virtuel est à jour (Échap → « Mon permis »).\n${suivant ? `Niveau ${suivant.nom} débloqué.` : 'Tu as ton permis expert !'}`, 8000)
+  } else {
+    message(`${j.prefixe}Examen ${niveau.nom} raté : ${pts}/${POINTS_PERMIS}, il fallait ${niveau.reussite}.\nNouvel essai sur ce tour.`, 7000)
+  }
+  j.moniteur = new Moniteur(parcours, piste.n, niveau.tolerance, veh)
+}
+
+const conseilFeu = (etat) => ({
+  rouge: '🔴 Feu ROUGE : freine et arrête-toi avant la ligne blanche.',
+  orange: '🟠 Feu ORANGE : arrête-toi, sauf si tu es trop près pour freiner sans danger.',
+  vert: '🟢 Feu VERT : tu peux passer, en restant prudent·e.',
+})[etat]
+
+/* ---------- Permis virtuel (carte de jeu, gardée dans le navigateur) ---------- */
+const CLE_PERMIS = 'mains-au-volant-permis'
+/** Progression gardée dans le navigateur : examens, kilomètres, fautes, temps de conduite. */
+const CLE_PROGRES_STATS = 'mains-au-volant-progression'
+const lireStats = () => { try { return { examens: 0, reussis: 0, km: 0, fautes: 0, minutes: 0, ...JSON.parse(localStorage.getItem(CLE_PROGRES_STATS)) } } catch { return { examens: 0, reussis: 0, km: 0, fautes: 0, minutes: 0 } } }
+const stats = lireStats()
+const sauverStats = () => localStorage.setItem(CLE_PROGRES_STATS, JSON.stringify(stats))
+/** Permis : { niveaux: { A: { debutant: {points, date} … }, B: … }, essais: { B: { debutant: 9 } }, photo }.
+    Les anciennes sauvegardes (sans catégorie) deviennent le permis B. */
+function lirePermis() {
+  let p
+  try { p = JSON.parse(localStorage.getItem(CLE_PERMIS)) || {} } catch { p = {} }
+  const ids = NIVEAUX.map((nv) => nv.id)
+  for (const champ of ['niveaux', 'essais']) {
+    p[champ] = p[champ] || {}
+    if (Object.keys(p[champ]).some((k) => ids.includes(k))) p[champ] = { B: p[champ] }
+  }
+  return p
+}
+function enregistrerPermis(nv, pts) {
+  const permis = lirePermis()
+  const cat = (permis.niveaux[categorie] ??= {})
+  const avant = cat[nv.id]
+  if (!avant || pts > avant.points) cat[nv.id] = { points: pts, date: new Date().toLocaleDateString('fr-FR') }
+  // Photo prise par la webcam au moment de la réussite (si elle est allumée)
+  if (vision.video?.videoWidth) {
+    const c = document.createElement('canvas'); c.width = 150; c.height = 190
+    const v = vision.video, r = Math.max(150 / v.videoWidth, 190 / v.videoHeight)
+    const g = c.getContext('2d'); g.translate(150, 0); g.scale(-1, 1) // miroir, comme à l'écran
+    g.drawImage(v, (150 - v.videoWidth * r) / 2, (190 - v.videoHeight * r) / 2, v.videoWidth * r, v.videoHeight * r)
+    permis.photo = c.toDataURL('image/jpeg', 0.8)
+  }
+  localStorage.setItem(CLE_PERMIS, JSON.stringify(permis))
+}
+
+function flash() {
+  const f = $('#flash')
+  f.style.transition = 'none'; f.style.opacity = '0.85'
+  requestAnimationFrame(() => { f.style.transition = 'opacity 0.6s'; f.style.opacity = '0' })
+}
+
+/* ---------- Interface commune ---------- */
+let minuterieMessage
+function message(texte, duree = 0) {
+  const m = $('#message')
+  m.style.display = texte ? 'block' : 'none'
+  m.textContent = texte
+  clearTimeout(minuterieMessage)
+  if (duree) minuterieMessage = setTimeout(() => message(''), duree)
+}
+
+function aide(deux) {
+  return `COMMANDES – MAINS
+VOLANT      2 mains = volant, 1 main = inclinaison (max ${ANGLE_MAX_VOLANT}°)
+GAZ         poing (2 poings = plein, 1 = moitié)   FREIN aussi : ↓ / S / bouton 🛑
+FREIN       main(s) ouverte(s) : 2 = fort, 1 = moyen     ROUE LIBRE  pas de main
+MARCHE AV   2 pouces en haut    ARRIÈRE  2 pouces en bas
+FREIN À MAIN 2 doigts           NITRO  3 doigts
+${deux ? `2 JOUEURS : J1 à gauche de la caméra, J2 à droite
+CLAVIER J1  ZQSD, espace, maj gauche, G
+CLAVIER J2  flèches, entrée, maj droite, retour arrière` : 'CLAVIER     flèches/ZQSD, espace, maj, G rapport'}
+B ceinture/casque  V régulateur, − / + vitesse${deux ? ' (J2 : Ctrl droit, pavé − +)' : ''}  C caméra  K vision/clavier  P pause  O webcam  R replacer  H aide${autoEcole ? '  N nouvel examen' : ''}  Échap menu`
+}
+
+/* ---------- Démarrage et boucle ---------- */
+/* Jeu à distance : chaque ordinateur fait rouler son joueur et envoie sa position au serveur (/salle) ;
+   les autres joueurs apparaissent en « fantômes » (on ne peut pas se percuter) avec leur prénom. */
+const COULEURS_RESEAU = ['#2f7dff', '#1fbf4a', '#b44dff', '#ffb000', '#ff6ad5']
+function etiquetteNom(texte, couleur) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64
+  const c = cv.getContext('2d'); c.fillStyle = couleur; c.beginPath(); c.roundRect(4, 8, 248, 48, 14); c.fill()
+  c.fillStyle = '#fff'; c.font = 'bold 30px system-ui'; c.textAlign = 'center'; c.fillText(texte.slice(0, 14), 128, 43)
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false })); sp.scale.set(4, 1, 1); sp.position.y = 3.6
+  return sp
+}
+const idReseau = Math.random().toString(36).slice(2, 10)
+const nomJoueur = () => localStorage.getItem('mains-au-volant-prenom') || 'Pilote'
+const CODE_LETTRES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // sans O/0 ni I/1, qu'on confond à l'oral
+const nouveauCode = () => Array.from({ length: 4 }, () => CODE_LETTRES[Math.floor(Math.random() * CODE_LETTRES.length)]).join('')
+const nettoyerCode = (c) => String(c).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+/** Envoie mon état au serveur ; reçoit les autres joueurs, l'heure du départ commun et l'écart d'horloge avec le serveur. */
+async function envoyerSalle(salle, etat) {
+  const r = await fetch('salle', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ salle, id: idReseau, nom: nomJoueur(), cat: categorie, ...etat }) })
+  if (!r.ok) throw new Error(r.status)
+  const rep = await r.json()
+  return { ...rep, horloge: rep.maintenant * 1000 - Date.now() }
+}
+
+/** Salle d'attente : lien d'invitation, joueurs prêts, départ commun avec compte à rebours. */
+async function ouvrirSalon(code) {
+  const salle = nettoyerCode(code) || nouveauCode()
+  history.replaceState(null, '', `?salle=${salle}`)
+  $('#salon').hidden = false; $('#salon-code').textContent = salle
+  const info = await fetch('adresse').then((r) => r.json()).catch(() => ({ reseau: false }))
+  const lien = `${info.reseau ? info.url : location.origin}${location.pathname}?salle=${salle}`
+  $('#salon-lien').value = lien
+  $('#salon-avert').hidden = info.reseau || !/localhost|127\.0\.0\.1/.test(location.hostname)
+  let pret = false, lancer = false, parti = false, ids = [idReseau]
+  // Chacun sa place sur la grille de départ (même ordre sur tous les écrans : tri des identifiants).
+  const go = () => { if (parti) return; parti = true; clearInterval(tic); $('#salon').hidden = true; demarrer(1, salle, [-3.5, 3.5, -1.2, 1.2, 0][ids.sort().indexOf(idReseau) % 5]) }
+  $('#salon-pret').onclick = () => { pret = !pret; $('#salon-pret').setAttribute('aria-pressed', pret); $('#salon-pret').textContent = pret ? '✅ Prêt !' : '✋ Je suis prêt' }
+  $('#salon-lancer').onclick = () => { lancer = true }
+  $('#salon-rejoindre').onclick = go
+  $('#salon-quitter').onclick = () => { location.href = location.pathname }
+  $('#salon-copier').onclick = async () => {
+    try { await navigator.clipboard.writeText(lien); $('#salon-copier').textContent = '✓ Copié' } catch { $('#salon-lien').select() }
+  }
+  $('#salon-partager').hidden = !navigator.share
+  $('#salon-partager').onclick = () => navigator.share({ title: 'Mains au Volant', text: `Viens conduire avec moi ! Salle ${salle}`, url: lien }).catch(() => {})
+  const tic = setInterval(async () => {
+    let rep
+    try { rep = await envoyerSalle(salle, { phase: 'salon', pret, lancer }); lancer = false } catch { $('#salon-etat').textContent = '⚠ Serveur injoignable…'; return }
+    ids = [idReseau, ...rep.joueurs.map((p) => String(p.id))]
+    const autres = rep.joueurs, enSalon = autres.filter((p) => p.phase === 'salon'), enCourse = autres.filter((p) => p.phase === 'course')
+    const li = (p, moi) => `<li>${p.pret || p.phase === 'course' ? '✅' : '⏳'} ${VEHICULES[p.cat]?.icone ?? '🚗'} ${escapeHtml(String(p.nom))}${moi ? ' (toi)' : ''}${p.phase === 'course' ? ' · en course' : ''}</li>`
+    $('#salon-joueurs').innerHTML = li({ nom: nomJoueur(), cat: categorie, pret, phase: 'salon' }, true) + autres.map((p) => li(p)).join('')
+    $('#salon-lancer').disabled = !pret || !autres.length || !enSalon.every((p) => p.pret)
+    $('#salon-rejoindre').hidden = !enCourse.length
+    $('#salon-etat').textContent = !autres.length ? '⏳ En attente d’un autre joueur… envoie-lui le lien.'
+      : !pret ? 'Clique « Je suis prêt » quand ta webcam est en place.'
+      : enSalon.some((p) => !p.pret) ? '⏳ On attend que tout le monde soit prêt…' : 'Tout le monde est prêt : lance la course !'
+    const reste = rep.depart ? rep.depart * 1000 - (Date.now() + rep.horloge) : null
+    if (pret && reste != null && reste > -1500 && reste < 4500) {
+      $('#salon-decompte').textContent = reste > 0 ? Math.ceil(reste / 1000) : 'GO !'
+      if (reste <= 0) go()
+    } else $('#salon-decompte').textContent = ''
+  }, 250)
+}
+const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+function lancerReseau(j, salle) {
+  const nom = nomJoueur()
+  const autres = new Map() // id → { modele, cible, etat }
+  let enCours = false, horsLigne = false
+  setInterval(async () => {
+    if (enCours) return
+    enCours = true
+    const progres = j.tours.tours * piste.n + j.indice
+    try {
+      const rep = await envoyerSalle(salle, { phase: 'course', x: j.v.x, z: j.v.z, cap: j.v.cap, kmh: Math.round(Math.abs(vLong(j.v)) * 3.6), progres,
+        points: j.moniteur?.points ?? null, arrivee: j.tours.tours >= 1 ? j.dernier : null })
+      const recus = rep.joueurs.filter((e) => e.phase === 'course')
+      horsLigne = false
+      for (const e of recus) {
+        if (!autres.has(e.id)) {
+          message(`🌐 ${String(e.nom).slice(0, 20)} a rejoint la course`, 2500)
+          const couleur = COULEURS_RESEAU[autres.size % COULEURS_RESEAU.length]
+          const modele = vehicule3d(VEHICULES[e.cat] ? e.cat : 'B', couleur); modele.add(etiquetteNom(String(e.nom), couleur))
+          if (meteo.nuit) ajouterPhares(modele)
+          autres.set(e.id, { modele, couleur, cible: e, x: e.x, z: e.z, cap: e.cap })
+        }
+        Object.assign(autres.get(e.id), { cible: e, vu: performance.now() })
+      }
+      for (const [k, a] of autres) if (performance.now() - a.vu > 6000) { scene.remove(a.modele); autres.delete(k); message(`🌐 ${String(a.cible.nom).slice(0, 20)} a quitté la course`, 2500) }
+    } catch { horsLigne = true }
+    enCours = false
+    // Classement : celui qui a parcouru le plus de circuit est devant.
+    // Arrivés d'abord (au meilleur temps), puis ceux qui roulent encore (au plus avancé).
+    const liste = [{ nom: `${nom} (toi)`, progres, points: j.moniteur?.points, arrivee: j.tours.tours >= 1 ? j.dernier : null },
+      ...[...autres.values()].map((a) => ({ nom: String(a.cible.nom), progres: a.cible.progres, points: a.cible.points, arrivee: a.cible.arrivee }))]
+      .sort((a, b) => (a.arrivee != null && b.arrivee != null ? a.arrivee - b.arrivee : a.arrivee != null ? -1 : b.arrivee != null ? 1 : b.progres - a.progres))
+    $('#classement').textContent = horsLigne ? `🌐 Salle « ${salle} » : serveur injoignable…`
+      : `🌐 Salle « ${salle} »${liste.length === 1 ? ' : en attente des autres joueurs…' : ''}\n`
+        + liste.map((p, k) => `${k + 1}${k ? 'e' : 'er'}  ${p.nom}${p.points != null ? `  ·  ${p.points}/12` : ''}${p.arrivee != null ? `  ·  🏁 ${fmt(p.arrivee)}` : ''}`).join('\n')
+        + '\nÉchap : retour au salon (revanche)'
+  }, 100)
+  // Appelé à chaque image : les fantômes glissent vers leur dernière position reçue.
+  return (dt) => {
+    for (const a of autres.values()) {
+      const f = Math.min(1, dt * 10)
+      a.x += (a.cible.x - a.x) * f; a.z += (a.cible.z - a.z) * f
+      a.cap += Math.atan2(Math.sin(a.cible.cap - a.cap), Math.cos(a.cible.cap - a.cap)) * f
+      a.modele.position.copy(V3(a.x, 0, a.z)); a.modele.rotation.y = -a.cap
+    }
+  }
+}
+
+function demarrer(nbJoueurs, salle = '', voie = 0) {
+  const deux = nbJoueurs === 2
+  const webcam = $('#webcam').checked // lu avant de retirer l'écran d'accueil qui contient la case
+  autoEcole = $('#mode-auto').checked
+  document.body.classList.toggle('auto-ecole', autoEcole)
+  meteo.nuit = $('#moment').value === 'nuit'
+  meteo.pluie = $('#temps').value === 'pluie'
+  if (categorie === 'A') paysageMoto() // avant l'ambiance : la nuit et la pluie passent par-dessus
+  appliquerAmbiance()
+  reglages = { obstacles: Number($('#nb-obstacles').value), typeObstacles: $('#type-obstacles').value, chauffard: CHAUFFARDS[$('#chauffard').value], nbChauffards: Number($('#nb-chauffards').value), nbTaxis: Number($('#nb-taxis').value) }
+  const complet = genererParcours(piste, { ...niveau, ...reglages })
+  construireParcours(autoEcole ? complet : { panneaux: [], obstacles: complet.obstacles }) // course : chantiers sans panneaux
+  if (autoEcole) { message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\n${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
+  $('#accueil').remove()
+  document.body.classList.toggle('deux', deux)
+  $('#separation').style.display = deux ? 'block' : 'none'
+  $('#aide').textContent = aide(deux)
+  setTimeout(() => ($('#aide').hidden = true), 8000) // libère la place pour le moniteur ; H pour la revoir
+  const joueurs = deux
+    ? [creerJoueur(0, '#ff4a1c', -3.5, TOUCHES.j1, [0, 0.5], true), creerJoueur(1, '#2f7dff', 3.5, TOUCHES.j2, [0.5, 0.5], true)]
+    : [creerJoueur(0, '#ff4a1c', voie, TOUCHES.solo, [0, 1], false)]
+  if (webcam) demarrerVision(nbJoueurs)
+  const majFantomes = salle && !deux ? lancerReseau(joueurs[0], salle) : null
+  let modeVision = true
+
+  addEventListener('keydown', (e) => {
+    appuyees.add(e.code)
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(e.code)) e.preventDefault()
+    if (e.repeat) return
+    if (e.code === 'KeyC') modeCamera = modeCamera === 'poursuite' ? 'cockpit' : 'poursuite'
+    else if (e.code === 'KeyK') modeVision = !modeVision
+    else if (e.code === 'KeyP') basculerPause()
+    else if (e.code === 'KeyO') pip.hidden = !pip.hidden || !vision.video
+    else if (e.code === 'KeyH') $('#aide').hidden = !$('#aide').hidden
+    else if (e.code === 'KeyR') joueurs.forEach(replacer)
+    else if (e.code === 'KeyN' && autoEcole) joueurs.forEach((j) => { j.moniteur = new Moniteur(parcours, piste.n, niveau.tolerance, veh); replacer(j) })
+    else if (e.code === 'Escape') location.href = location.pathname + (salle ? `?salle=${salle}` : '') // menu, ou salon en jeu à distance
+    else joueurs.forEach((j) => {
+      if (j.touches.rapport.includes(e.code)) changerRapport(j)
+      if (j.touches.regul.includes(e.code)) basculerRegulateur(j)
+      if (j.touches.ceinture.includes(e.code)) basculerCeinture(j)
+      if (j.touches.regulMoins.includes(e.code)) reglerRegulateur(j, -5)
+      if (j.touches.regulPlus.includes(e.code)) reglerRegulateur(j, +5)
+    })
+  })
+  addEventListener('keyup', (e) => appuyees.delete(e.code))
+  addEventListener('blur', () => appuyees.clear())
+
+  let avantT = performance.now()
+  $('#bouton-pause').hidden = false
+  $('#bouton-pause').onclick = (e) => { basculerPause(); e.currentTarget.blur() }
+  $('#reprendre').onclick = () => basculerPause()
+  $('#menu').onclick = () => { location.href = location.pathname + (salle ? `?salle=${salle}` : '') }
+  renderer.setAnimationLoop(() => {
+    const maintenant = performance.now()
+    const dt = Math.min((maintenant - avantT) / 1000, 1 / 20)
+    avantT = maintenant
+    majVision(nbJoueurs)
+    if (!enPause) tempsJeu += dt
+    if (Math.floor(tempsJeu / 10) !== Math.floor((tempsJeu - dt) / 10)) sauverStats()
+    majFeux(tempsJeu)
+    majPieton(tempsJeu)
+    majGyrophares(tempsJeu)
+    if (!enPause) {
+      const cmd = modeVision && vision.actif ? vision.commandes : joueurs.map(commandesVides)
+      joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
+      majFantomes?.(dt)
+      majPluie(dt, joueurs[0].cam.position.x, joueurs[0].cam.position.z)
+    }
+    if (deux) {
+      const premier = joueurs.reduce((a, b) => (b.tours.tours * piste.n + b.indice > a.tours.tours * piste.n + a.indice ? b : a))
+      joueurs.forEach((j) => { j.hud.place.textContent = j === premier ? '1er' : '2e' })
+    }
+    $('#vision').textContent = !webcam ? 'MODE CLAVIER'
+      : vision.erreur || (!vision.pret ? `${vision.etape || 'Ouverture de la webcam…'}\nLe clavier marche déjà.`
+      : `${modeVision ? 'VISION' : 'CLAVIER'} | règles\n${vision.fps.toFixed(1)} img/s  ${vision.ms.toFixed(1)} ms  `
+        + vision.commandes.map((c, k) => `${deux ? `J${k + 1} : ` : 'mains : '}${c.mains} ${c.gestes.join(' ')}`).join(' | '))
+
+    // Écran partagé : une caméra par moitié du canevas.
+    const L = innerWidth, H = innerHeight
+    renderer.setSize(L, H, false)
+    renderer.setScissorTest(true)
+    for (const j of joueurs) {
+      const x = j.vue[0] * L, w = j.vue[1] * L
+      j.cam.aspect = w / H
+      j.cam.updateProjectionMatrix()
+      renderer.setViewport(x, 0, w, H)
+      renderer.setScissor(x, 0, w, H)
+      renderer.render(scene, j.cam)
+    }
+  })
+}
+
+$('#solo').onclick = () => demarrer(1)
+$('#creer-salle').onclick = () => ouvrirSalon(nouveauCode())
+$('#distance').onclick = () => { if (nettoyerCode($('#salle').value)) ouvrirSalon($('#salle').value); else $('#salle').focus() }
+$('#salle').onkeydown = (e) => e.key === 'Enter' && $('#distance').click()
+// Lien direct : ?joueurs=2&clavier pour sauter l'accueil.
+const params = new URLSearchParams(location.search)
+if (params.has('clavier')) $('#webcam').checked = false
+if (params.get('mode') === 'course') $('#mode-course').checked = true
+
+// Menu des niveaux : débutant → expert, les suivants se débloquent en réussissant l'examen.
+if (VEHICULES[params.get('categorie')]) { categorie = params.get('categorie'); veh = VEHICULES[categorie] }
+const niveauParam = NIVEAUX.find((nv) => nv.id === params.get('niveau'))
+niveau = niveauParam ?? NIVEAUX[niveauDebloque()]
+function afficherCategories() {
+  const permis = lirePermis()
+  $('#categories').innerHTML = CATS.map((cat) => {
+    const v = VEHICULES[cat], ouverte = categorieDebloquee(cat, permis.niveaux)
+    return `<button type="button" data-cat="${cat}" class="categorie${cat === categorie ? ' choisi' : ''}" ${ouverte ? '' : 'disabled'} aria-pressed="${cat === categorie}">
+      <span class="lettre">${cat}</span><span>${v.icone} ${v.nom}</span><small>${ouverte ? `${rangCategorie(permis, cat)}/${NIVEAUX.length} niveaux` : '🔒 après B niv. 2'}</small></button>`
+  }).join('')
+  $('#categories').querySelectorAll('button').forEach((b) => (b.onclick = () => {
+    categorie = b.dataset.cat; veh = VEHICULES[categorie]
+    niveau = NIVEAUX[niveauDebloque()]
+    afficherCategories(); afficherNiveaux(); reglagesDuNiveau()
+  }))
+}
+function afficherNiveaux() {
+  const max = niveauDebloque()
+  $('#niveaux').innerHTML = NIVEAUX.map((nv, k) => `<button type="button" data-k="${k}" class="niveau${nv === niveau ? ' choisi' : ''}"
+    ${k > max && nv !== niveauParam ? 'disabled' : ''} aria-pressed="${nv === niveau}">
+    <b>${k > max && nv !== niveauParam ? '🔒' : nv.icone} ${k + 1}. ${nv.nom}</b><small>${nv.resume}</small></button>`).join('')
+  $('#niveaux').querySelectorAll('button').forEach((b) => (b.onclick = () => { niveau = NIVEAUX[b.dataset.k]; afficherNiveaux(); reglagesDuNiveau() }))
+  $('#niveaux').hidden = !$('#mode-auto').checked
+  $('#categories').hidden = false
+}
+afficherNiveaux()
+afficherCategories()
+
+// Réglages des obstacles : proposés selon le niveau, modifiables à la main.
+function reglagesDuNiveau() {
+  $('#nb-obstacles').value = niveau.obstacles
+  $('#chauffard').value = ['lent', 'normal', 'rapide', 'fou'][NIVEAUX.indexOf(niveau)]
+  $('#nb-chauffards').value = [1, 2, 2, 3][NIVEAUX.indexOf(niveau)]
+  $('#nb-chauffards').oninput()
+  $('#nb-taxis').value = [1, 1, 2, 2][NIVEAUX.indexOf(niveau)]
+  $('#nb-taxis').oninput()
+  $('#nb-obstacles').oninput()
+}
+$('#nb-obstacles').max = MAX_OBSTACLES
+$('#nb-taxis').oninput = () => { $('#nb-taxis-val').textContent = $('#nb-taxis').value }
+$('#nb-chauffards').oninput = () => { $('#nb-chauffards-val').textContent = $('#nb-chauffards').value }
+$('#nb-obstacles').oninput = () => { $('#nb-obstacles-val').textContent = $('#nb-obstacles').value }
+reglagesDuNiveau()
+
+/* ---------- Leçon « Code de la route » : chaque panneau du jeu, ce qu'il veut dire, ce que coûte la faute ---------- */
+const LECONS = [
+  [{ type: 'limite', valeur: 50 }, 'Limitation de vitesse', 'Vitesse maximale autorisée, jusqu’au prochain panneau de limitation. En agglomération c’est en général 50 km/h, sur route 90 km/h.', 'Plus de 1,5 s au-dessus : −1 pt'],
+  [{ type: 'limite', valeur: 30, ecole: true }, 'Zone école à 30', 'Des enfants peuvent traverser sans regarder. Roule à 30 km/h maximum et anticipe.', 'Excès de vitesse : −1 pt'],
+  [{ type: 'stop' }, 'STOP', 'Arrêt complet obligatoire (0 km/h) avant la ligne blanche, même si la route est vide. Regarde à gauche et à droite, puis repars.', 'STOP non respecté : −4 pts'],
+  [{ type: 'cedez' }, 'Cédez le passage', 'Tu dois laisser passer les véhicules de la route que tu croises. Pas d’arrêt obligatoire, mais ralentis fortement.', 'Passer à plus de 20 km/h : −2 pts'],
+  [{ type: 'pieton' }, 'Passage piéton', 'Les piétons qui traversent ou s’apprêtent à traverser sont prioritaires. Ralentis et sois prêt·e à t’arrêter.', 'Passer à plus de 30 km/h : −2 pts'],
+  [{ type: 'virage_droite' }, 'Virage dangereux à droite', 'Le virage est serré. Ralentis AVANT d’entrer dans le virage, pas pendant : freiner en tournant fait déraper.', 'Sortie de route : −1 pt'],
+  [{ type: 'virage_gauche' }, 'Virage dangereux à gauche', 'Même règle : on freine en ligne droite, on tourne ensuite, on réaccélère en sortie.', 'Sortie de route : −1 pt'],
+  [{ type: 'radar' }, 'Contrôle radar', 'Un radar automatique mesure ta vitesse un peu plus loin. Vérifie ton compteur : au-dessus de la limite, il flashe.', 'Flashé : −2 pts'],
+  [{ type: 'feu' }, 'Feu tricolore', 'Rouge : arrêt obligatoire avant la ligne. Orange : arrête-toi, sauf si freiner serait dangereux. Vert : tu passes, prudemment.', 'Feu rouge grillé : −4 pts'],
+  [{ type: 'ralentisseur' }, 'Ralentisseur (dos d’âne)', 'Une bosse sur la route pour faire ralentir, souvent près des écoles et des quartiers.', 'Plus de 30 km/h : −1 pt et ça secoue'],
+  [{ type: 'travaux' }, 'Travaux', 'Chantier plus loin : voie rétrécie, ouvriers, cônes. Ralentis et sois attentif·ve.', 'Annonce les chantiers'],
+  [{ type: 'glissant' }, 'Chaussée glissante', 'Pluie, huile, sable : la voiture adhère moins. Freine en douceur et évite les coups de volant.', 'Panneau de danger'],
+  [{ type: 'animaux' }, 'Passage d’animaux', 'Un animal peut traverser. Ralentis, surtout la nuit, et ne fais pas d’écart brusque.', 'Panneau de danger'],
+  [{ type: 'priorite_droite' }, 'Intersection, priorité à droite', 'Au croisement, tu laisses passer les véhicules qui arrivent de ta droite.', 'Panneau de danger'],
+  [{ type: 'depassement_interdit' }, 'Dépassement interdit', 'Interdit de doubler les véhicules à moteur (sauf deux-roues) jusqu’à la fin de l’interdiction.', 'Panneau d’interdiction'],
+  [{ type: 'priorite' }, 'Route prioritaire', 'Tu es sur une route à priorité : aux intersections, ce sont les autres qui te cèdent le passage.', 'À connaître (pas sur le circuit)'],
+  [{ type: 'sens_interdit' }, 'Sens interdit', 'Interdit d’entrer dans cette rue : elle est en sens unique dans l’autre direction.', 'À connaître (pas sur le circuit)'],
+  [{ type: 'stationnement_interdit' }, 'Stationnement interdit', 'Tu peux t’arrêter un instant (déposer quelqu’un), mais pas te garer.', 'À connaître (pas sur le circuit)'],
+  [{ type: 'giratoire' }, 'Carrefour giratoire', 'Rond-point : tu cèdes le passage aux voitures déjà engagées dans l’anneau, puis tu tournes dans le sens de la flèche.', 'À connaître (pas sur le circuit)'],
+  [{ type: 'obligation_droite' }, 'Obligation de tourner à droite', 'Panneau bleu rond = obligation. Ici, tu dois aller à droite.', 'À connaître (pas sur le circuit)'],
+  [{ type: 'fin_limitation' }, 'Fin de limitation', 'La limitation indiquée s’arrête : la vitesse redevient celle de la route (50 en ville, 80 ou 90 hors ville).', 'À connaître (pas sur le circuit)'],
+  [null, 'Comment freiner', 'Avec les mains : ouvre les mains face à la caméra (2 mains ouvertes = freinage fort, 1 = moyen). Au clavier : flèche ↓ ou S. À la souris : maintiens le bouton 🛑 FREIN. Lâche d’abord le gaz (plus de poing), puis freine progressivement ; les feux stop s’allument.', 'Freiner trop tard = obstacle, taxi ou feu rouge…', '🛑'],
+  [null, 'Taxi qui s’arrête', 'Un taxi peut s’arrêter d’un coup pour prendre un client (feux de détresse orange). Reste à 2 secondes derrière lui : quand il passe un poteau, compte « un… deux… » avant de passer le même poteau.', 'Collision : −2 pts · rester collé 3 s : −1 pt', '🚕'],
+  [null, 'Permis A : moto', 'Casque obligatoire (la police le vérifie). La moto accélère fort mais glisse vite : freine en douceur, surtout sous la pluie, et penche-toi dans les virages.', 'Sans casque au contrôle : −3 pts', '🏍️'],
+  [null, 'Permis B : voiture', 'Le permis de base. Ceinture attachée avant de démarrer, respect des limitations et des priorités.', 'Sans ceinture au contrôle : −3 pts', '🚗'],
+  [null, 'Permis C : camion', 'Véhicule lourd : 80 km/h maximum même sur une route à 90, freinage beaucoup plus long, virages larges. Il faut le permis B (niveau 2) pour commencer.', 'Excès au-dessus de 80 : −1 pt', '🚚'],
+  [null, 'Permis D : bus', 'Tu transportes des passagers : démarre, freine et tourne en douceur. 80 km/h maximum. Il faut le permis B (niveau 2) pour commencer.', 'Excès au-dessus de 80 : −1 pt', '🚌'],
+  [null, 'Voiture en panne', 'Un triangle rouge posé sur la route l’annonce. Ralentis, regarde si la voie d’à côté est libre et contourne largement : quelqu’un peut en sortir.', 'Percutée : −1 pt', '🚙'],
+  [null, 'Nid-de-poule', 'Un trou dans la route. Ralentis et contourne-le si c’est possible sans danger : à pleine vitesse, il peut crever un pneu.', 'Pris dedans : −1 pt', '🕳️'],
+  [null, 'Animal sur la route', 'Vache, chèvre, mouton… Un animal peut bouger à tout moment. Ralentis fort et contourne doucement.', 'Percuté : −2 pts', '🐄'],
+  [null, 'Piéton qui traverse', 'Au passage piéton, le piéton est prioritaire : s’il traverse, tu t’arrêtes et tu attends qu’il soit passé.', 'Ne pas le laisser passer : −4 pts · le renverser : −6 pts', '🚶🏾‍♀️'],
+  [null, 'Chauffard à contresens', 'Une voiture arrive en face sur ta voie. Ne panique pas : ralentis, serre l’autre côté au dernier moment et reste sur la route.', 'Accident : −2 pts'],
+  [null, 'Chantier (cônes, barrières)', 'Une voie est fermée. Ralentis, change de voie à l’avance et contourne l’obstacle sans le toucher.', 'Obstacle percuté : −1 pt'],
+]
+$('#code').innerHTML = `<div class="feuille" role="dialog" aria-modal="true" aria-labelledby="titre-code">
+  <h2 id="titre-code">📖 Code de la route du jeu</h2>
+  <p>Ton permis commence à ${POINTS_PERMIS} points. Chaque faute en retire. Un tour complet = un examen :
+  ${NIVEAUX.map((nv) => `${nv.icone} ${nv.nom} ≥ ${nv.reussite} pts`).join(' · ')}.</p>
+  ${LECONS.map(([p, titre, texte, faute, icone]) => `<div class="lecon">
+    ${p ? `<img alt="" src="${texturePanneau(p).image.toDataURL()}">` : `<span class="cones">${icone ?? (titre.startsWith('Chauffard') ? '🚘' : '🚧')}</span>`}
+    <div><b>${titre}</b><p>${texte}</p><small>${faute}</small></div></div>`).join('')}
+  <h3>Les bons réflexes</h3>
+  <ul><li>Regarde loin devant : le moniteur annonce le prochain panneau en bleu, lis-le.</li>
+  <li>Garde un œil sur le compteur : la limitation en cours est dans le rond rouge à côté.</li>
+  <li>Attache ta ceinture avant de partir (bouton 🔓 Ceinture ou touche B). Au contrôle de police, arrête-toi : sans ceinture, −3 pts ; sans t’arrêter, −4 pts.</li>
+  <li>Le bouton ⏱ Régulateur (ou V) garde la vitesse de la limitation pour toi. Freiner le coupe.</li>
+  <li>Mains ouvertes = frein. Pour le STOP, garde les mains ouvertes jusqu’à 0 km/h.</li></ul>
+  <button id="fermer-code">J’ai compris</button></div>`
+/** Carte du permis virtuel, au format carte bancaire. Elle évolue avec la progression (catégories, statut, stats).
+    C'est clairement une carte de jeu : aucun emblème officiel, mention « fictif » visible. */
+const STATUTS = ['ÉLÈVE CONDUCTEUR', 'PERMIS DÉBUTANT', 'PERMIS INTERMÉDIAIRE', 'PERMIS CONFIRMÉ', 'PERMIS EXPERT']
+const COULEURS_STATUT = ['#8a94a6', '#1f9d55', '#d4a017', '#e07a1f', '#c21a1a']
+/** Statut affiché : la catégorie et le niveau les plus hauts obtenus. */
+function statutPermis(permis) {
+  let best = null
+  for (const cat of CATS) { const r = rangCategorie(permis, cat); if (r && (!best || r > best.r)) best = { cat, r } }
+  return best ? { texte: `PERMIS ${best.cat} · ${NIVEAUX[best.r - 1].nom.toUpperCase()}`, couleur: COULEURS_STATUT[best.r] } : { texte: STATUTS[0], couleur: COULEURS_STATUT[0] }
+}
+async function dessinerPermis(cv) {
+  const permis = lirePermis(), st = lireStats(), g = cv.getContext('2d'), L = cv.width, H = cv.height
+  const prenom = localStorage.getItem('mains-au-volant-prenom') || 'Pilote'
+  const dates = CATS.flatMap((c) => NIVEAUX.map((nv) => permis.niveaux[c]?.[nv.id]?.date).filter(Boolean))
+  const total = CATS.reduce((t, c) => t + rangCategorie(permis, c), 0), totalMax = CATS.length * NIVEAUX.length
+  g.clearRect(0, 0, L, H)
+  g.save(); g.beginPath(); g.roundRect(0, 0, L, H, 28); g.clip()
+  const fond = g.createLinearGradient(0, 0, L, H); fond.addColorStop(0, '#fde8ef'); fond.addColorStop(0.5, '#f4f0fb'); fond.addColorStop(1, '#e2eefc')
+  g.fillStyle = fond; g.fillRect(0, 0, L, H)
+  g.strokeStyle = '#c9b6d822'; g.lineWidth = 1
+  for (let k = 0; k < 32; k++) { g.beginPath(); for (let x = 0; x <= L; x += 8) g.lineTo(x, 120 + k * 16 + Math.sin(x / 38 + k * 0.6) * 12); g.stroke() }
+  const bandeau = g.createLinearGradient(0, 0, L, 0); bandeau.addColorStop(0, '#13285c'); bandeau.addColorStop(1, '#2a4f9e')
+  g.fillStyle = bandeau; g.fillRect(0, 0, L, 92)
+  g.fillStyle = '#fff'; g.font = '800 30px system-ui'; g.fillText('PERMIS DE CONDUIRE VIRTUEL', 32, 46)
+  g.font = '500 16px system-ui'; g.fillStyle = '#c8d6f5'; g.fillText('Auto-école « Mains au Volant » · carte de jeu', 32, 74)
+  const statut = statutPermis(permis)
+  g.font = '800 16px system-ui'; const ls = g.measureText(statut.texte).width + 32
+  g.fillStyle = statut.couleur; g.beginPath(); g.roundRect(L - ls - 28, 30, ls, 34, 17); g.fill()
+  g.fillStyle = '#fff'; g.fillText(statut.texte, L - ls - 12, 53)
+  // Photo
+  const px = 32, py = 116, pw = 190, ph = 240
+  g.fillStyle = '#fff'; g.beginPath(); g.roundRect(px - 6, py - 6, pw + 12, ph + 12, 14); g.fill()
+  if (permis.photo) {
+    const im = new Image(); im.src = permis.photo
+    await im.decode().catch(() => {})
+    g.save(); g.beginPath(); g.roundRect(px, py, pw, ph, 10); g.clip(); g.drawImage(im, px, py, pw, ph); g.restore()
+  } else {
+    g.fillStyle = '#dfe4ec'; g.beginPath(); g.roundRect(px, py, pw, ph, 10); g.fill()
+    g.fillStyle = '#aab3c2'; g.beginPath(); g.arc(px + pw / 2, py + 92, 46, 0, 7); g.fill()
+    g.beginPath(); g.ellipse(px + pw / 2, py + ph, 86, 80, 0, Math.PI, 0); g.fill()
+    g.fillStyle = '#6b7586'; g.font = '13px system-ui'; g.textAlign = 'center'; g.fillText('photo à la 1re réussite', px + pw / 2, py + ph - 12); g.textAlign = 'left'
+  }
+  const num = 'MAV-' + [...(prenom + (dates[0] ?? ''))].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36).toUpperCase().padStart(7, '0').slice(0, 7)
+  const champ = (n, etiquette, valeur, x, y, taille = 24) => {
+    g.fillStyle = '#6b7586'; g.font = '600 13px system-ui'; g.fillText(`${n}. ${etiquette.toUpperCase()}`, x, y)
+    g.fillStyle = '#13213f'; g.font = `700 ${taille}px system-ui`; g.fillText(valeur, x, y + taille + 4)
+  }
+  const cx = 256
+  champ(1, 'Titulaire', prenom, cx, 128, 30)
+  champ(2, 'N° de permis', total ? num : '— (aucune catégorie)', cx, 196, 20)
+  champ(3, 'Délivré le', dates[0] ?? '—', cx + 300, 196, 20)
+  // Progression globale
+  g.fillStyle = '#6b7586'; g.font = '600 13px system-ui'; g.fillText('4. PROGRESSION', cx, 258)
+  const bw = L - cx - 40
+  g.fillStyle = '#d9dee8'; g.beginPath(); g.roundRect(cx, 268, bw, 14, 7); g.fill()
+  if (total) { g.fillStyle = statut.couleur; g.beginPath(); g.roundRect(cx, 268, Math.max(14, (bw * total) / totalMax), 14, 7); g.fill() }
+  g.fillStyle = '#13213f'; g.font = '600 15px system-ui'; g.fillText(`${total}/${totalMax} examens de catégorie validés`, cx, 304)
+  // 9. Catégories : une ligne par véhicule, 4 pastilles de niveau
+  g.fillStyle = '#6b7586'; g.font = '600 13px system-ui'; g.fillText('9. CATÉGORIES', 32, 392)
+  CATS.forEach((cat, r) => {
+    const v = VEHICULES[cat], y = 404 + r * 40, rang = rangCategorie(permis, cat), ouverte = categorieDebloquee(cat, permis.niveaux)
+    g.fillStyle = r % 2 ? '#ffffff88' : '#ffffffcc'; g.beginPath(); g.roundRect(32, y, L - 64, 34, 8); g.fill()
+    g.fillStyle = rang ? '#13285c' : '#9aa3b2'; g.beginPath(); g.roundRect(40, y + 4, 34, 26, 6); g.fill()
+    g.fillStyle = '#fff'; g.font = '900 18px system-ui'; g.textAlign = 'center'; g.fillText(cat, 57, y + 24); g.textAlign = 'left'
+    g.fillStyle = '#13213f'; g.font = '700 17px system-ui'; g.fillText(`${v.icone} ${v.nom}`, 86, y + 24)
+    NIVEAUX.forEach((nv, k) => {
+      const ok = permis.niveaux[cat]?.[nv.id], x = 260 + k * 150
+      g.fillStyle = ok ? COULEURS_STATUT[k + 1] : '#d9dee8'; g.beginPath(); g.arc(x, y + 17, 8, 0, 7); g.fill()
+      g.fillStyle = ok ? '#13213f' : '#9aa3b2'; g.font = `${ok ? 700 : 500} 13px system-ui`
+      g.fillText(ok ? `${nv.nom} ${ok.points}/12` : nv.nom, x + 14, y + 22)
+    })
+    if (!ouverte) { g.fillStyle = '#6b7586'; g.font = 'italic 13px system-ui'; g.textAlign = 'right'; g.fillText('🔒 après le B niveau 2', L - 44, y + 22); g.textAlign = 'left' }
+  })
+  g.fillStyle = '#13213f'; g.font = '600 14px system-ui'
+  g.fillText(`Examens réussis ${st.reussis}/${st.examens}  ·  ${st.km.toFixed(1).replace('.', ',')} km  ·  ${Math.round(st.minutes)} min  ·  ${st.fautes} fautes`, 32, H - 46)
+  g.font = 'italic 30px "Snell Roundhand", "Brush Script MT", cursive'; g.fillStyle = '#1d3f8a'
+  g.fillText(prenom, L - 40 - g.measureText(prenom).width, H - 44)
+  g.strokeStyle = '#1d3f8a55'; g.lineWidth = 1; g.beginPath(); g.moveTo(L - 260, H - 38); g.lineTo(L - 36, H - 38); g.stroke()
+  g.fillStyle = '#a3172f'; g.font = 'italic 12px system-ui'
+  g.fillText('Document fictif, sans valeur légale : récompense du jeu « Mains au Volant ».', 32, H - 16)
+  g.restore()
+}
+
+/** Bloc « Ta progression » de l'accueil. */
+function afficherProgression() {
+  const permis = lirePermis(), st = lireStats(), statut = statutPermis(permis)
+  $('#progression').innerHTML = `<div class="ligne"><b>Ta progression</b><span>${statut.texte}</span></div>
+    ${CATS.map((cat) => { const r = rangCategorie(permis, cat); return `<div class="cat-ligne"><span>${VEHICULES[cat].icone} ${cat}</span>
+      <div class="barre-fond" role="progressbar" aria-valuemin="0" aria-valuemax="${NIVEAUX.length}" aria-valuenow="${r}" aria-label="Permis ${cat}">
+      <div class="barre-plein" style="width:${(r / NIVEAUX.length) * 100}%;background:${COULEURS_STATUT[r]}"></div></div><small>${r}/${NIVEAUX.length}</small></div>` }).join('')}
+    <small>Examens réussis ${st.reussis}/${st.examens} · ${st.km.toFixed(1).replace('.', ',')} km · ${Math.round(st.minutes)} min de conduite</small>`
+}
+afficherProgression()
+
+$('#prenom').value = localStorage.getItem('mains-au-volant-prenom') || ''
+$('#prenom').oninput = () => localStorage.setItem('mains-au-volant-prenom', $('#prenom').value.trim())
+$('#ouvrir-permis').onclick = async () => { $('#permis').hidden = false; await dessinerPermis($('#carte-permis')); $('#fermer-permis').focus() }
+$('#fermer-permis').onclick = () => { $('#permis').hidden = true; $('#ouvrir-permis').focus() }
+$('#permis').onkeydown = (e) => e.key === 'Escape' && $('#fermer-permis').click()
+$('#telecharger-permis').onclick = () => {
+  const a = document.createElement('a'); a.download = 'permis-virtuel.png'; a.href = $('#carte-permis').toDataURL('image/png'); a.click()
+}
+$('#ouvrir-code').onclick = () => { $('#code').hidden = false; $('#fermer-code').focus() }
+$('#fermer-code').onclick = () => { $('#code').hidden = true; $('#ouvrir-code').focus() }
+$('#code').onkeydown = (e) => e.key === 'Escape' && $('#fermer-code').click()
+$('#mode-auto').onchange = $('#mode-course').onchange = afficherNiveaux
+// Le jeu à plusieurs a besoin de serveur.py (/salle) ; en ligne (site statique), on l'explique au lieu de le proposer.
+const serveurSalles = fetch('adresse').then((r) => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false) // un site statique renvoie une page HTML
+serveurSalles.then((ok) => {
+  if (!ok) $('#distance-bloc').innerHTML = '<legend>🌐 Jouer à plusieurs</legend><p style="font-size:14px;margin:0">Le jeu à plusieurs (salle, invitation, départ commun) se lance en local sur le même Wi-Fi : <code>python3 serveur.py --reseau</code>.</p>'
+})
+// Lien d'invitation ?salle=CODE : on arrive directement dans le salon (avec ?joueurs=1 : directement en course, pour les tests).
+if (params.has('joueurs')) demarrer(1, nettoyerCode(params.get('salle') || ''))
+else if (params.get('salle')) serveurSalles.then((ok) => ok && ouvrirSalon(params.get('salle')))

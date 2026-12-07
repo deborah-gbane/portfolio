@@ -482,13 +482,69 @@ function Project({ p, n, onOpen }) {
   );
 }
 
+/* Tableau « constellation » : vignettes éparpillées reliées par un fil, rayons en fond.
+   Coordonnées en unités de largeur (0–100) ; une « page » de 11 emplacements fait BOARD_H de haut. */
+const BOARD_H = 150;
+const SLOTS = [
+  { x: 0, y: 2, w: 34, r: 4 / 3 }, { x: 44, y: 10, w: 26, r: 4 / 5 }, { x: 76, y: 0, w: 24, r: 1 },
+  { x: 6, y: 38, w: 28, r: 1 }, { x: 74, y: 34, w: 26, r: 3 / 4 }, { x: 38, y: 56, w: 30, r: 4 / 3 },
+  { x: 0, y: 80, w: 30, r: 4 / 5 }, { x: 40, y: 92, w: 26, r: 1 }, { x: 72, y: 80, w: 28, r: 4 / 3 },
+  { x: 70, y: 110, w: 30, r: 4 / 3 }, { x: 34, y: 124, w: 30, r: 4 / 3 },
+];
+// shortcut: au-delà de 11 projets, les emplacements se répètent une « page » plus bas ; redessiner SLOTS si ça arrive.
+const slotOf = (i) => { const s = SLOTS[i % SLOTS.length]; return { ...s, y: s.y + Math.floor(i / SLOTS.length) * BOARD_H }; };
+const centerOf = (s) => [s.x + s.w / 2, s.y + s.w / s.r / 2];
+
+function Board({ list, cat, active, onPick }) {
+  const { tr } = useT();
+  const [hot, setHot] = useState(-1);
+  const [ref, inView] = useInView({ threshold: 0.05 });
+  const H = Math.ceil(list.length / SLOTS.length) * BOARD_H;
+  const on = (p) => cat === "all" || p.cat === cat;
+  const rays = Array.from({ length: 44 }, (_, i) => {
+    const a = Math.PI * (1.03 + (0.94 * i) / 43);
+    return [50 + Math.cos(a) * 8, H + 4 + Math.sin(a) * 8, 50 + Math.cos(a) * 75, H + 4 + Math.sin(a) * 75];
+  });
+  return (
+    <div className={`board${inView ? " is-in" : ""}`} ref={ref} style={{ aspectRatio: `100 / ${H}` }}>
+      <svg className="board__lines" viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        {rays.map(([x1, y1, x2, y2], i) => <line key={`r${i}`} className="board__ray" style={{ "--i": i }} x1={x1} y1={y1} x2={x2} y2={y2} pathLength="1" />)}
+        {list.slice(1).map((p, i) => {
+          const [x1, y1] = centerOf(slotOf(i)), [x2, y2] = centerOf(slotOf(i + 1));
+          const cls = `board__link${on(list[i]) && on(p) ? "" : " is-dim"}${hot === i || hot === i + 1 ? " is-hot" : ""}`;
+          return <line key={p.id} className={cls} style={{ "--i": i }} x1={x1} y1={y1} x2={x2} y2={y2} pathLength="1" />;
+        })}
+      </svg>
+      {list.map((p, i) => {
+        const s = slotOf(i);
+        return (
+          <button key={p.id} className={`node${on(p) ? "" : " is-dim"}${active === p.id ? " is-active" : ""}`} disabled={!on(p)}
+            style={{ left: `${s.x}%`, top: `${(s.y / H) * 100}%`, width: `${s.w}%`, "--i": i }}
+            onClick={() => onPick(p.id)} onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(-1)} onFocus={() => setHot(i)} onBlur={() => setHot(-1)}
+            aria-pressed={active === p.id}>
+            <span className="node__media" style={{ aspectRatio: s.r }}>
+              {p.images ? <img src={p.images[0]} alt="" loading="lazy" /> : <Figure type={p.viz} />}
+            </span>
+            <span className="node__cap"><b>{String(i + 1).padStart(2, "0")}</b> {tr(p.title).split(" — ")[0]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function Projects() {
   const { t, tr, lang } = useT();
   const [cat, setCat] = useState("all");
   const ref = useRef(null);
   const [box, setBox] = useState(null);
+  const [active, setActive] = useState(null);
   const ordered = [...projects.filter((p) => p.images), ...projects.filter((p) => !p.images)];
-  const list = ordered.filter((p) => cat === "all" || p.cat === cat);
+  const list = ordered.filter((p) => p.id === active);
+  const pick = (id) => {
+    setActive(id);
+    requestAnimationFrame(() => document.getElementById(`p-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   useGsap(() => {
     gsap.utils.toArray(".project").forEach((el) => {
@@ -498,7 +554,7 @@ function Projects() {
       gsap.from(el.querySelectorAll("h3 .c"), { yPercent: 105, duration: 0.9, stagger: 0.01, ease: "expo.out", delay: 0.15, scrollTrigger: st });
       gsap.from(el.querySelectorAll(".project__meta, .project__summary, .project__context, .project__key, .project__body > .tags li, .project__actions"), { opacity: 0, y: 12, duration: 0.8, stagger: 0.04, ease: "expo.out", delay: 0.3, scrollTrigger: st });
     });
-  }, [cat, lang], ref);
+  }, [active, lang], ref);
 
   return (
     <section className="section wrap" id="projets" ref={ref}>
@@ -511,8 +567,10 @@ function Projects() {
           </button>
         ))}
       </div>
+      <Board list={ordered} cat={cat} active={active} onPick={pick} />
       <div className="projects">
-        {list.map((p) => <Project key={p.id} p={p} n={ordered.indexOf(p) + 1} onOpen={setBox} />)}
+        {list.length ? list.map((p) => <Project key={p.id} p={p} n={ordered.indexOf(p) + 1} onOpen={setBox} />)
+          : <p className="board__hint mono-small">{t("projects.pick")}</p>}
       </div>
       <Lightbox box={box} onClose={() => setBox(null)} onNav={(d) => setBox((b) => ({ ...b, index: (b.index + d + b.images.length) % b.images.length }))} />
     </section>
