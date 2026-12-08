@@ -107,8 +107,8 @@
     #niveaux .niveau.choisi { background: #fff; border-color: #ffb000; }
     #niveaux .niveau:disabled { opacity: 0.5; cursor: not-allowed; }
     #accueil .boite { max-width: 640px; }
-    #code { position: absolute; inset: 0; background: #000a; display: grid; place-items: center; z-index: 5; }
-    #code[hidden], #permis[hidden], #salon[hidden] { display: none; }
+    #code, #gestes { position: absolute; inset: 0; background: #000a; display: grid; place-items: center; z-index: 5; }
+    #code[hidden], #gestes[hidden], #permis[hidden], #salon[hidden] { display: none; }
     /* Rétroviseur, clignotants, après l'examen, replay, son */
     .hud .cligno { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font-size: 40px; color: #ffb000; text-shadow: 0 0 8px #000; }
     .hud .cligno:empty { display: none; }
@@ -189,12 +189,19 @@
     .hud .ceinture.ok { background: #1fbf4acc; animation: none; }
     @keyframes clignote { 50% { background: #8a4a00e0; } }
     @media (prefers-reduced-motion: reduce) { .hud .ceinture { animation: none; } }
-    #code .feuille { background: #fff; color: #1d2333; max-width: 720px; max-height: 92vh; overflow: auto; border-radius: 16px; padding: 20px 24px; }
-    #code h2 { margin: 0 0 6px; } #code h3 { margin: 16px 0 4px; }
+    #code .feuille, #gestes .feuille { background: #fff; color: #1d2333; max-width: 720px; max-height: 92vh; overflow: auto; border-radius: 16px; padding: 20px 24px; }
+    #code h2, #gestes h2 { margin: 0 0 6px; } #code h3, #gestes h3 { margin: 16px 0 4px; }
+    #gestes table { border-collapse: collapse; width: 100%; font-size: 15px; } #gestes th, #gestes td { text-align: left; padding: 6px 8px; border-top: 1px solid #e3e3e8; vertical-align: top; } #gestes th { width: 32%; }
     #code .lecon { display: flex; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid #e3e3e8; }
     #code .lecon img, #code .cones { width: 64px; height: 64px; flex: none; font-size: 52px; text-align: center; }
     #code .lecon p { margin: 2px 0; font-size: 14px; } #code .lecon small { color: #c21a1a; font-weight: 600; }
-    #code button { font-size: 18px; font-weight: 700; padding: 12px 24px; border: 0; border-radius: 12px; background: #1f5fd3; color: #fff; cursor: pointer; margin-top: 8px; }
+    #code button, #gestes button { font-size: 18px; font-weight: 700; padding: 12px 24px; border: 0; border-radius: 12px; background: #1f5fd3; color: #fff; cursor: pointer; margin-top: 8px; }
+    #tuto { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 6; width: min(560px, 92vw); background: #fffffff2; color: #1d2333; border-radius: 18px; padding: 18px 22px; text-align: center; box-shadow: 0 10px 30px #0009; }
+    #tuto[hidden] { display: none; } #tuto .petit { margin: 0; font-size: 14px; color: #5a6270; }
+    #tuto-texte { font-size: 24px; font-weight: 700; margin: 10px 0 14px; white-space: pre-line; }
+    #tuto .tuto-barre { height: 10px; background: #e4e7ee; border-radius: 5px; overflow: hidden; } #tuto-progres { height: 100%; width: 0; background: #1fbf4a; }
+    #tuto button { margin-top: 12px; font: inherit; padding: 8px 14px; border: 0; border-radius: 10px; background: #e4e7ee; color: #1d2333; cursor: pointer; }
+    #apres-resume { flex-basis: 100%; text-align: left; max-width: 620px; font-size: 15px; } #apres-resume h3 { margin: 2px 0 6px; font-size: 18px; } #apres-resume ul { margin: 0 0 6px; padding-left: 20px; } #apres-resume li { margin: 3px 0; } #apres-resume small { color: #4a5263; }
     #message { position: absolute; left: 50%; bottom: 50%; transform: translateX(-50%); background: #000c; padding: 14px 20px; border-radius: 12px; font-size: 18px; display: none; text-align: center; white-space: pre-line; }
   </style>
 </head>
@@ -208,8 +215,15 @@
   <canvas id="pip" width="320" height="240" hidden></canvas>
   <div id="retro" aria-hidden="true"></div>
   <div id="message"></div>
+  <div id="tuto" hidden role="dialog" aria-live="polite" aria-label="Tutoriel des gestes">
+    <p class="petit">Tutoriel des gestes · <span id="tuto-etape"></span></p>
+    <p id="tuto-texte"></p>
+    <div class="tuto-barre"><div id="tuto-progres"></div></div>
+    <button id="tuto-passer" type="button" class="discret">Passer le tutoriel</button>
+  </div>
   <button id="bouton-son" type="button" hidden>🔊</button>
   <div id="apres-examen" hidden role="group" aria-label="Après l'examen">
+    <div id="apres-resume"></div>
     <button id="apres-revoir" type="button">🎬 Revoir ma conduite</button>
     <button id="apres-quiz" type="button">🧠 Quiz du code</button>
     <button id="apres-bilan" type="button">📊 Mon bilan</button>
@@ -233,6 +247,39 @@
       <button id="reprendre" type="button">▶ Reprendre</button> <button id="menu" type="button">Menu</button></div>
   </div>
   <div id="code" hidden></div>
+  <div id="gestes" hidden role="dialog" aria-modal="true" aria-labelledby="gestes-titre">
+    <div class="feuille">
+      <h2 id="gestes-titre">✋ Guide des gestes</h2>
+      <p>Face à la caméra, à environ 50 cm, mains bien éclairées. Garde chaque geste ½ seconde.</p>
+      <h3>Conduire</h3>
+      <table>
+        <tr><th>Tourner</th><td>✋✋ les deux mains comme un volant : penche-les à gauche ou à droite (une seule main : penche-la, jusqu’à 45°)</td></tr>
+        <tr><th>Accélérer</th><td>✊✊ deux poings = plein gaz · ✊ un poing = moitié</td></tr>
+        <tr><th>Ralentir doucement</th><td>✋ + ✊ une main ouverte, l’autre en poing</td></tr>
+        <tr><th>Freiner fort</th><td>✋✋ deux mains ouvertes</td></tr>
+        <tr><th>Roue libre</th><td>aucune main : la voiture ralentit toute seule</td></tr>
+      </table>
+      <h3>Marche arrière</h3>
+      <table>
+        <tr><th>Reculer</th><td>à l’arrêt, garde ✋✋ ouvertes 1 seconde : « D » devient « R », tu recules tant qu’elles restent ouvertes</td></tr>
+        <tr><th>Repartir en avant</th><td>✊ un poing : retour en « D »</td></tr>
+        <tr><th>Rapport à la main (créneau)</th><td>👍👍 deux pouces en haut = marche avant · 👎👎 deux pouces en bas = marche arrière</td></tr>
+      </table>
+      <h3>Autres</h3>
+      <table>
+        <tr><th>Frein à main</th><td>✌️ 2 doigts (déraper en mode course)</td></tr>
+        <tr><th>Ceinture / casque</th><td>🤟 3 doigts levés ½ seconde (auto-école) : la vue passe dans la voiture, tu vois la ceinture attachée</td></tr>
+        <tr><th>Nitro</th><td>🤟 3 doigts (mode course)</td></tr>
+      </table>
+      <h3>À deux joueurs</h3>
+      <p>Joueur 1 à gauche de la caméra, joueur 2 à droite.</p>
+      <h3>Au clavier (en même temps que les mains)</h3>
+      <p>Flèches ou ZQSD conduire · Espace frein à main · Maj nitro · G rapport · B ceinture · V régulateur · C caméra · H aide · P pause · Échap menu</p>
+      <p>Astuce : « 🤖 Entraîner mes gestes » apprend à l’ordinateur à reconnaître TES gestes.</p>
+      <button id="refaire-tuto" type="button" style="background:#1fbf4a">🎓 Refaire le tutoriel au prochain départ</button>
+      <button id="fermer-gestes" type="button">Fermer</button>
+    </div>
+  </div>
   <div id="salon" hidden role="dialog" aria-modal="true" aria-labelledby="salon-titre">
     <div class="boite">
       <h2 id="salon-titre">🌐 Salle <span id="salon-code"></span></h2>
@@ -293,7 +340,8 @@
       <label><input type="checkbox" id="webcam" checked /> Utiliser la webcam (sinon : clavier)</label>
       <label>Ton prénom (pour ton permis) : <input id="prenom" maxlength="20" autocomplete="given-name" style="font-size:16px;border-radius:6px;padding:3px 8px;border:0" /></label>
       <button id="ouvrir-permis" type="button" style="background:#f9d3e0">🪪 Mon permis</button>
-      <button id="ouvrir-code" type="button" style="background:#1f5fd3;color:#fff">📖 Apprendre le code de la route</button><br>
+      <button id="ouvrir-code" type="button" style="background:#1f5fd3;color:#fff">📖 Apprendre le code de la route</button>
+      <button id="ouvrir-gestes" type="button" style="background:#1fbf4a;color:#fff">✋ Guide des gestes</button><br>
       <button id="solo">▶ Jouer</button><br>
       <button id="ouvrir-quiz" type="button">🧠 Quiz du code</button>
       <button id="ouvrir-bilan" type="button">📊 Mon tableau de bord</button>

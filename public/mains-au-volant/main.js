@@ -5,7 +5,7 @@ import {
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
-import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
+import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, dire, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
 import { typeFaute, ajouterExamen, lireHistorique, resumer, svgBarres, svgCourbe, tableau, TYPES_FAUTES } from './bilan.js'
 import { tirerQuiz, noterQuiz, lireQuiz, REUSSITE_QUIZ, QUESTIONS_PAR_QUIZ } from './quiz.js'
 import { ReseauGestes, normaliser, separer, evaluer, GESTES_IA, NOMS_GESTES } from './reseau.js'
@@ -1745,6 +1745,7 @@ function majJoueur(j, cv, dt) {
     const fautes = m.maj({ i, kmh, surPiste, obstacle, t: tempsJeu, accident: attaque === 'choc', decor: !!choc, pieton: pietonTouche, ceinture: j.ceinture, chocTaxi, tropPres }, dt)
     if (fautes.length) {
       j.hud.alerte.textContent = `✗ ${fautes.at(-1).texte}  (−${fautes.at(-1).retrait} pt)`
+      if (j.num === 0) dire(`Faute : ${fautes.at(-1).texte}`)
       j.messageJusqua = performance.now() + 3500
       if (fautes.some((f) => f.texte.includes('radar'))) { flash(); declic() }
     } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? 'Permis perdu ! Touche N pour recommencer.' : ''
@@ -1775,6 +1776,7 @@ function majJoueur(j, cv, dt) {
       : obst && (!prochain || devant(obst) < devant(prochain)) ? `Moniteur : ${CONSEILS_OBSTACLES[obst.type]}`
       : prochain?.type === 'feu' ? `Moniteur : ${conseilFeu(etatFeu(tempsJeu + (prochain.decalage ?? 0)))}${prochain.pietons ? ' 🚶🏾 Passage piéton juste après : au rouge, les piétons traversent.' : ''}`
       : prochain ? `Moniteur : ${EXPLICATIONS[prochain.type](prochain)}` : ''
+    if (j.num === 0) dire(j.hud.conseil.textContent.replace('Moniteur : ', '')) // le moniteur parle (une fois par nouveau conseil)
     j.hud.limite.textContent = m.limiteA(i)
     j.hud.score.textContent = `PERMIS ${m.points}/${POINTS_PERMIS}  ·  fautes ${m.fautes.length}`
   }
@@ -1955,14 +1957,57 @@ function majVision(joueurs) {
   dessinerPip(video, dessin, joueurs, groupes)
 }
 
+/** Action comprise à partir des gestes visibles (même règles que calculerCommandes). */
+/* Tutoriel du premier départ : chaque geste est montré et tenu ½ s avant de rouler (le jeu est en pause). */
+const CLE_TUTO = 'mains-au-volant-tuto'
+const TUTO = [
+  ['✊ Montre un poing\nC’est l’accélérateur.', (g) => g.includes('poing') && !g.includes('ouverte')],
+  ['✋✋ Ouvre les deux mains\nC’est le frein. À l’arrêt, garde-les ouvertes 1 s pour reculer.', (g) => g.filter((x) => x === 'ouverte').length >= Math.min(2, g.length) && g.length > 0],
+  ['✋ + ✊ Une main ouverte, l’autre en poing\nTu ralentis doucement.', (g) => g.includes('ouverte') && g.includes('poing')],
+  ['🎡 Mets tes deux mains comme sur un volant\net penche-les à gauche ou à droite.', (g, c) => g.length && Math.abs(c.volant) > 0.45],
+  ['🤟 Lève 3 doigts\nCeinture en auto-école, nitro en course.', (g) => g.includes('trois')],
+]
+const tuto = { etape: -1, tenu: 0 }
+function finirTuto() { tuto.etape = -1; $('#tuto').hidden = true; localStorage.setItem(CLE_TUTO, 'fait'); enPause = false; message('Bravo, tu connais les gestes ! Bonne route 🚗', 3000); dire('Bravo, tu connais les gestes. Bonne route !') }
+function majTuto(dt, possible) {
+  if (tuto.etape < 0) {
+    if (!possible || !vision.pret || tempsJeu < 4 || localStorage.getItem(CLE_TUTO) || tuto.vu) return // après l'arrivée de la caméra
+    tuto.vu = true; tuto.etape = 0; tuto.tenu = 0; enPause = true; $('#tuto').hidden = false
+  }
+  const [texte, ok] = TUTO[tuto.etape], c = vision.commandes[0] ?? commandesVides()
+  if ($('#tuto-texte').textContent !== texte) { $('#tuto-texte').textContent = texte; $('#tuto-etape').textContent = `geste ${tuto.etape + 1}/${TUTO.length}`; dire(texte.replace('\n', '. ')) }
+  tuto.tenu = ok(c.gestes, c) ? tuto.tenu + dt : Math.max(0, tuto.tenu - dt)
+  $('#tuto-progres').style.width = `${Math.min(100, (tuto.tenu / 0.6) * 100)}%`
+  if (tuto.tenu >= 0.6) { tuto.etape++; tuto.tenu = 0; if (tuto.etape >= TUTO.length) finirTuto() }
+}
+$('#tuto-passer').onclick = finirTuto
+
+function actionDesGestes(g) {
+  const nb = (x) => g.filter((y) => y === x).length
+  if (!g.length) return 'Aucune main : roue libre'
+  if (nb('ouverte') >= 2 || (g.length === 1 && nb('ouverte'))) return '✋✋ FREIN (à l’arrêt : recule)'
+  if (nb('ouverte')) return '✋✊ RALENTIR'
+  if (nb('trois')) return autoEcole ? '🤟 CEINTURE' : '🤟 NITRO'
+  if (nb('deux')) return '✌️ FREIN À MAIN'
+  if (g.every((x) => x === 'pouce_haut')) return '👍 MARCHE AVANT'
+  if (g.every((x) => x === 'pouce_bas')) return '👎 MARCHE ARRIÈRE'
+  if (nb('poing')) return nb('poing') === g.length ? '✊ ACCÉLÈRE' : '✊ accélère (moitié)'
+  return '… geste pas reconnu'
+}
+
 function dessinerPip(video, dessin, joueurs, groupes) {
   const w = pip.width, h = pip.height
   ctx.save(); ctx.scale(-1, 1); ctx.drawImage(video, -w, 0, w, h); ctx.restore()
   for (const [p, geste] of dessin) {
     ctx.strokeStyle = '#50dc78'; ctx.lineWidth = 2
     for (const [a, b] of LIAISONS) { ctx.beginPath(); ctx.moveTo(p[a][0] * w, p[a][1] * h); ctx.lineTo(p[b][0] * w, p[b][1] * h); ctx.stroke() }
-    ctx.fillStyle = '#ffb000'; ctx.font = 'bold 14px system-ui'
-    ctx.fillText(geste, p[0][0] * w - 20, p[0][1] * h + 20)
+    ctx.font = '40px system-ui'; ctx.textAlign = 'center' // gros pictogramme du geste compris, sous le poignet
+    ctx.fillText(NOMS_GESTES[geste]?.split(' ')[0] ?? '?', p[0][0] * w, Math.min(h - 40, p[0][1] * h + 44)); ctx.textAlign = 'start'
+  }
+  if (joueurs === 1) { // ce que la voiture va faire, en clair
+    const action = actionDesGestes(dessin.map(([, g]) => g))
+    ctx.fillStyle = '#000b'; ctx.fillRect(0, h - 30, w, 30)
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center'; ctx.fillText(action, w / 2, h - 9); ctx.textAlign = 'start'
   }
   if (joueurs === 2) {
     ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke()
@@ -1978,6 +2023,24 @@ function basculerPause() {
   $('#pause').hidden = !enPause
   $('#bouton-pause').textContent = enPause ? '▶ Reprendre' : '⏸ Pause'
   if (enPause) $('#reprendre').focus()
+}
+
+const CONSEILS_TYPES = {
+  vitesse: 'Lis chaque panneau de limitation et lâche le gaz AVANT la zone, pas dedans.',
+  feu: 'Feu orange ou STOP : ralentis tôt et arrête-toi complètement avant la ligne.',
+  priorite: 'Piétons, bus scolaire, ambulance : ralentis et laisse-les passer.',
+  securite: 'Ceinture avant de partir, et 2 secondes d’écart avec la voiture de devant.',
+  trajectoire: 'Regarde loin devant, reste dans ta voie et ralentis avant les virages et les chantiers.',
+}
+/** Bilan affiché à la fin du tour : fautes regroupées par famille, avec un conseil pour chacune. */
+function resumeExamen(fautes, pts) {
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  if (!fautes.length) return `<h3>🏆 Tour parfait : ${pts}/${POINTS_PERMIS}, aucune faute !</h3>`
+  const familles = TYPES_FAUTES.map(([id, nom]) => [id, nom, fautes.filter((f) => f.type === id)]).filter(([, , l]) => l.length)
+  return `<h3>📋 Ton bilan : ${pts}/${POINTS_PERMIS} · ${fautes.length} faute${fautes.length > 1 ? 's' : ''}</h3><ul>${familles.map(([id, nom, l]) => {
+    const textes = [...new Set(l.map((f) => f.texte))].slice(0, 2).map(esc).join(' ; ')
+    return `<li><b>${esc(nom)} × ${l.length}</b> (−${l.reduce((a, f) => a + (f.retrait ?? 0), 0)} pt) : ${textes}<br><small>💡 ${CONSEILS_TYPES[id]}</small></li>`
+  }).join('')}</ul>`
 }
 
 /** Un tour complet = un examen. Réussi : on débloque le niveau suivant. */
@@ -2003,10 +2066,11 @@ function finExamen(j) {
     fautes: j.fautesPos.map(({ texte, retrait, type }) => ({ texte, retrait, type })),
   })
   dernierTour = { trace: j.trace, fautes: j.fautesPos }
+  $('#apres-resume').innerHTML = resumeExamen(j.fautesPos, pts)
   envoyerScore({ nom: nomJoueur(), cat: categorie, niveau: niveau.id, points: pts, temps: Math.round(j.dernier ?? 0) })
   Object.assign(j, { trace: [], fautesPos: [], fautesVues: 0, sommeKmh: 0, tempsRoule: 0, reactions: [] })
   $('#apres-examen').hidden = false
-  clearTimeout(finExamen.minuterie); finExamen.minuterie = setTimeout(() => ($('#apres-examen').hidden = true), 15000)
+  clearTimeout(finExamen.minuterie); finExamen.minuterie = setTimeout(() => ($('#apres-examen').hidden = true), 30000) // le temps de lire le bilan
   j.moniteur = new Moniteur(parcours, piste.n, niveau.tolerance, veh)
 }
 let dernierTour = null
@@ -2375,6 +2439,7 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
     const dt = Math.min((maintenant - avantT) / 1000, 1 / 20)
     avantT = maintenant
     majVision(nbJoueurs)
+    majTuto(dt, modeVision && nbJoueurs === 1)
     if (!enPause) tempsJeu += dt
     if (Math.floor(tempsJeu / 10) !== Math.floor((tempsJeu - dt) / 10)) sauverStats()
     majFeux(tempsJeu)
@@ -2913,6 +2978,10 @@ $('#telecharger-permis').onclick = () => {
 $('#ouvrir-code').onclick = () => { $('#code').hidden = false; $('#fermer-code').focus() }
 $('#fermer-code').onclick = () => { $('#code').hidden = true; $('#ouvrir-code').focus() }
 $('#code').onkeydown = (e) => e.key === 'Escape' && $('#fermer-code').click()
+$('#refaire-tuto').onclick = () => { localStorage.removeItem(CLE_TUTO); $('#refaire-tuto').textContent = '✓ Le tutoriel se lancera au prochain départ' }
+$('#ouvrir-gestes').onclick = () => { $('#gestes').hidden = false; $('#fermer-gestes').focus({ preventScroll: true }) } // s'ouvre en haut de la liste
+$('#fermer-gestes').onclick = () => { $('#gestes').hidden = true; $('#ouvrir-gestes').focus() }
+$('#gestes').onkeydown = (e) => e.key === 'Escape' && $('#fermer-gestes').click()
 $('#mode-auto').onchange = $('#mode-course').onchange = $('#mode-creneau').onchange = afficherNiveaux
 // Le jeu à plusieurs a besoin de serveur.py (/salle) ; en ligne (site statique), on l'explique au lieu de le proposer.
 const serveurSalles = fetch(api('adresse')).then((r) => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false) // un site statique renvoie une page HTML
