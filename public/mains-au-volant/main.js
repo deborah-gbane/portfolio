@@ -270,8 +270,8 @@ for (let k = 0; k < 60; k++) {
   if (!loinDeLaRoute(x, z, 7)) continue
   const h = 2.5 + hasard() * 2.5, flamboyant = k % 6 === 0
   poser(tronc, '#6b4a2f', x, h / 2, z, { sy: h })
-  solides.push({ x, z, r: 0.6 })
   const r = 1.8 + hasard() * 1.4
+  solides.push({ x, z, r: Math.max(0.6, r) })
   poser(houppier, flamboyant ? '#d9482b' : ['#2f6b2a', '#3c8a34', '#4f9a3a'][k % 3], x, h + r * 0.5, z, { sx: r * 1.3, sy: r * 0.8, sz: r * 1.3 })
 }
 // Buissons le long de la route
@@ -279,7 +279,9 @@ const buisson = new THREE.IcosahedronGeometry(0.8, 1)
 for (let k = 0; k < 120; k++) {
   const i = Math.floor(hasard() * piste.n), cote = hasard() < 0.5 ? -1 : 1, d = W + 5 + hasard() * 6
   if (dansRiviere(P[i][0] + N[i][0] * d * cote, P[i][1] + N[i][1] * d * cote)) continue
-  poser(buisson, k % 2 ? '#3d7a33' : '#4b8c3a', P[i][0] + N[i][0] * d * cote, 0.4, P[i][1] + N[i][1] * d * cote, { sx: 1 + hasard(), sy: 0.7, sz: 1 + hasard() })
+  const bx = P[i][0] + N[i][0] * d * cote, bz = P[i][1] + N[i][1] * d * cote, sx = 1 + hasard(), sz = 1 + hasard()
+  poser(buisson, k % 2 ? '#3d7a33' : '#4b8c3a', bx, 0.4, bz, { sx, sy: 0.7, sz })
+  solides.push({ x: bx, z: bz, r: 0.75 * Math.max(sx, sz) })
 }
 
 // Maisons : murs colorés, toit en tôle ou en tuiles, porte et fenêtres
@@ -646,7 +648,10 @@ function modelePieton(habit, pagne, foulard) {
   scene.add(g)
   return { g, jambes }
 }
-function construirePieton(i) { pietons.push({ i, lat: latPieton, avance: 0, ...modelePieton('#e0662b', '#1f8a5a', '#f5c400') }) }
+function construirePieton(i) { // un petit groupe qui traverse ensemble
+  for (const [k, h] of [['#e0662b', '#1f8a5a', '#f5c400'], ['#2b6fd6', '#f2c14e', '#d9482b'], ['#ffffff', '#8a3fb8', '#1fbf4a']].entries())
+    pietons.push({ i, lat: (t) => latPieton(t - k * 0.3), avance: (k - 1) * 0.9, ...modelePieton(...h) })
+}
 function construirePietonsFeu(i, decalage) {
   const habits = [['#2b6fd6', '#f2c14e', '#d9482b'], ['#ffffff', '#8a3fb8', '#1fbf4a'], ['#d9482b', '#14324f', '#ffd400']]
   habits.forEach((h, k) => pietons.push({ i, lat: (t) => latPietonFeu(t + decalage - k * 0.15, k === 1 ? -1 : 1), avance: (k - 1) * 0.9, ...modelePieton(...h) }))
@@ -701,7 +706,7 @@ function construireFeu(p) {
   const metal = new THREE.MeshLambertMaterial({ color: '#59606a' })
   const poteau = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 6.6, 10), metal); poteau.position.y = 3.3
   // Potence : bras au-dessus de la voie (le côté route est vers -x local après la rotation de demi-tour)
-  const cote = Math.sign(V3(N[p.i][0], 0, N[p.i][1]).x) || 1
+  const cote = -Math.sign(V3(N[p.i][0], 0, N[p.i][1]).x) || -1 // vers la route (avant : la potence partait au-dessus de l'herbe)
   const bras = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.18, 0.18), metal); bras.position.set(cote * 2.75, 6.4, 0)
   g.add(poteau, bras)
   const haut = teteDeFeu(new THREE.Vector3(cote * 4.6, 5.1, 0.2))
@@ -710,7 +715,7 @@ function construireFeu(p) {
   scene.add(g)
   solides.push({ x, z, r: 0.35 })
   bande(-W, W, 0.06, () => '#ffffff', piste.n, 1, p.i) // ligne d'arrêt
-  if (p.pietons) { // passage piéton juste après la ligne d'arrêt, avec ses piétons
+  if (p.pietons || p.passage) { // passage piéton juste après la ligne d'arrêt, avec ses piétons
     const ip = (p.i + 2) % piste.n
     for (let lt = -W + 0.6; lt < W - 0.6; lt += 1.8) bande(lt, lt + 0.9, 0.06, () => '#ffffff', piste.n, 2, ip)
     construirePietonsFeu(ip, p.decalage ?? 0)
@@ -877,7 +882,7 @@ function construireBus(i) {
   poserBord(bus, i, 6, W - 0.2, { dl: 5.3, dp: 1.3, face: false })
   for (let k = 0; k < 3; k++) { // enfants en uniforme, sur le trottoir près de la porte
     const e = modelePieton('#f2f2f2', '#2b6fd6', '#111'); e.g.scale.setScalar(0.65)
-    const r = repere(i, 9 + k * 0.8, W + 1.6 + (k % 2) * 0.5); e.g.position.copy(V3(r.x, 0, r.z))
+    const r = repere(i, 9 + k * 0.8, W + 1.6 + (k % 2) * 0.5); e.g.position.copy(V3(r.x, 0, r.z)); solides.push({ x: r.x, z: r.z, r: 0.3 })
   }
 }
 
@@ -894,12 +899,12 @@ function construireMarche(debut, longueur = 26) {
     for (let f = 0; f < 5; f++) { const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), m(['#f5c400', '#e0662b', '#3c8a34', '#d9482b'][(f + k) % 4])); fruit.position.set(-0.8 + f * 0.4, 0.92, (f % 2) * 0.3 - 0.15); etal.add(fruit) }
     poserBord(etal, debut + k, 0, cote * (W + 2.8), { dl: 1.2, dp: 0.8 })
     const vendeuse = modelePieton(['#e0662b', '#8a3fb8', '#1f8a5a'][k % 3], '#f5c400', '#d9482b'), r = repere(debut + k, 1.4, cote * (W + 3.9))
-    vendeuse.g.position.copy(V3(r.x, 0, r.z))
+    vendeuse.g.position.copy(V3(r.x, 0, r.z)); solides.push({ x: r.x, z: r.z, r: 0.4 })
   }
   // Piétons qui traversent de temps en temps (chacun à son rythme)
   ;[[5, 0, 1], [11, 9, -1], [17, 17, 1], [22, 25, -1]].forEach(([k, debutT, sens], q) => {
     const h = [['#d9482b', '#14324f', '#ffd400'], ['#2b6fd6', '#f2c14e', '#d9482b'], ['#ffffff', '#1f8a5a', '#e0662b'], ['#8a3fb8', '#f5c400', '#1fbf4a']][q]
-    pietons.push({ i: (debut + k) % piste.n, lat: (t) => latTraversee(t, { periode: 22 + q * 3, debut: debutT, duree: 5, sens }), avance: 0, ...modelePieton(...h) })
+    for (let m = 0; m < 3; m++) pietons.push({ i: (debut + k) % piste.n, lat: (t) => latTraversee(t - m * 0.35, { periode: 22 + q * 3, debut: debutT, duree: 5, sens }), avance: (m - 1) * 0.85, ...modelePieton(h[(m) % 3], h[(m + 1) % 3], h[(m + 2) % 3]) })
   })
 }
 
@@ -1217,6 +1222,58 @@ function modeleChauffard(couleur = '#ffd400') {
 }
 
 /** Modèle 3D selon la catégorie du permis. Tous exposent userData.avant (roues qui braquent) et userData.feuxStop. */
+/* ---------- Vue intérieure (ceinture attachée) : poste de conduite, place passager, ceinture ----------
+   Repère : l'œil du conducteur, avant = +z. La cabine est centrée en x = -oeil[0]. Pas de moto : on y met un casque. */
+const POSTE = { B: { oeil: [0.36, 1.12, -0.42], larg: 1.5, capot: 1.6 }, C: { oeil: [0.55, 2.05, 2.75], larg: 2.2, capot: 0.5 }, D: { oeil: [0.7, 2.35, 4.4], larg: 2.4, capot: 0 } }
+function habitacle3d(cat, couleur) {
+  const { oeil, larg: W, capot } = POSTE[cat], d = oeil[0], s = Math.sign(d) // s : côté de la portière du conducteur
+  const g = new THREE.Group(); g.position.set(...oeil); g.visible = false
+  const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o })
+  const plastique = m('#2b2724'), cuir = m('#6b3a22', { roughness: 0.55 }), plafond = m('#d9d0c1'), chrome = m('#d6d8dc', { metalness: 0.8, roughness: 0.2 })
+  const boite = (sx, sy, sz, x, y, z, mat, rx = 0, rz = 0, parent = g) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); b.position.set(x, y, z); b.rotation.set(rx, 0, rz); parent.add(b); return b }
+  boite(W, 0.22, 0.5, -d, -0.37, 1.02, plastique) // tableau de bord
+  boite(W - 0.1, 0.02, 0.46, -d, -0.255, 1.02, m('#3a3430')) // dessus du tableau de bord
+  if (capot) boite(W, 0.05, capot, -d, -0.42, 1.27 + capot / 2, m(couleur, { roughness: 0.35, metalness: 0.15 })) // capot vu par le pare-brise
+  boite(W, 0.04, 1.7, -d, 0.27, -0.25, plafond) // plafond
+  for (const k of [-1, 1]) {
+    boite(0.07, 0.66, 0.08, -d + k * (W / 2 - 0.04), -0.02, 0.62, plastique, -0.6) // montants du pare-brise
+    boite(0.06, 0.42, 1.9, -d + k * W / 2, -0.5, -0.1, cuir) // portières
+    boite(0.1, 0.03, 1.9, -d + k * (W / 2 - 0.04), -0.29, -0.1, plastique) // rebord des vitres
+  }
+  boite(0.24, 0.07, 0.025, -d, 0.17, 0.5, plastique) // rétroviseur intérieur…
+  boite(0.21, 0.05, 0.004, -d, 0.17, 0.486, m('#a9bccb', { metalness: 0.9, roughness: 0.08 })) // …et son miroir
+  // Compteur : cadran lumineux, aiguille qui suit la vitesse
+  const compteur = new THREE.Group(); compteur.position.set(0, -0.19, 0.9); g.add(compteur)
+  const cadran = new THREE.Mesh(new THREE.CircleGeometry(0.065, 28), m('#151311', { emissive: '#ff8a3d', emissiveIntensity: 0.04 })); cadran.rotation.y = Math.PI; compteur.add(cadran)
+  const anneau = new THREE.Mesh(new THREE.RingGeometry(0.058, 0.066, 28), m('#f3e7d8', { emissive: '#ffb070', emissiveIntensity: 0.25 })); anneau.rotation.y = Math.PI; anneau.position.z = -0.002; compteur.add(anneau)
+  const aiguille = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.055, 0.003).translate(0, 0.026, 0), m('#ff4d1a', { emissive: '#ff4d1a', emissiveIntensity: 1 })); aiguille.position.z = -0.004; compteur.add(aiguille)
+  boite(0.36, 0.03, 0.14, 0, -0.11, 0.88, plastique) // visière au-dessus du compteur
+  // Volant : il tourne avec tes mains (userData.volant)
+  const volant = new THREE.Group(); volant.position.set(0, -0.4, 0.68); volant.rotation.x = 0.35; g.add(volant)
+  const roueVolant = new THREE.Group(); volant.add(roueVolant)
+  roueVolant.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.02, 10, 40), m('#1b1918', { roughness: 0.5 })))
+  for (const a of [Math.PI / 2, -Math.PI / 6, Math.PI + Math.PI / 6]) { const b = boite(0.17, 0.03, 0.02, Math.cos(a) * 0.09, Math.sin(a) * 0.09, 0, plastique, 0, a, roueVolant) }
+  roueVolant.add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 20).rotateX(Math.PI / 2), chrome)))
+  // Levier de vitesse, place passager, ceinture du conducteur
+  boite(0.03, 0.16, 0.03, -d, -0.5, 0.55, chrome); boite(0.06, 0.06, 0.06, -d, -0.41, 0.55, plastique)
+  boite(0.52, 0.12, 0.5, -2 * d, -0.62, 0.05, cuir); boite(0.52, 0.66, 0.12, -2 * d, -0.25, -0.25, cuir); boite(0.26, 0.17, 0.1, -2 * d, 0.2, -0.27, cuir)
+  const ceinture = new THREE.Group(); g.add(ceinture)
+  boite(0.055, 0.42, 0.008, s * 0.12, -0.24, 0.24, m('#26221f'), 0, s * 0.95, ceinture) // sangle de l'épaule vers la hanche
+  boite(0.05, 0.035, 0.012, -s * 0.06, -0.33, 0.25, chrome, 0, s * 0.95, ceinture) // boucle
+  g.userData = { volant: roueVolant, aiguille, ceinture }
+  return g
+}
+
+/** Pendant le rendu de la vue d'un joueur en vue intérieure : on cache la carrosserie et on montre l'habitacle (pas les phares). */
+function vueDedans(j, dedans) {
+  if (!j.habitacle || j.regard !== 'interieur') return
+  for (const o of j.modele.children) {
+    if (o.isLight) continue
+    if (o === j.habitacle) o.visible = dedans
+    else if (dedans) { o.userData.vu = o.visible; o.visible = false } else o.visible = o.userData.vu ?? true
+  }
+}
+
 function vehicule3d(cat, couleur) {
   if (cat === 'B') return voitureClassique(couleur)
   const g = new THREE.Group()
@@ -1382,6 +1439,8 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
     modele: vehicule3d(categorie, categorie === 'B' && num === 0 ? '#1d5a3a' : couleur), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
     hud: creerHud(vue[0], vue[1], couleur, deux),
   }
+  j.regard = 'poursuite' // poursuite | cockpit (touche C) | interieur (2,5 s quand on attache la ceinture)
+  if (POSTE[categorie]) { j.habitacle = habitacle3d(categorie, categorie === 'B' && num === 0 ? '#1d5a3a' : couleur); j.modele.add(j.habitacle) }
   if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis, ...j.depasseurs]) ajouterPhares(ch.modele) }
   for (const d of j.depasseurs) d.modele.visible = false
   // Bouton FREIN à l'écran : on appuie (souris ou doigt) tant qu'on veut freiner.
@@ -1410,6 +1469,9 @@ function basculerCeinture(j, valeur = !j.ceinture) {
   j.hud.ceinture.innerHTML = j.ceinture ? equip().on : equip().off
   j.hud.ceinture.classList.toggle('ok', j.ceinture)
   j.hud.ceinture.setAttribute('aria-pressed', j.ceinture)
+  if (!j.habitacle) return
+  if (j.ceinture && j.regard !== 'interieur') { j.regardAvant = j.regard; j.regard = 'interieur'; j.resteInterieur = 2.5 } // un court instant dans la voiture pour voir la ceinture
+  else if (!j.ceinture && j.regard === 'interieur') j.regard = j.regardAvant
 }
 const reglerRegulateur = (j, d) => { j.regulCible = Math.max(10, Math.min(130, j.regulCible + d)) }
 
@@ -1428,7 +1490,6 @@ function changerRapport(j) {
   if (Math.abs(vLong(j.v)) < 4) j.v.rapport = j.v.rapport === 'D' ? 'R' : 'D' // seulement à l'arrêt
 }
 
-let modeCamera = 'poursuite'
 let autoEcole = true
 let modeCreneau = false, creneau = null // créneau : se garer entre deux voitures
 
@@ -1440,6 +1501,15 @@ const rangCategorie = (permis, cat) => NIVEAUX.filter((nv) => permis.niveaux[cat
 const CLE_PROGRES = 'mains-au-volant-niveau'
 const cleProgres = (cat) => (cat === 'B' ? CLE_PROGRES : `${CLE_PROGRES}-${cat}`)
 const niveauDebloque = (cat = categorie) => Math.min(NIVEAUX.length - 1, Number(localStorage.getItem(cleProgres(cat))) || 0)
+
+/** Le véhicule n'est pas un simple rond : on teste l'avant, le milieu et l'arrière (sinon le capot entre dans les arbres et les gens). */
+const LONGUEUR = { A: 2.2, B: 4.6, C: 8.8, D: 10.8 }
+const TAILLE_IA = { voiture: [2.25, 0.95], ambulance: [2.7, 1.1], moto: [1.1, 0.45] } // demi-longueur, demi-largeur des autres véhicules
+function collisionVehicule(liste, v) {
+  const [ax, az] = avant(v), d = Math.max(0, LONGUEUR[categorie] / 2 - veh.rayon)
+  for (const k of d ? [1, -1, 0] : [0]) { const c = collisionDecor(liste, v.x + ax * d * k, v.z + az * d * k, veh.rayon); if (c) return c }
+  return null
+}
 
 function majJoueur(j, cv, dt) {
   const v = j.v, cl = clavier(j)
@@ -1513,7 +1583,7 @@ function majJoueur(j, cv, dt) {
   j.indice = i
   if (j.num === 0) { stats.km += (vitesse(v) * dt) / 1000; stats.minutes += dt / 60 } // sauvés à chaque examen et toutes les 10 s
   // Décor solide : arbres, maisons, poteaux. On rebondit dessus au lieu de passer au travers.
-  const choc = collisionDecor(solides, v.x, v.z, veh.rayon)
+  const choc = collisionVehicule(solides, v)
   if (choc) {
     v.x += choc.nx * choc.enfoncement; v.z += choc.nz * choc.enfoncement
     const vn = v.vx * choc.nx + v.vz * choc.nz
@@ -1578,12 +1648,10 @@ function majJoueur(j, cv, dt) {
   }
   if (j.num === 0) { majSirene(sirene); majMotoSon(moto) }
 
-  // Piéton : si on le touche, la voiture s'arrête net.
+  // Piétons : on ne passe pas au travers ; les toucher arrête la voiture net (faute du moniteur).
   let pietonTouche = false
-  for (const p of pietons) {
-    const [px, pz] = positionPieton(p, tempsJeu)
-    if (Math.hypot(px - v.x, pz - v.z) < 1.6) { pietonTouche = true; v.vx = 0; v.vz = 0; j.secousse = 0.6 }
-  }
+  const contact = collisionVehicule(pietons.map((p) => { const [x, z] = positionPieton(p, tempsJeu); return { x, z, r: 0.4 } }), v)
+  if (contact) { pietonTouche = true; v.x += contact.nx * contact.enfoncement; v.z += contact.nz * contact.enfoncement; v.vx = 0; v.vz = 0; j.secousse = 0.6 }
 
   // Chauffard à contresens : il fonce sur toi, à toi de l'esquiver.
   let attaque = null, procheEnFace = false
@@ -1596,6 +1664,18 @@ function majJoueur(j, cv, dt) {
     ch.modele.rotation.y = -ccap
     if (ch.ia.actif && ((ch.ia.s - i + piste.n) % piste.n) < 70) procheEnFace = true
   }
+  // Les autres véhicules sont solides : on ne passe plus au travers, on est repoussé (le choc lui-même est géré au-dessus).
+  const autres = [...j.taxis, ...j.chauffards, ...j.depasseurs].filter((o) => o.ia.actif).map((o) => {
+    const [x, z, cap] = o.ia.position(), [dl, dp] = TAILLE_IA[o.ia.type] ?? TAILLE_IA.voiture
+    return { x, z, angle: cap, dl, dp }
+  })
+  const heurt = collisionVehicule(autres, v)
+  if (heurt) {
+    v.x += heurt.nx * heurt.enfoncement; v.z += heurt.nz * heurt.enfoncement
+    const vn = v.vx * heurt.nx + v.vz * heurt.nz
+    if (vn < 0) { v.vx -= vn * heurt.nx; v.vz -= vn * heurt.nz } // on ne garde que le glissement le long de l'autre véhicule
+  }
+
   if (attaque === 'choc') {
     v.vx *= -0.3; v.vz *= -0.3; j.secousse = 0.6; j.regulActif = false; j.combo = 0
     j.hud.alerte.textContent = '💥 Accident ! Le chauffard t’a percuté'; j.messageJusqua = performance.now() + 2500
@@ -1663,11 +1743,21 @@ function majJoueur(j, cv, dt) {
   for (const r of j.modele.userData.avant) r.rotation.y = -c.volant * 0.5 // les roues avant braquent avec le volant
   if (j.modele.userData.corps) j.modele.userData.corps.rotation.z = c.volant * 0.35 * Math.min(1, vitesse(v) / 8) // la moto se penche
   const [ax, az] = avant(v)
-  if (modeCamera === 'poursuite') {
+  if (j.regard === 'poursuite') {
     const [dc, hc] = modeCreneau ? [9, 7.5] : CAMERAS[categorie] // créneau : vue plus haute pour voir la place
     j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), Math.min(1, dt * 5))
     j.cam.lookAt(V3(v.x + ax * 4, 1.2, v.z + az * 4))
     if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.4 }
+  } else if (j.regard === 'interieur') { // assis au volant : la caméra suit l'œil du conducteur
+    if ((j.resteInterieur -= dt) <= 0) j.regard = j.regardAvant // puis on ressort : la vue redevient comme avant
+    const h = j.habitacle
+    h.userData.volant.rotation.z = -c.volant * 1.6
+    h.userData.aiguille.rotation.z = 2.2 - Math.min(kmh, 160) / 160 * 4.4
+    h.userData.ceinture.visible = j.ceinture
+    j.modele.updateMatrixWorld()
+    h.localToWorld(j.cam.position.set(0, 0, 0))
+    j.cam.lookAt(h.localToWorld(new THREE.Vector3(0, -0.5, 10)))
+    if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.08 }
   } else {
     j.cam.position.copy(V3(v.x + ax * 0.2, 1.6, v.z + az * 0.2))
     j.cam.lookAt(V3(v.x + ax * 10, 1.3, v.z + az * 10))
@@ -1706,6 +1796,7 @@ function majJoueur(j, cv, dt) {
   for (const mat of j.modele.userData.feuxStop) mat.emissiveIntensity = freine ? 4 : 0.8
   h.freinBouton.classList.toggle('actif', freine)
   h.volantSvg.style.transform = `rotate(${c.volant * 120}deg)` // le volant tourne comme tes mains
+  h.volantSvg.style.visibility = j.regard === 'interieur' ? 'hidden' : '' // dedans : c'est le volant 3D qui tourne
   h.rapport.textContent = v.rapport
   h.kmh.textContent = `${kmh.toFixed(0)} km/h`
   h.volant.style.width = `${Math.abs(c.volant) * 100}%`
@@ -2179,7 +2270,7 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
     if (e.code === 'Escape' && fenetreOuverte()) { fermerFenetre(); return }
     if (e.code === 'KeyM') { retroActif = !retroActif; document.body.classList.toggle('avec-retro', retroActif && !deux); return }
     if (e.code === 'KeyN' && modeCreneau) { const d = repere(creneau.c, -30, 3); Object.assign(joueurs[0].v, { x: d.x, z: d.z, cap: d.cap, vx: 0, vz: 0, rapport: 'D' }); Object.assign(creneau, { immobile: 0, debut: 0, fini: false }); joueurs[0].touchesCreneau = 0; message(''); return }
-    if (e.code === 'KeyC') modeCamera = modeCamera === 'poursuite' ? 'cockpit' : 'poursuite'
+    if (e.code === 'KeyC') for (const j of joueurs) j.regard = j.regard === 'poursuite' ? 'cockpit' : 'poursuite'
     else if (e.code === 'KeyK') modeVision = !modeVision
     else if (e.code === 'KeyP') basculerPause()
     else if (e.code === 'KeyO') pip.hidden = !pip.hidden || !vision.video
@@ -2249,7 +2340,7 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
       j.cam.updateProjectionMatrix()
       renderer.setViewport(x, 0, w, H)
       renderer.setScissor(x, 0, w, H)
-      renderer.render(scene, j.cam)
+      vueDedans(j, true); renderer.render(scene, j.cam); vueDedans(j, false)
     }
     if (retroActif && !deux) dessinerRetro(joueurs[0], L, H)
   })
@@ -2300,7 +2391,7 @@ function rendreCine(j, L, H, dt) {
   projSoleil.copy(j.cam.position).addScaledVector(soleilDir, 500).project(j.cam)
   cine.mat.uniforms.soleil.value.set(projSoleil.z < 1 ? projSoleil.x * 0.5 + 0.5 : 0.5, projSoleil.z < 1 ? projSoleil.y * 0.5 + 0.5 : 2)
   Object.assign(cine.mat.uniforms, {}); cine.mat.uniforms.flou.value = cine.flou; cine.mat.uniforms.pixel.value.set(1 / L, 1 / H); cine.mat.uniforms.image.value = cine.cible.texture
-  renderer.setScissorTest(false); renderer.setRenderTarget(cine.cible); renderer.setViewport(0, 0, L, H); renderer.render(scene, j.cam)
+  renderer.setScissorTest(false); renderer.setRenderTarget(cine.cible); renderer.setViewport(0, 0, L, H); vueDedans(j, true); renderer.render(scene, j.cam); vueDedans(j, false)
   renderer.setRenderTarget(null); renderer.setViewport(0, 0, L, H); renderer.render(cine.scene, cine.cam)
 }
 

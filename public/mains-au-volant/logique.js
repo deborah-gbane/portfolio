@@ -283,7 +283,7 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
   // Rond-point (virage le plus serré) : panneau, puis feu tricolore à l'entrée
   const rp = rondPoint(piste)
   if (a('giratoire')) panneaux.push({ type: 'giratoire', i: (rp.entree - 14 + n) % n })
-  const feux = a('feu') ? [rp.entree / n, 0.22, 0.6].map((f, k) => (k === 0 ? (panneaux.push({ type: 'feu', i: rp.entree, decalage: 0, rondPoint: true }), rp.entree) : placer('feu', f, { decalage: k * 5 }))) : []
+  const feux = a('feu') ? [rp.entree / n, 0.22, 0.6].map((f, k) => (k === 0 ? (panneaux.push({ type: 'feu', i: rp.entree, decalage: 0, rondPoint: true }), rp.entree) : placer('feu', f, { decalage: k * 5, passage: k === 1 }))) : []
   const dos = a('ralentisseur') ? placer('ralentisseur', 0.6) : -1e9
   const police = a('police') ? placer('police', 0.09) : -1e9 // tôt dans le tour : on le croise vite
   if (a('infos')) {

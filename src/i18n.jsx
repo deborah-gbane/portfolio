@@ -63,6 +63,9 @@ export const UI = {
   "loader.init": { fr: "Initialisation du modèle", en: "Initialising model" },
   "loader.training": { fr: "Entraînement — epoch", en: "Training — epoch" },
 
+  "hero.dispo": { fr: "Disponible pour un emploi", en: "Available for a job" },
+  "hero.statut": { fr: "Data Scientist & IA · stagiaire chez Orange Côte d'Ivoire", en: "Data Scientist & AI · intern at Orange Côte d'Ivoire" },
+  "hero.moncv": { fr: "Mon CV", en: "My résumé" },
   "hero.role": { fr: "Data Science & Intelligence Artificielle", en: "Data Science & Artificial Intelligence" },
   "hero.roleEm": { fr: "· du jeu de données au modèle en production", en: "· from raw data to models in production" },
   "hero.abstract": { fr: "Résumé", en: "Abstract" },
@@ -83,7 +86,8 @@ export const UI = {
 
   "projects.title": { fr: "Projets", en: "Projects" },
   "projects.note": { fr: "Douze projets en machine learning, NLP, vision et applications web, de la donnée brute jusqu'au produit en ligne.", en: "Twelve projects in machine learning, NLP, computer vision and web apps, from raw data to a live product." },
-  "projects.pick": { fr: "Cliquez sur un projet pour lire son étude de cas.", en: "Click a project to read its case study." },
+  "skills.usedIn": { fr: "Utilisé dans :", en: "Used in:" },
+  "projects.star": { fr: "Projet phare", en: "Featured" },
   "projects.result": { fr: "Résultat clé", en: "Key outcome" },
   "projects.demo": { fr: "Voir la démo en ligne", en: "Open the live demo" },
   "projects.shot": { fr: "Capture de l'application réelle.", en: "Screenshot of the actual application." },
