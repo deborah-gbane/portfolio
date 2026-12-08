@@ -2917,7 +2917,8 @@ $('#mode-auto').onchange = $('#mode-course').onchange = $('#mode-creneau').oncha
 // Le jeu à plusieurs a besoin de serveur.py (/salle) ; en ligne (site statique), on l'explique au lieu de le proposer.
 const serveurSalles = fetch(api('adresse')).then((r) => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false) // un site statique renvoie une page HTML
 serveurSalles.then((ok) => {
-  if (!ok) $('#distance-bloc').innerHTML = '<legend>🌐 Jouer à plusieurs</legend><p style="font-size:14px;margin:0">Le jeu à plusieurs (salle, invitation, départ commun) se lance en local sur le même Wi-Fi : <code>python3 serveur.py --reseau</code>.</p>'
+  const bloc = $('#distance-bloc') // absent si la course a déjà démarré (menu retiré)
+  if (!ok && bloc) bloc.innerHTML = '<legend>🌐 Jouer à plusieurs</legend><p style="font-size:14px;margin:0">Le jeu à plusieurs (salle, invitation, départ commun) se lance en local sur le même Wi-Fi : <code>python3 serveur.py --reseau</code>.</p>'
 })
 // Lien d'invitation ?salle=CODE : on arrive directement dans le salon (avec ?joueurs=1 : directement en course, pour les tests).
 if (params.has('joueurs')) demarrer(1, nettoyerCode(params.get('salle') || ''))
