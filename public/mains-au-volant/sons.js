@@ -37,18 +37,6 @@ export function majMoteur(kmh, gaz, cat = 'B') {
   moteur.g.gain.setTargetAtTime(0.05 + gaz * 0.08, t, 0.1)
 }
 
-/** Voix du moniteur (synthèse vocale du navigateur, en français). Coupée avec le son. Une phrase remplace la précédente. */
-let derniereVoix = ''
-export function dire(texte) {
-  if (!son.actif || !('speechSynthesis' in window) || !texte || texte === derniereVoix) return
-  derniereVoix = texte
-  const propre = texte.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, '').replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim() // sans émojis ni parenthèses
-  if (!propre) return
-  speechSynthesis.cancel()
-  const u = new SpeechSynthesisUtterance(propre); u.lang = 'fr-FR'; u.rate = 1.08
-  speechSynthesis.speak(u)
-}
-
 let pneus = null
 /** Freinage : souffle des pneus (bruit filtré) selon la force du frein (0-1) et la vitesse. */
 export function majFreinSon(frein, kmh) {

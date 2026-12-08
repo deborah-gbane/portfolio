@@ -5,7 +5,7 @@ import {
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
-import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, dire, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
+import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
 import { typeFaute, ajouterExamen, lireHistorique, resumer, svgBarres, svgCourbe, tableau, TYPES_FAUTES } from './bilan.js'
 import { tirerQuiz, noterQuiz, lireQuiz, REUSSITE_QUIZ, QUESTIONS_PAR_QUIZ } from './quiz.js'
 import { ReseauGestes, normaliser, separer, evaluer, GESTES_IA, NOMS_GESTES } from './reseau.js'
@@ -1705,7 +1705,8 @@ function majJoueur(j, cv, dt) {
   // Piétons : on ne passe pas au travers ; les toucher arrête la voiture net (faute du moniteur).
   let pietonTouche = false
   const contact = collisionVehicule(pietons.map((p) => { const [x, z] = positionPieton(p, tempsJeu); return { x, z, r: 0.4 } }), v)
-  if (contact) { pietonTouche = true; v.x += contact.nx * contact.enfoncement; v.z += contact.nz * contact.enfoncement; v.vx = 0; v.vz = 0; j.secousse = 0.6 }
+  // Faute seulement si la voiture roulait : un piéton qui marche contre une voiture arrêtée n'est pas une faute du conducteur.
+  if (contact) { pietonTouche = Math.abs(vLong(v)) * 3.6 > 5; v.x += contact.nx * contact.enfoncement; v.z += contact.nz * contact.enfoncement; v.vx = 0; v.vz = 0; j.secousse = 0.6 }
 
   // Chauffard à contresens : il fonce sur toi, à toi de l'esquiver.
   let attaque = null, procheEnFace = false
@@ -1745,7 +1746,6 @@ function majJoueur(j, cv, dt) {
     const fautes = m.maj({ i, kmh, surPiste, obstacle, t: tempsJeu, accident: attaque === 'choc', decor: !!choc, pieton: pietonTouche, ceinture: j.ceinture, chocTaxi, tropPres }, dt)
     if (fautes.length) {
       j.hud.alerte.textContent = `✗ ${fautes.at(-1).texte}  (−${fautes.at(-1).retrait} pt)`
-      if (j.num === 0) dire(`Faute : ${fautes.at(-1).texte}`)
       j.messageJusqua = performance.now() + 3500
       if (fautes.some((f) => f.texte.includes('radar'))) { flash(); declic() }
     } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? 'Permis perdu ! Touche N pour recommencer.' : ''
@@ -1776,7 +1776,6 @@ function majJoueur(j, cv, dt) {
       : obst && (!prochain || devant(obst) < devant(prochain)) ? `Moniteur : ${CONSEILS_OBSTACLES[obst.type]}`
       : prochain?.type === 'feu' ? `Moniteur : ${conseilFeu(etatFeu(tempsJeu + (prochain.decalage ?? 0)))}${prochain.pietons ? ' 🚶🏾 Passage piéton juste après : au rouge, les piétons traversent.' : ''}`
       : prochain ? `Moniteur : ${EXPLICATIONS[prochain.type](prochain)}` : ''
-    if (j.num === 0) dire(j.hud.conseil.textContent.replace('Moniteur : ', '')) // le moniteur parle (une fois par nouveau conseil)
     j.hud.limite.textContent = m.limiteA(i)
     j.hud.score.textContent = `PERMIS ${m.points}/${POINTS_PERMIS}  ·  fautes ${m.fautes.length}`
   }
@@ -1961,21 +1960,21 @@ function majVision(joueurs) {
 /* Tutoriel du premier départ : chaque geste est montré et tenu ½ s avant de rouler (le jeu est en pause). */
 const CLE_TUTO = 'mains-au-volant-tuto'
 const TUTO = [
-  ['✊ Montre un poing\nC’est l’accélérateur.', (g) => g.includes('poing') && !g.includes('ouverte')],
-  ['✋✋ Ouvre les deux mains\nC’est le frein. À l’arrêt, garde-les ouvertes 1 s pour reculer.', (g) => g.filter((x) => x === 'ouverte').length >= Math.min(2, g.length) && g.length > 0],
-  ['✋ + ✊ Une main ouverte, l’autre en poing\nTu ralentis doucement.', (g) => g.includes('ouverte') && g.includes('poing')],
-  ['🎡 Mets tes deux mains comme sur un volant\net penche-les à gauche ou à droite.', (g, c) => g.length && Math.abs(c.volant) > 0.45],
-  ['🤟 Lève 3 doigts\nCeinture en auto-école, nitro en course.', (g) => g.includes('trois')],
+  ['Montre un poing (main fermée)\nC’est l’accélérateur.', (g) => g.includes('poing') && !g.includes('ouverte')],
+  ['Ouvre les deux mains\nC’est le frein. À l’arrêt, garde-les ouvertes 1 s pour reculer.', (g) => g.filter((x) => x === 'ouverte').length >= Math.min(2, g.length) && g.length > 0],
+  ['Une main ouverte, l’autre en poing\nTu ralentis doucement.', (g) => g.includes('ouverte') && g.includes('poing')],
+  ['Mets tes deux mains comme sur un volant\net penche-les à gauche ou à droite.', (g, c) => g.length && Math.abs(c.volant) > 0.45],
+  ['Lève 3 doigts\nCeinture en auto-école, nitro en course.', (g) => g.includes('trois')],
 ]
 const tuto = { etape: -1, tenu: 0 }
-function finirTuto() { tuto.etape = -1; $('#tuto').hidden = true; localStorage.setItem(CLE_TUTO, 'fait'); enPause = false; message('Bravo, tu connais les gestes ! Bonne route 🚗', 3000); dire('Bravo, tu connais les gestes. Bonne route !') }
+function finirTuto() { tuto.etape = -1; $('#tuto').hidden = true; localStorage.setItem(CLE_TUTO, 'fait'); enPause = false; message('Bravo, tu connais les gestes ! Bonne route.', 3000) }
 function majTuto(dt, possible) {
   if (tuto.etape < 0) {
     if (!possible || !vision.pret || tempsJeu < 4 || localStorage.getItem(CLE_TUTO) || tuto.vu) return // après l'arrivée de la caméra
     tuto.vu = true; tuto.etape = 0; tuto.tenu = 0; enPause = true; $('#tuto').hidden = false
   }
   const [texte, ok] = TUTO[tuto.etape], c = vision.commandes[0] ?? commandesVides()
-  if ($('#tuto-texte').textContent !== texte) { $('#tuto-texte').textContent = texte; $('#tuto-etape').textContent = `geste ${tuto.etape + 1}/${TUTO.length}`; dire(texte.replace('\n', '. ')) }
+  if ($('#tuto-texte').textContent !== texte) { $('#tuto-texte').textContent = texte; $('#tuto-etape').textContent = `geste ${tuto.etape + 1}/${TUTO.length}` }
   tuto.tenu = ok(c.gestes, c) ? tuto.tenu + dt : Math.max(0, tuto.tenu - dt)
   $('#tuto-progres').style.width = `${Math.min(100, (tuto.tenu / 0.6) * 100)}%`
   if (tuto.tenu >= 0.6) { tuto.etape++; tuto.tenu = 0; if (tuto.etape >= TUTO.length) finirTuto() }
@@ -1985,13 +1984,13 @@ $('#tuto-passer').onclick = finirTuto
 function actionDesGestes(g) {
   const nb = (x) => g.filter((y) => y === x).length
   if (!g.length) return 'Aucune main : roue libre'
-  if (nb('ouverte') >= 2 || (g.length === 1 && nb('ouverte'))) return '✋✋ FREIN (à l’arrêt : recule)'
-  if (nb('ouverte')) return '✋✊ RALENTIR'
-  if (nb('trois')) return autoEcole ? '🤟 CEINTURE' : '🤟 NITRO'
-  if (nb('deux')) return '✌️ FREIN À MAIN'
-  if (g.every((x) => x === 'pouce_haut')) return '👍 MARCHE AVANT'
-  if (g.every((x) => x === 'pouce_bas')) return '👎 MARCHE ARRIÈRE'
-  if (nb('poing')) return nb('poing') === g.length ? '✊ ACCÉLÈRE' : '✊ accélère (moitié)'
+  if (nb('ouverte') >= 2 || (g.length === 1 && nb('ouverte'))) return 'FREIN (à l’arrêt : recule)'
+  if (nb('ouverte')) return 'RALENTIR'
+  if (nb('trois')) return autoEcole ? 'CEINTURE' : 'NITRO'
+  if (nb('deux')) return 'FREIN À MAIN'
+  if (g.every((x) => x === 'pouce_haut')) return 'MARCHE AVANT'
+  if (g.every((x) => x === 'pouce_bas')) return 'MARCHE ARRIÈRE'
+  if (nb('poing')) return nb('poing') === g.length ? 'ACCÉLÈRE' : 'accélère (moitié)'
   return '… geste pas reconnu'
 }
 
@@ -2001,8 +2000,6 @@ function dessinerPip(video, dessin, joueurs, groupes) {
   for (const [p, geste] of dessin) {
     ctx.strokeStyle = '#50dc78'; ctx.lineWidth = 2
     for (const [a, b] of LIAISONS) { ctx.beginPath(); ctx.moveTo(p[a][0] * w, p[a][1] * h); ctx.lineTo(p[b][0] * w, p[b][1] * h); ctx.stroke() }
-    ctx.font = '40px system-ui'; ctx.textAlign = 'center' // gros pictogramme du geste compris, sous le poignet
-    ctx.fillText(NOMS_GESTES[geste]?.split(' ')[0] ?? '?', p[0][0] * w, Math.min(h - 40, p[0][1] * h + 44)); ctx.textAlign = 'start'
   }
   if (joueurs === 1) { // ce que la voiture va faire, en clair
     const action = actionDesGestes(dessin.map(([, g]) => g))
