@@ -186,8 +186,8 @@ export function calculerCommandes(mains, gestes) {
   const n = mains.length
   const nb = (g) => gestes.filter((x) => x === g).length
   c.gaz = gestes.includes('ouverte') ? 0 : nb('poing') / n
-  // Frein : 2 mains ouvertes = freinage fort, 1 seule = freinage moyen (déjà efficace)
-  c.frein = nb('ouverte') === 0 ? 0 : nb('ouverte') >= 2 || n === 1 ? 1 : 0.7
+  // 2 mains ouvertes = freinage fort ; 1 ouverte sur 2 = ralentir doucement ; une seule main visible et ouverte = frein
+  c.frein = nb('ouverte') === 0 ? 0 : nb('ouverte') >= 2 || n === 1 ? 1 : 0.35
   c.freinMain = gestes.includes('deux')
   c.nitro = gestes.includes('trois')
   if (gestes.every((g) => g === 'pouce_haut')) c.rapport = 'D'
@@ -356,7 +356,7 @@ export const EXPLICATIONS = {
   virage_droite: () => 'Virage dangereux à droite : ralentis avant le virage, pas dedans.',
   virage_gauche: () => 'Virage dangereux à gauche : ralentis avant le virage, pas dedans.',
   peage: () => 'Péage : arrête-toi à la barrière pour payer, elle se lève, puis repars. Ensuite, le pont.',
-  chaussee: () => 'Chaussée déformée : des nids-de-poule sur les deux voies. Ralentis et slalome entre les trous.',
+  chaussee: () => 'Chaussée déformée : des nids-de-poule sur les deux voies. Ralentis à 30 km/h maximum : les trous secouent mais ne coûtent rien si tu roules doucement.',
   bus_scolaire: () => 'Bus scolaire arrêté : des enfants peuvent surgir devant le bus. Passe à 30 km/h maximum, en t’écartant.',
 }
 
@@ -569,7 +569,11 @@ export class Moniteur {
     this.etaitSurPiste = surPiste
     if (decor && !this.decorTouche) nouvelles.push(this.faute('Choc contre le décor : reste sur la route', 2))
     this.decorTouche = decor
-    if (obstacle && obstacle !== this.obstacleTouche) nouvelles.push(this.faute(FAUTES_OBSTACLES[obstacle.type] ?? 'Obstacle percuté', obstacle.type === 'vache' ? 2 : 1))
+    // Route abîmée : les trous couvrent toute la largeur, on ne peut pas tous les éviter. La règle est de RALENTIR :
+    // une seule faute par passage, et seulement au-dessus de 30 km/h.
+    if (obstacle?.abime) {
+      if (obstacle !== this.obstacleTouche && kmh > 30 && !(t - (this.tAbime ?? -1e9) < 15)) { this.tAbime = t; nouvelles.push(this.faute('Route abîmée : il fallait ralentir (30 km/h max)', 1)) }
+    } else if (obstacle && obstacle !== this.obstacleTouche) nouvelles.push(this.faute(FAUTES_OBSTACLES[obstacle.type] ?? 'Obstacle percuté', obstacle.type === 'vache' ? 2 : 1))
     if (pieton && !this.pietonTouche) nouvelles.push(this.faute('Piéton renversé ! Il fallait t’arrêter', 6))
     this.pietonTouche = pieton
     this.obstacleTouche = obstacle // la même collision ne compte qu'une fois

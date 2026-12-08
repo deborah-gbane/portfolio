@@ -37,6 +37,24 @@ export function majMoteur(kmh, gaz, cat = 'B') {
   moteur.g.gain.setTargetAtTime(0.05 + gaz * 0.08, t, 0.1)
 }
 
+let pneus = null
+/** Freinage : souffle des pneus (bruit filtré) selon la force du frein (0-1) et la vitesse. */
+export function majFreinSon(frein, kmh) {
+  if (!ac) return
+  if (!pneus) {
+    const tampon = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = tampon.getChannelData(0)
+    for (let k = 0; k < d.length; k++) d[k] = Math.random() * 2 - 1
+    const src = ac.createBufferSource(); src.buffer = tampon; src.loop = true
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.8
+    const g = ac.createGain(); g.gain.value = 0
+    src.connect(f); f.connect(g); g.connect(sortie); src.start()
+    pneus = { g, f }
+  }
+  const t = ac.currentTime, fort = frein * Math.min(kmh / 50, 1) // à l'arrêt, plus de bruit
+  pneus.f.frequency.setTargetAtTime(700 + fort * 1500, t, 0.1) // freinage fort : plus aigu, ça crisse
+  pneus.g.gain.setTargetAtTime(fort * 0.12, t, 0.08)
+}
+
 function bip(freq, duree, { type = 'square', volume = 0.15, glisse = null, debut = 0 } = {}) {
   if (!ac) return
   const t = ac.currentTime + debut, o = ac.createOscillator(), g = ac.createGain()

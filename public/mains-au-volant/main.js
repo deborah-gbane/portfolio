@@ -5,7 +5,7 @@ import {
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
-import { son, demarrerSon, basculerSon, majMoteur, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
+import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
 import { typeFaute, ajouterExamen, lireHistorique, resumer, svgBarres, svgCourbe, tableau, TYPES_FAUTES } from './bilan.js'
 import { tirerQuiz, noterQuiz, lireQuiz, REUSSITE_QUIZ, QUESTIONS_PAR_QUIZ } from './quiz.js'
 import { ReseauGestes, normaliser, separer, evaluer, GESTES_IA, NOMS_GESTES } from './reseau.js'
@@ -1027,9 +1027,10 @@ for (const o of parcours.obstacles) {
   g.rotation.y = -Math.atan2(s[0] - P[o.i][0], s[1] - P[o.i][1]) // aligné sur la route (x local = travers)
   if (o.type === 'cones') {
     for (const dx of [-1.4, 0, 1.4]) {
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12), coneMat)
-      c.position.set(dx, 0.45, 0)
-      g.add(c)
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.33, 0.85, 16), coneMat); c.position.set(dx, 0.5, 0)
+      const bande = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, 0.16, 16), blancMat); bande.position.set(dx, 0.55, 0) // bande réfléchissante
+      const socle = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.7), poteauMat); socle.position.set(dx, 0.04, 0)
+      g.add(c, bande, socle)
     }
   } else if (o.type === 'voiture_panne') { // capot levé, warnings, triangle 8 m avant
     const car = voiture3d('#8d99a6')
@@ -1038,12 +1039,17 @@ for (const o of parcours.obstacles) {
     const tri = new THREE.Sprite(new THREE.SpriteMaterial({ map: textureTriangle() }))
     tri.scale.set(0.9, 0.9, 1); tri.position.set(0, 0.45, -8)
     g.add(tri)
-  } else if (o.type === 'nid') { // trou sombre dans l'asphalte
-    const trou = new THREE.Mesh(new THREE.CircleGeometry(1.1, 16), new THREE.MeshLambertMaterial({ color: '#141414' }))
-    trou.rotation.x = -Math.PI / 2; trou.position.y = 0.045; trou.scale.set(1, 0.7, 1)
-    const bord = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 16), new THREE.MeshLambertMaterial({ color: '#5a5650' }))
-    bord.rotation.x = -Math.PI / 2; bord.position.y = 0.04; bord.scale.set(1, 0.7, 1)
-    g.add(trou, bord)
+  } else if (o.type === 'nid') { // nid-de-poule bien visible : bord d'asphalte cassé clair, trou profond, gravats, flaque
+    const plat = (geo, couleur, y) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: couleur })); m.rotation.x = -Math.PI / 2; m.position.y = y; m.scale.set(1, 0.75, 1); g.add(m); return m }
+    plat(new THREE.CircleGeometry(1.75, 9), '#8f877a', 0.035) // auréole d'asphalte cassé, plus claire que la route
+    plat(new THREE.RingGeometry(1.15, 1.45, 9), '#c9bfae', 0.045) // arête claire du bord
+    plat(new THREE.CircleGeometry(1.15, 9), '#050505', 0.05) // fond du trou
+    plat(new THREE.CircleGeometry(0.55, 12), '#3d5a6e', 0.055).material = new THREE.MeshStandardMaterial({ color: '#4a6a80', roughness: 0.05, metalness: 0.3 }) // flaque qui brille
+    for (let k = 0; k < 6; k++) { // gravats sur le bord
+      const a = (k / 6) * Math.PI * 2 + hasard(), r = 1.35 + hasard() * 0.4
+      const caillou = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1 + hasard() * 0.08), new THREE.MeshLambertMaterial({ color: '#7a7266' }))
+      caillou.position.set(Math.cos(a) * r, 0.08, Math.sin(a) * r * 0.75); g.add(caillou)
+    }
   } else if (o.type === 'vache') { // vache blanche tachetée, en travers de la route
     const blanc = new THREE.MeshLambertMaterial({ color: '#f1ece4' }), noir = new THREE.MeshLambertMaterial({ color: '#2a2522' })
     const vache = new THREE.Group()
@@ -1061,7 +1067,8 @@ for (const o of parcours.obstacles) {
       b.position.set(-1.6 + k * 0.8, 0.9, 0)
       g.add(b)
     }
-    for (const dx of [-1.6, 1.6]) { const pied = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.9, 0.12), poteauMat); pied.position.set(dx, 0.45, 0); g.add(pied) }
+    for (const dx of [-1.6, 1.6]) for (const dz of [-0.25, 0.25]) { const pied = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 0.08), poteauMat); pied.position.set(dx, 0.48, dz * 0.6); pied.rotation.x = dz * 0.9; g.add(pied) } // pieds en V
+    for (const dx of [-1.6, 1.6]) { const lampe = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffb000' })); lampe.position.set(dx, 1.3, 0); g.add(lampe) } // lampes de chantier
   }
   scene.add(g)
 }
@@ -1287,6 +1294,13 @@ function vehicule3d(cat, couleur) {
     parent.add(w); return w
   }
   g.userData.avant = []; g.userData.feuxStop = []
+  // Pièce au profil latéral arrondi : points [z, y] du contour vu de côté, extrudée sur la largeur (bords biseautés).
+  const profil = (parent, larg, pts, arrondi, m) => {
+    const f = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y)))
+    const geo = new THREE.ExtrudeGeometry(f, { depth: Math.max(0.01, larg - 2 * arrondi), bevelEnabled: arrondi > 0, bevelSize: arrondi, bevelThickness: arrondi, bevelSegments: 3, curveSegments: 4 })
+    geo.rotateY(-Math.PI / 2); geo.translate(larg / 2 - arrondi, 0, 0) // la forme est dessinée en (z, y) : on la couche dans le bon sens
+    const o = new THREE.Mesh(geo, m); o.castShadow = true; parent.add(o); return o
+  }
   if (cat === 'A') { // moto sportive + pilote casqué ; le « corps » se penche dans les virages
     const corps = new THREE.Group(); g.add(corps); g.userData.corps = corps
     const ajoute = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); corps.add(o); return o }
@@ -1338,22 +1352,47 @@ function vehicule3d(cat, couleur) {
     ajoute(new THREE.SphereGeometry(0.172, 16, 8, -0.95, 1.9, 1.05, 0.62).scale(1, 1, 1.12), vitre, 0, 1.5, 0.15)
     ajoute(new THREE.BoxGeometry(0.02, 0.05, 0.36), mat('#ffffff'), 0, 1.67, 0.12) // liseré blanc
     casque.castShadow = true
-    } else if (cat === 'C') { // camion : cabine + remorque bâchée, 6 roues
-    boite(g, 2.3, 2.1, 1.8, 0, 1.5, 2.9, peinture) // cabine
-    boite(g, 2.1, 0.8, 0.06, 0, 1.95, 3.81, vitre) // pare-brise
-    boite(g, 2.4, 2.8, 6.2, 0, 2.0, -1.2, mat('#e9e4d8')) // remorque
-    boite(g, 2.42, 0.25, 6.2, 0, 1.2, -1.2, peinture) // bande
-    boite(g, 2.2, 0.4, 8.4, 0, 0.6, 0, noir) // châssis
-    for (const x of [-0.8, 0.8]) { boite(g, 0.3, 0.2, 0.06, x, 0.95, 3.82, lumiere('#fff6d8')); const st = boite(g, 0.3, 0.2, 0.06, x, 0.9, -4.32, lumiere('#e0101a')); g.userData.feuxStop.push(st.material) }
-    for (const z of [2.6, -2.2, -3.4]) for (const x of [-1.05, 1.05]) { const w = roue(g, 0.5, 0.35, x, 0.5, z); if (z > 0) g.userData.avant.push(w) }
-  } else { // D : bus, bandeau de vitres, porte
-    boite(g, 2.5, 2.9, 10.5, 0, 1.85, 0, peinture)
-    for (const x of [-1.26, 1.26]) boite(g, 0.04, 0.9, 9.2, x, 2.45, -0.3, vitre)
-    boite(g, 2.3, 1.3, 0.06, 0, 2.3, 5.26, vitre) // pare-brise
-    boite(g, 0.05, 2.1, 1.1, 1.27, 1.45, 3.9, vitre) // porte
-    boite(g, 2.52, 0.3, 10.52, 0, 0.75, 0, mat('#f4f4f4'))
-    for (const x of [-0.85, 0.85]) { boite(g, 0.35, 0.2, 0.06, x, 0.9, 5.27, lumiere('#fff6d8')); const st = boite(g, 0.3, 0.25, 0.06, x, 1.1, -5.27, lumiere('#e0101a')); g.userData.feuxStop.push(st.material) }
-    for (const z of [3.6, -3.4]) for (const x of [-1.1, 1.1]) { const w = roue(g, 0.55, 0.35, x, 0.55, z); if (z > 0) g.userData.avant.push(w) }
+    } else if (cat === 'C') { // camion porteur : cabine arrondie, calandre, réservoirs, caisse bâchée, roues jumelées
+    boite(g, 2.2, 0.35, 8.3, 0, 0.75, -0.1, noir) // châssis
+    profil(g, 2.36, [[4.1, 0.75], [4.15, 2.2], [3.9, 3.35], [2.25, 3.45], [2.25, 0.75]], 0.22, peinture) // cabine
+    profil(g, 2.38, [[4.33, 2.3], [4.12, 3.2], [3.85, 3.25], [4.05, 2.3]], 0.05, vitre) // pare-brise incliné
+    for (const x of [-1.19, 1.19]) boite(g, 0.03, 0.75, 1.0, x, 2.75, 3.3, vitre) // vitres latérales
+    boite(g, 2.3, 0.18, 1.7, 0, 3.55, 3.2, peinture) // casquette pare-soleil
+    profil(g, 2.2, [[3.4, 3.45], [2.3, 3.45], [2.3, 4.2], [2.6, 4.2]], 0.15, mat('#d9dde2')) // déflecteur de toit
+    boite(g, 1.5, 0.95, 0.06, 0, 1.55, 4.36, chrome) // calandre
+    for (let k = 0; k < 5; k++) boite(g, 1.4, 0.05, 0.03, 0, 1.18 + k * 0.18, 4.4, noir)
+    boite(g, 2.4, 0.3, 0.25, 0, 0.75, 4.32, mat('#2a2d33')) // pare-chocs
+    for (const x of [-0.85, 0.85]) boite(g, 0.42, 0.2, 0.05, x, 1.0, 4.4, lumiere('#fff6d8')) // phares
+    for (const x of [-1, 1]) { boite(g, 0.05, 0.08, 0.55, x * 1.3, 2.9, 3.9, noir); boite(g, 0.06, 0.5, 0.18, x * 1.55, 2.75, 4.1, noir) } // rétroviseurs sur bras
+    for (const x of [-1.0, 1.0]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.2, 16).rotateX(Math.PI / 2), chrome); r.position.set(x, 0.85, 1.4); g.add(r) } // réservoirs
+    profil(g, 2.5, [[1.95, 1.0], [1.95, 4.05], [-4.15, 4.05], [-4.15, 1.0]], 0.12, mat('#eae6dc', { roughness: 0.8 })) // caisse bâchée
+    for (let z = 1.6; z > -4.2; z -= 1.15) for (const x of [-1.27, 1.27]) boite(g, 0.03, 2.9, 0.06, x, 2.55, z, mat('#c9c3b5')) // nervures
+    for (const x of [-1.27, 1.27]) boite(g, 0.03, 0.3, 6.0, x, 1.25, -1.1, peinture) // bande de couleur
+    boite(g, 0.04, 2.8, 0.03, 0, 2.55, -4.29, mat('#9b968a')) // séparation des portes arrière
+    for (const x of [-0.9, 0.9]) { const st = boite(g, 0.32, 0.18, 0.06, x, 0.95, -4.3, lumiere('#e0101a')); g.userData.feuxStop.push(st.material); boite(g, 0.5, 0.5, 0.03, x, 0.55, -3.85, noir) } // feux + bavettes
+    for (const [z, jumelle] of [[3.0, false], [-2.25, true], [-3.35, true]]) for (const x of [-1, 1]) {
+      const w = roue(g, 0.52, jumelle ? 0.55 : 0.34, x * (jumelle ? 0.98 : 1.05), 0.52, z); if (!jumelle) g.userData.avant.push(w)
+      profil(g, 0.2, [[z + 0.7, 0.9], [z + 0.6, 1.15], [z - 0.6, 1.15], [z - 0.7, 0.9]], 0.02, noir).position.x = x * 1.1 // garde-boue
+    }
+  } else { // D : autobus urbain, profil arrondi, bandeau de vitres avec montants, portes vitrées, girouette lumineuse
+    profil(g, 2.5, [[5.4, 0.45], [5.45, 2.4], [5.2, 3.2], [-5.25, 3.2], [-5.4, 3.0], [-5.4, 0.45]], 0.3, peinture) // caisse
+    boite(g, 2.54, 0.4, 10.6, 0, 0.6, 0, mat('#2a2d33')) // jupe basse
+    profil(g, 2.52, [[5.8, 1.35], [5.78, 2.42], [5.54, 3.05], [5.3, 3.05], [5.3, 1.35]], 0.05, vitre) // grand pare-brise
+    boite(g, 1.6, 0.24, 0.05, 0, 2.86, 5.68, lumiere('#ffb020')) // girouette (destination)
+    for (const x of [-1.27, 1.27]) {
+      boite(g, 0.03, 1.0, 9.4, x, 2.35, -0.45, vitre) // bandeau de vitres
+      for (let z = 4.2; z > -5; z -= 1.35) boite(g, 0.04, 1.0, 0.1, x * 1.005, 2.35, z, peinture) // montants
+      boite(g, 0.03, 0.12, 10.4, x, 1.55, 0, mat('#f4f4f4')) // filet blanc
+    }
+    for (const z of [4.35, 0.2]) { boite(g, 0.05, 2.3, 1.15, 1.27, 1.65, z, vitre); boite(g, 0.06, 2.3, 0.05, 1.28, 1.65, z, chrome) } // portes doubles
+    profil(g, 1.6, [[1.4, 3.2], [1.3, 3.55], [-1.6, 3.55], [-1.7, 3.2]], 0.1, mat('#d9dde2')) // clim sur le toit
+    for (const x of [-0.85, 0.85]) { boite(g, 0.4, 0.18, 0.05, x, 0.95, 5.73, lumiere('#fff6d8')); const st = boite(g, 0.3, 0.4, 0.06, x, 1.3, -5.72, lumiere('#e0101a')); g.userData.feuxStop.push(st.material) }
+    boite(g, 1.4, 0.7, 0.04, 0, 2.5, -5.71, vitre) // lunette arrière
+    for (const x of [-1, 1]) { boite(g, 0.05, 0.06, 0.6, x * 1.25, 3.0, 5.7, noir); boite(g, 0.05, 0.45, 0.16, x * 1.25, 2.7, 6.05, noir) } // rétroviseurs « antennes »
+    for (const z of [3.7, -3.2]) for (const x of [-1, 1]) {
+      const w = roue(g, 0.55, 0.36, x * 1.08, 0.55, z); if (z > 0) g.userData.avant.push(w)
+      boite(g, 0.05, 0.9, 1.4, x * 1.265, 0.75, z, noir) // passage de roue
+    }
   }
   const ombre = new THREE.Mesh(new THREE.PlaneGeometry(cat === 'A' ? 0.9 : 2.6, cat === 'A' ? 2.2 : cat === 'C' ? 8.8 : 10.8), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.3 }))
   ombre.rotation.x = -Math.PI / 2; ombre.position.y = 0.03; g.add(ombre)
@@ -1517,11 +1556,26 @@ function majJoueur(j, cv, dt) {
   const c = { volant: cl.volant || cv.volant, gaz: Math.max(cl.gaz, cv.gaz), frein: Math.max(cl.frein, cv.frein),
     freinMain: cl.freinMain || cv.freinMain, nitro: (cl.nitro || cv.nitro) && !autoEcole }
   if (cv.rapport && Math.abs(vLong(v)) < 4) v.rapport = cv.rapport
+  // Ceinture aux gestes : en auto-école le nitro est coupé, donc 3 doigts tendus gardés ½ s l'attachent.
+  if (autoEcole && cv.nitro && !j.ceinture) { j.ceintureDepuis ??= performance.now(); if (performance.now() - j.ceintureDepuis > 500) basculerCeinture(j, true) }
+  else j.ceintureDepuis = null
 
   const [i, dist] = piste.plusProche(v.x, v.z)
   const surPiste = dist < W + 1.6
   const kmhAvant = Math.abs(vLong(v) * 3.6)
   if (j.freinBouton) c.frein = 1
+  // Reculer sans geste de rapport (le pouce vers le bas est dur à faire après un accrochage) :
+  // arrêté, on garde le frein (mains ouvertes, ↓, bouton FREIN) → marche arrière, le frein fait reculer ;
+  // le gaz (poing, ↑) repart en avant. Le créneau garde ses rapports à la main (G / pouces).
+  if (!modeCreneau) {
+    const lent = Math.abs(vLong(v)) < 0.5
+    j.reculDepuis = lent && c.frein > 0.3 && !c.gaz && v.rapport === 'D' ? (j.reculDepuis ?? performance.now()) : null
+    if (j.reculDepuis && performance.now() - j.reculDepuis > 700) { j.reculDepuis = null; v.rapport = 'R'; j.hud.alerte.textContent = '↩ Marche arrière : garde les mains ouvertes pour reculer, ✊ pour repartir'; j.messageJusqua = performance.now() + 2500 }
+    if (v.rapport === 'R') {
+      if (c.gaz > 0) { if (Math.abs(vLong(v)) < 4) v.rapport = 'D'; else { c.frein = 1; c.gaz = 0 } } // on freine d'abord si on recule vite
+      else { c.gaz = c.frein; c.frein = 0 }
+    }
+  }
 
   // Régulateur : suit la limitation, se coupe dès qu'on freine.
   if (j.regulActif) {
@@ -1599,7 +1653,7 @@ function majJoueur(j, cv, dt) {
 
   // Chantier percuté : la voiture est freinée net (une fois par contact).
   const obstacle = obstacleTouche(piste, parcours.obstacles, v.x, v.z)
-  if (obstacle && obstacle !== j.dernierObstacle) { v.vx *= 0.25; v.vz *= 0.25 }
+  if (obstacle && obstacle !== j.dernierObstacle) { const f = obstacle.type === 'nid' ? 0.85 : 0.25; v.vx *= f; v.vz *= f; if (obstacle.type === 'nid') j.secousse = 0.4 } // un trou secoue, il ne bloque pas
   j.dernierObstacle = obstacle
   const kmh = Math.abs(vLong(v) * 3.6)
 
@@ -1717,7 +1771,7 @@ function majJoueur(j, cv, dt) {
       j.messageJusqua = performance.now() + 400
     }
     j.hud.conseil.textContent = tropPres ? '🚕 Moniteur : trop près du taxi ! Lâche le gaz et laisse 2 secondes d’écart (un poteau = « un… deux… »).'
-      : !j.ceinture && kmh > 3 ? `🔔 Moniteur : ${veh.equipement === 'casque' ? 'mets ton casque' : 'attache ta ceinture'} (bouton ou touche B) !`
+      : !j.ceinture && kmh > 3 ? `🔔 Moniteur : ${veh.equipement === 'casque' ? 'mets ton casque' : 'attache ta ceinture'} (3 doigts levés, bouton ou touche B) !`
       : obst && (!prochain || devant(obst) < devant(prochain)) ? `Moniteur : ${CONSEILS_OBSTACLES[obst.type]}`
       : prochain?.type === 'feu' ? `Moniteur : ${conseilFeu(etatFeu(tempsJeu + (prochain.decalage ?? 0)))}${prochain.pietons ? ' 🚶🏾 Passage piéton juste après : au rouge, les piétons traversent.' : ''}`
       : prochain ? `Moniteur : ${EXPLICATIONS[prochain.type](prochain)}` : ''
@@ -1773,6 +1827,7 @@ function majJoueur(j, cv, dt) {
   const clignote = Math.abs(c.volant) > 0.4 && vitesse(v) > 3
   if (j.num === 0) {
     majMoteur(kmh, c.gaz, categorie)
+    majFreinSon(c.frein, kmh)
     j.tCligno += dt
     if (clignote && j.tCligno > 0.4) { j.tCligno = 0; clignotant() }
   }
@@ -1827,6 +1882,19 @@ const pip = $('#pip'), ctx = pip.getContext('2d')
   if (memo) placer(Math.min(memo[0] * innerWidth, innerWidth - 100), Math.min(memo[1] * innerHeight, innerHeight - 100))
 }
 
+// Le suivi des mains (~17 Mo : moteur + modèle) se charge dès l'ouverture de la page, pendant le menu :
+// au départ de la course il est déjà prêt, on n'attend plus que la webcam.
+const detecteurPromis = (async () => {
+  const { FilesetResolver, HandLandmarker } = await import(`${MP}/vision_bundle.mjs`)
+  const fichiers = await FilesetResolver.forVisionTasks(`${MP}/wasm`)
+  // CPU : le délégué GPU peut se bloquer sans erreur sur certains Mac ; le CPU suffit pour du 640×480.
+  return HandLandmarker.createFromOptions(fichiers, {
+    baseOptions: { modelAssetPath: MODELE_MAIN, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2,
+    minHandDetectionConfidence: 0.6, minTrackingConfidence: 0.5,
+  })
+})()
+detecteurPromis.catch(() => {}) // l'erreur éventuelle s'affiche quand la course demande la webcam
+
 async function demarrerVision(joueurs) {
   vision.commandes = Array.from({ length: joueurs }, commandesVides)
   vision.lisses = Array.from({ length: joueurs }, commandesVides)
@@ -1842,16 +1910,10 @@ async function demarrerVision(joueurs) {
     vision.video = video
     pip.hidden = false
     message('')
-    vision.etape = 'Chargement de MediaPipe…'
-    const { FilesetResolver, HandLandmarker } = await import(`${MP}/vision_bundle.mjs`)
-    vision.etape = 'Chargement du moteur WebAssembly…'
-    const fichiers = await FilesetResolver.forVisionTasks(`${MP}/wasm`)
-    vision.etape = 'Chargement du modèle de main…'
-    // CPU : le délégué GPU peut se bloquer sans erreur sur certains Mac ; le CPU suffit pour du 640×480.
-    vision.detecteur = await HandLandmarker.createFromOptions(fichiers, {
-      baseOptions: { modelAssetPath: MODELE_MAIN, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2 * joueurs,
-      minHandDetectionConfidence: 0.6, minTrackingConfidence: 0.5,
-    })
+    vision.etape = 'Chargement du suivi des mains…'
+    const detecteur = await detecteurPromis
+    if (joueurs > 1) await detecteur.setOptions({ numHands: 2 * joueurs })
+    vision.detecteur = detecteur
     vision.actif = vision.pret = true
     message('')
   } catch (e) {
@@ -2094,12 +2156,19 @@ function message(texte, duree = 0) {
 }
 
 function aide(deux) {
-  return `COMMANDES – MAINS
-VOLANT      2 mains = volant, 1 main = inclinaison (max ${ANGLE_MAX_VOLANT}°)
-GAZ         poing (2 poings = plein, 1 = moitié)   FREIN aussi : ↓ / S / bouton 🛑
-FREIN       main(s) ouverte(s) : 2 = fort, 1 = moyen     ROUE LIBRE  pas de main
-MARCHE AV   2 pouces en haut    ARRIÈRE  2 pouces en bas
-FREIN À MAIN 2 doigts           NITRO  3 doigts
+  return `GUIDE DES MAINS (face à la caméra)
+TOURNER       2 mains = un volant : penche-les comme un vrai volant (1 main : penche-la, max ${ANGLE_MAX_VOLANT}°)
+ACCÉLÉRER     ✊ poing (2 poings = plein gaz, 1 = moitié)
+RALENTIR      ✋ + ✊ une main ouverte, l’autre en poing = frein doux
+FREINER       ✋✋ deux mains ouvertes = frein fort (1 seule main visible et ouverte : frein fort aussi)
+ROUE LIBRE    aucune main : la voiture glisse et ralentit toute seule
+RECULER       à l’arrêt, garde ✋✋ ouvertes 1 s → « R », tu recules tant qu’elles restent ouvertes
+REPARTIR      ✊ poing : retour en marche avant (« D »)
+RAPPORT       👍👍 2 pouces en haut = marche avant · 👎👎 2 pouces en bas = arrière (créneau)
+FREIN À MAIN  ✌️ 2 doigts (dérapage en course)
+CEINTURE      🤟 3 doigts levés ½ s (auto-école) : la vue passe dans la voiture, tu vois la ceinture
+NITRO         🤟 3 doigts (mode course)
+ASTUCES       mains bien éclairées, à 50 cm de la caméra ; garde le geste ½ s
 ${deux ? `2 JOUEURS : J1 à gauche de la caméra, J2 à droite
 CLAVIER J1  ZQSD, espace, maj gauche, G
 CLAVIER J2  flèches, entrée, maj droite, retour arrière` : 'CLAVIER     flèches/ZQSD, espace, maj, G rapport'}
@@ -2296,7 +2365,12 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
   $('#bouton-pause').onclick = (e) => { basculerPause(); e.currentTarget.blur() }
   $('#reprendre').onclick = () => basculerPause()
   $('#menu').onclick = () => { location.href = location.pathname + (salle ? `?salle=${salle}` : '') }
+  // Une erreur dans une image ne doit pas figer tout le jeu : on la signale une fois et on continue.
+  let erreurVue = false
   renderer.setAnimationLoop(() => {
+    try { image() } catch (e) { console.error(e); if (!erreurVue) { erreurVue = true; message(`Petit souci technique (le jeu continue) : ${e.message}`, 5000) } }
+  })
+  const image = () => {
     const maintenant = performance.now()
     const dt = Math.min((maintenant - avantT) / 1000, 1 / 20)
     avantT = maintenant
@@ -2343,7 +2417,7 @@ function demarrer(nbJoueurs, salle = '', voie = 0) {
       vueDedans(j, true); renderer.render(scene, j.cam); vueDedans(j, false)
     }
     if (retroActif && !deux) dessinerRetro(joueurs[0], L, H)
-  })
+  }
 }
 
 /* ---------- Image « cinéma » (coucher de soleil) : halo doré sur les zones claires, flou de vitesse sur les bords,
@@ -2698,7 +2772,7 @@ const LECONS = [
   [{ type: 'giratoire' }, 'Carrefour giratoire', 'Rond-point : tu cèdes le passage aux voitures déjà engagées dans l’anneau, puis tu tournes dans le sens de la flèche.', 'À connaître (pas sur le circuit)'],
   [{ type: 'obligation_droite' }, 'Obligation de tourner à droite', 'Panneau bleu rond = obligation. Ici, tu dois aller à droite.', 'À connaître (pas sur le circuit)'],
   [{ type: 'fin_limitation' }, 'Fin de limitation', 'La limitation indiquée s’arrête : la vitesse redevient celle de la route (50 en ville, 80 ou 90 hors ville).', 'À connaître (pas sur le circuit)'],
-  [null, 'Comment freiner', 'Avec les mains : ouvre les mains face à la caméra (2 mains ouvertes = freinage fort, 1 = moyen). Au clavier : flèche ↓ ou S. À la souris : maintiens le bouton 🛑 FREIN. Lâche d’abord le gaz (plus de poing), puis freine progressivement ; les feux stop s’allument.', 'Freiner trop tard = obstacle, taxi ou feu rouge…', '🛑'],
+  [null, 'Comment freiner', 'Avec les mains : ouvre les mains face à la caméra (2 mains ouvertes = freinage fort ; une seule ouverte, l’autre en poing = ralentir doucement). Pour reculer (après un accrochage) : arrêté, garde les mains ouvertes une seconde, la voiture passe en marche arrière et recule ; un poing la fait repartir en avant. Au clavier : flèche ↓ ou S. À la souris : maintiens le bouton 🛑 FREIN. Lâche d’abord le gaz (plus de poing), puis freine progressivement ; les feux stop s’allument.', 'Freiner trop tard = obstacle, taxi ou feu rouge…', '🛑'],
   [null, 'Taxi qui s’arrête', 'Un taxi peut s’arrêter d’un coup pour prendre un client (feux de détresse orange). Reste à 2 secondes derrière lui : quand il passe un poteau, compte « un… deux… » avant de passer le même poteau.', 'Collision : −2 pts · rester collé 3 s : −1 pt', '🚕'],
   [null, 'Permis A : moto', 'Casque obligatoire (la police le vérifie). La moto accélère fort mais glisse vite : freine en douceur, surtout sous la pluie, et penche-toi dans les virages.', 'Sans casque au contrôle : −3 pts', '🏍️'],
   [null, 'Permis B : voiture', 'Le permis de base. Ceinture attachée avant de démarrer, respect des limitations et des priorités.', 'Sans ceinture au contrôle : −3 pts', '🚗'],
@@ -2716,7 +2790,7 @@ const LECONS = [
   [null, 'Moto qui remonte la file', 'Une moto peut te doubler entre les files. Avant de te déporter, regarde ton rétroviseur.', 'Choc : −2 pts', '🛵'],
   [null, 'Rétroviseur', 'En haut de l’écran : ce qui arrive derrière toi (l’image est inversée, comme un vrai rétro). Touche M pour l’afficher ou le cacher.', 'Regarde-le avant de changer de voie', '🪞'],
   [{ type: 'peage' }, 'Péage', 'Route payante : arrête-toi complètement devant la barrière, tu paies (le tarif dépend du véhicule : moto 500 F, voiture 1 000 F, bus 2 000 F, camion 3 000 F), elle se lève, puis tu repars.', 'Passer sans s’arrêter : −4 pts'],
-  [{ type: 'chaussee' }, 'Chaussée déformée', 'Route abîmée : des nids-de-poule sur les deux voies. Ralentis, regarde loin devant et slalome entre les trous sans gêner ceux d’en face.', 'Nid-de-poule pris : −1 pt'],
+  [{ type: 'chaussee' }, 'Chaussée déformée', 'Route abîmée : des nids-de-poule sur les deux voies. Ralentis, regarde loin devant et passe à 30 km/h maximum ; les trous secouent la voiture.', 'Plus de 30 km/h sur la route abîmée : −1 pt (une seule fois)'],
   [null, 'Pont', 'Sur le pont, pas d’arrêt ni de dépassement risqué : garde ta voie, le vent et les parapets ne pardonnent pas.', 'Toucher le parapet : −2 pts', '🌉'],
   [null, 'Créneau', 'Arrête-toi à hauteur de la voiture de devant, passe la marche arrière, braque vers le trottoir en reculant, puis contre-braque pour te redresser. Touche N pour recommencer.', 'Chaque contact : −2 pts', '🅿️'],
 ]
@@ -2730,7 +2804,7 @@ $('#code').innerHTML = `<div class="feuille" role="dialog" aria-modal="true" ari
   <h3>Les bons réflexes</h3>
   <ul><li>Regarde loin devant : le moniteur annonce le prochain panneau en bleu, lis-le.</li>
   <li>Garde un œil sur le compteur : la limitation en cours est dans le rond rouge à côté.</li>
-  <li>Attache ta ceinture avant de partir (bouton 🔓 Ceinture ou touche B). Au contrôle de police, arrête-toi : sans ceinture, −3 pts ; sans t’arrêter, −4 pts.</li>
+  <li>Attache ta ceinture avant de partir (3 doigts levés devant la caméra, bouton 🔓 Ceinture ou touche B). Au contrôle de police, arrête-toi : sans ceinture, −3 pts ; sans t’arrêter, −4 pts.</li>
   <li>Le bouton ⏱ Régulateur (ou V) garde la vitesse de la limitation pour toi. Freiner le coupe.</li>
   <li>Mains ouvertes = frein. Pour le STOP, garde les mains ouvertes jusqu’à 0 km/h.</li></ul>
   <button id="fermer-code">J’ai compris</button></div>`
