@@ -180,6 +180,7 @@ export const projects = [
     id: "mains-au-volant", year: "2026", cat: "vision", viz: "cloud",
     images: [asset("projects/mains-au-volant.jpg"), asset("projects/mains-au-volant-moto.jpg"), asset("projects/mains-au-volant-accueil.jpg")],
     demo: "https://deborah-gbane.github.io/portfolio/mains-au-volant/",
+    journal: asset("mains-au-volant-journal.pdf"),
     title: { fr: "Mains au Volant — auto-école 3D pilotée à la main", en: "Mains au Volant — a 3D driving school steered by hand" },
     summary: {
       fr: "Un jeu de conduite en 3D dans le navigateur : la webcam suit les mains, qui servent de volant, d'accélérateur et de frein, pour apprendre le code de la route.",

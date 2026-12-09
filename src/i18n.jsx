@@ -90,6 +90,7 @@ export const UI = {
   "projects.star": { fr: "Projet phare", en: "Featured" },
   "projects.result": { fr: "Résultat clé", en: "Key outcome" },
   "projects.demo": { fr: "Voir la démo en ligne", en: "Open the live demo" },
+  "projects.journal": { fr: "Journal de création (PDF)", en: "Making-of journal (PDF, French)" },
   "projects.shot": { fr: "Capture de l'application réelle.", en: "Screenshot of the actual application." },
   "projects.read": { fr: "Voir la démarche", en: "See the approach" },
   "projects.close": { fr: "Masquer la démarche", en: "Hide the approach" },

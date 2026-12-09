@@ -480,6 +480,7 @@ function Project({ p, n, onOpen }) {
             {open ? t("projects.close") : t("projects.read")} <span className={`chev ${open ? "is-open" : ""}`}>↓</span>
           </button>
           {p.demo && <a className="btn btn--sm" href={p.demo} target="_blank" rel="noreferrer">{t("projects.demo")} ↗</a>}
+          {p.journal && <a className="link" href={p.journal} target="_blank" rel="noreferrer">{t("projects.journal")}</a>}
           {p.repo ? (
             <a className="link" href={p.repo} target="_blank" rel="noreferrer">{t("projects.code")}</a>
           ) : (
