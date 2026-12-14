@@ -184,6 +184,16 @@ ul, ol { list-style: none; }
   background: color-mix(in oklab, var(--surface) 95%, transparent); border: 1px solid var(--rule);
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 24px 50px -30px rgba(var(--accent-rgb), .5);
 }
+/* la carte s'efface quelques secondes pour laisser voir l'animation, puis revient ; elle reste là si on s'en sert */
+@media (prefers-reduced-motion: no-preference) {
+  .hero__statut { animation: carteVaEtVient 14s var(--ease) infinite; }
+  .hero__statut:hover, .hero__statut:focus-within { animation: none; }
+}
+@keyframes carteVaEtVient {
+  0%, 62% { opacity: 1; transform: none; pointer-events: auto; }
+  69%, 93% { opacity: 0; transform: translateY(-10px) scale(.98); pointer-events: none; }
+  100% { opacity: 1; transform: none; pointer-events: auto; }
+}
 .hero__badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; color: #146c3a; background: rgba(31, 157, 85, .12); }
 .hero__dispo { width: 8px; height: 8px; border-radius: 50%; background: #1f9d55; box-shadow: 0 0 0 3px rgba(31, 157, 85, .2); }
 .hero__metier { font-size: clamp(21px, 1.9vw, 25px); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--ink); text-wrap: balance; }
