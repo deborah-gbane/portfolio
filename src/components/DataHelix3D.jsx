@@ -330,8 +330,9 @@ export default function DataHelix3D({ start, lines, onPhase, onStats, onShape })
       }
     };
 
-    const SECTIONS_EN = [["top", "creation"], ["apropos", "torus"], ["experience", "layers"], ["formation", "sphere"], ["formations", "wave"], ["certifications", "galaxy"], ["projets", "helix"], ["laboratoire", "sphere"], ["competences", "brain"], ["contact", "torus"]];
-    const SECTIONS = [["top", "creation"], ["apropos", "wave"], ["experience", "sphere"], ["formation", "layers"], ["formations", "torus"], ["certifications", "wave"], ["projets", "galaxy"], ["laboratoire", "layers"], ["competences", "sphere"], ["contact", "helix"]];
+    // même ordre que les sections de la page : la dernière atteinte donne la forme
+    const SECTIONS_EN = [["top", "creation"], ["apropos", "torus"], ["projets", "helix"], ["laboratoire", "sphere"], ["experience", "layers"], ["competences", "brain"], ["formation", "sphere"], ["formations", "wave"], ["certifications", "galaxy"], ["contact", "torus"]];
+    const SECTIONS = [["top", "creation"], ["apropos", "wave"], ["projets", "galaxy"], ["laboratoire", "layers"], ["experience", "sphere"], ["competences", "sphere"], ["formation", "layers"], ["formations", "torus"], ["certifications", "wave"], ["contact", "helix"]];
     const POSE = { creation: [0.05, 0.0], brain: [0.25, 0.0], helix: [0.35, -0.72], sphere: [0.2, 0.1], layers: [0.3, 0.0], wave: [0.75, 0.0], torus: [0.9, 0.15], galaxy: [0.95, 0.2] };
     let shape = "creation", checkT = 0;
     const speedOf = new Float32Array(N).map(() => 1.2 + Math.random() * 1.8);

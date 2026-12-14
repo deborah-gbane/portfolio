@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { profile, metrics, projects, categories, experience, trainings, education, certifications, skills, about, toolInfo, toolKey } from "./data.js";
 import { useInView, useCountUp } from "./hooks.js";
 import { useT } from "./i18n.jsx";
@@ -21,19 +22,19 @@ function Reveal({ as: Tag = "div", className = "", delay = 0, children, ...rest 
   );
 }
 
-function SectionHead({ n, title, note }) {
+function SectionHead({ n, title, note, sub }) {
   const ref = useRef(null);
   const { lang } = useT();
   useGsap(() => {
     const st = { trigger: ref.current, start: "top 85%", once: true };
     gsap.from(".c", { yPercent: 105, duration: 0.9, stagger: 0.018, ease: "expo.out", scrollTrigger: st });
-    gsap.from(".section-head__n, .section-head__note", { opacity: 0, y: 12, duration: 0.9, stagger: 0.08, ease: "expo.out", scrollTrigger: st });
+    gsap.from(ref.current.querySelectorAll(".section-head__n, .section-head__note"), { opacity: 0, y: 12, duration: 0.9, stagger: 0.08, ease: "expo.out", scrollTrigger: st });
     gsap.from(ref.current, { backgroundSize: "0% 1px", duration: 1.4, ease: "expo.inOut", scrollTrigger: st });
   }, [lang], ref);
   return (
-    <div className="section-head" ref={ref}>
-      <span className="section-head__n">{String(n).padStart(2, "0")}</span>
-      <h2><Chars text={title} /></h2>
+    <div className={`section-head ${sub ? "section-head--sub" : ""}`} ref={ref}>
+      {n && <span className="section-head__n">{String(n).padStart(2, "0")}</span>}
+      {sub ? <h3><Chars text={title} /></h3> : <h2><Chars text={title} /></h2>}
       {note && <p className="section-head__note">{note}</p>}
     </div>
   );
@@ -52,13 +53,20 @@ function Metric({ m, i }) {
 }
 
 /* ---------- navigation ---------- */
-const NAV = [["apropos", "nav.about"], ["experience", "nav.exp"], ["formation", "nav.edu"], ["formations", "nav.tr"], ["certifications", "nav.certs"], ["projets", "nav.projects"], ["contact", "nav.contact"]];
+const NAV = [["apropos", "nav.about"], ["projets", "nav.projects"], ["experience", "nav.exp"], ["competences", "nav.skills"], ["formation", "nav.edu"], ["contact", "nav.contact"]];
 
 function Nav() {
   const { t, lang, setLang } = useT();
   const [active, setActive] = useState("");
   const [progress, setProgress] = useState(0);
   const [overHero, setOverHero] = useState(true);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (!menu) return;
+    const key = (e) => e.key === "Escape" && setMenu(false);
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [menu]);
   useEffect(() => {
     const onScroll = () => {
       const hero = document.getElementById("top");
@@ -77,12 +85,12 @@ function Nav() {
     return () => removeEventListener("scroll", onScroll);
   }, []);
   return (
-    <header className={`nav ${overHero ? "nav--top" : ""}`}>
+    <header className={`nav ${overHero && !menu ? "nav--top" : ""}`}>
       <div className="nav__inner">
         <a href="#top" className="nav__brand">Aïcha D. Gbane</a>
-        <nav aria-label="Sections">
+        <nav id="menu" aria-label="Sections" className={menu ? "is-open" : ""}>
           {NAV.map(([id, key]) => (
-            <a key={id} href={`#${id}`} className={active === id ? "is-active" : ""}>{t(key)}</a>
+            <a key={id} href={`#${id}`} className={active === id ? "is-active" : ""} onClick={() => setMenu(false)}>{t(key)}</a>
           ))}
         </nav>
         <div className="nav__tools">
@@ -90,6 +98,7 @@ function Nav() {
           <button className="nav__lang" onClick={() => setLang(lang === "fr" ? "en" : "fr")} aria-label={t("nav.lang")}>
             <span className={lang === "fr" ? "is-on" : ""}>FR</span><span className="nav__sep">/</span><span className={lang === "en" ? "is-on" : ""}>EN</span>
           </button>
+          <button className={`nav__menu ${menu ? "is-open" : ""}`} aria-expanded={menu} aria-controls="menu" aria-label={t(menu ? "lb.close" : "nav.menu")} onClick={() => setMenu((m) => !m)}><i /><i /></button>
         </div>
       </div>
       <span className="nav__progress" style={{ transform: `scaleX(${progress})` }} />
@@ -136,7 +145,6 @@ function Hero() {
           </div>
         </div>
         <ul className="hero__links">
-          <li><a href={profile.linkedin} target="_blank" rel="noreferrer">LinkedIn ↗</a></li>
           <li><a href={profile.github} target="_blank" rel="noreferrer">GitHub ↗</a></li>
           <li><a href={profile.cv} target="_blank" rel="noreferrer">{t("hero.cv")} ↗</a></li>
           <li><a href={`mailto:${profile.email}`}>E-mail ↗</a></li>
@@ -150,9 +158,6 @@ function Hero() {
         </div>
         <div className="hero__side">
           <p className="hero__abs">{t("hero.pitch")}</p>
-          <div className="hero__cta">
-            <a className="btn btn--glass" href={profile.linkedin} target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="currentColor"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9h4v12H3V9Zm7 0h3.8v1.7h.05c.53-1 1.83-2.05 3.77-2.05C21.4 8.65 22 11.2 22 14.5V21h-4v-5.8c0-1.4-.03-3.2-1.95-3.2-1.95 0-2.25 1.52-2.25 3.1V21h-4V9Z"/></svg> LinkedIn</a>
-          </div>
         </div>
       </div>
 
@@ -233,19 +238,19 @@ function Experience() {
       gsap.from(el.querySelector(".xps__dot"), { scale: 0, duration: 0.6, ease: "back.out(3)", delay: 0.2, scrollTrigger: st });
       gsap.from(el.querySelectorAll(".xp__tasks li"), { opacity: 0, x: -14, duration: 0.8, stagger: 0.08, ease: "expo.out", delay: 0.35, scrollTrigger: st });
       gsap.from(el.querySelectorAll(".tags li"), { opacity: 0, scale: 0.9, duration: 0.6, stagger: 0.03, ease: "back.out(2)", delay: 0.6, scrollTrigger: st });
-      gsap.from(el.querySelectorAll(".xp__group, .xp__take"), { opacity: 0, y: 16, duration: 0.9, stagger: 0.1, ease: "expo.out", delay: 0.5, scrollTrigger: st });
+      gsap.from(el.querySelectorAll(".xp__group"), { opacity: 0, y: 16, duration: 0.9, stagger: 0.1, ease: "expo.out", delay: 0.5, scrollTrigger: st });
     });
   }, [lang], ref);
   return (
     <section className="section wrap" id="experience" ref={ref}>
-      <SectionHead n={2} title={t("exp.title")} note={t("exp.note")} />
+      <SectionHead n={4} title={t("exp.title")} />
       <div className="xps">
         <span className="xps__rail" aria-hidden="true" /><span className="xps__line" aria-hidden="true" />
         {experience.map((e, i) => (
           <article className={`xp ${e.featured ? "xp--featured" : ""}`} key={i}>
             <span className="xps__dot" aria-hidden="true" />
             <div className="xp__side">
-              <div className="xp__badges"><span className="track__type">{tr(e.type)}</span><span className="xp__dur">{tr(e.duration)}</span></div>
+              <div className="xp__badges"><span className="track__type">{tr(e.type)}</span></div>
               <p className="xp__period">{tr(e.period)}</p>
               <p className="xp__org">{tr(e.org)}</p>
               <p className="xp__loc">{e.location}</p>
@@ -254,7 +259,7 @@ function Experience() {
               <h3>{tr(e.title)}</h3>
               <p className="xp__desc">{tr(e.desc)}</p>
               <p className="mono-label">{t("exp.missions")}</p>
-              <ul className="xp__tasks">{e.points.map((p, j) => <li key={j}><span>{String(j + 1).padStart(2, "0")}</span><p>{p.label && <strong>{tr(p.label)} — </strong>}{tr(p)}</p></li>)}</ul>
+              <ul className="xp__tasks">{e.points.map((p, j) => <li key={j}><span>{String(j + 1).padStart(2, "0")}</span><p>{p.label && <strong>{tr(p.label)}</strong>}{tr(p).replace(/^./, (c) => c.toUpperCase())}</p></li>)}</ul>
               <p className="mono-label">{t("exp.skills")}</p>
               <div className="xp__skills">
                 {e.skillGroups.map((g, j) => (
@@ -264,12 +269,6 @@ function Experience() {
                   </div>
                 ))}
               </div>
-              {e.takeaway && (
-                <div className="xp__take">
-                  <p className="mono-label">{t("exp.takeaway")}</p>
-                  <p>{tr(e.takeaway)}</p>
-                </div>
-              )}
             </div>
           </article>
         ))}
@@ -294,7 +293,7 @@ function Academic() {
   }, [lang], ref);
   return (
     <section className="section wrap" id="formation" ref={ref}>
-      <SectionHead n={3} title={t("edu.title")} />
+      <SectionHead n={6} title={t("edu.title")} note={t("edu.note")} />
       <div className="argile">
               <div className="edu">
         <span className="edu__rail" aria-hidden="true" /><span className="edu__line" aria-hidden="true" />
@@ -325,8 +324,8 @@ function Trainings() {
     gsap.from(".edu--tr .edu__item li", { opacity: 0, x: -10, duration: 0.7, stagger: 0.06, ease: "expo.out", delay: 0.6, scrollTrigger: st });
   }, [lang], ref);
   return (
-    <section className="section wrap" id="formations" ref={ref}>
-      <SectionHead n={4} title={t("exp.training")} note={t("tr.note")} />
+    <section className="section section--sub wrap" id="formations" ref={ref}>
+      <SectionHead sub title={t("exp.training")} />
       <div className="edu edu--tr">
         <span className="edu__rail" aria-hidden="true" /><span className="edu__line" aria-hidden="true" />
         {trainings.map((e, i) => (
@@ -355,12 +354,12 @@ function Certifications() {
     gsap.fromTo(".cert", { opacity: 0, y: 24, rotateX: -12 }, { opacity: 1, y: 0, rotateX: 0, duration: 1, stagger: 0.08, ease: "expo.out", clearProps: "opacity,transform", scrollTrigger: { trigger: ".certs__grid", start: "top 85%", once: true } });
   }, [lang], ref);
   return (
-    <section className="section wrap" id="certifications" ref={ref}>
-      <SectionHead n={5} title={t("path.certs")} />
+    <section className="section section--sub wrap" id="certifications" ref={ref}>
+      <SectionHead sub title={t("path.certs")} />
       <div className="certs__grid">
         {certifications.map((c, i) => (
           <div className="cert" key={i}>
-            <div className="cert__top"><span className="cert__badge" aria-hidden="true">✓</span><span className="cert__date">{tr(c.date) || "—"}</span></div>
+            <div className="cert__top"><span className="cert__badge" aria-hidden="true">✓</span><span className="cert__date">{tr(c.date)}</span></div>
             <p className="cert__name">{tr(c.name)}</p>
             <p className="cert__org">{c.org}</p>
           </div>
@@ -506,12 +505,14 @@ function Project({ p, n, onOpen }) {
 
 /* Projets en dossiers : chaque projet est un dossier à onglet, la capture dépasse comme une feuille. */
 const FEATURED = ["mains-au-volant", "assurconnect", "cancervision"];
+// ensuite, dans cet ordre ; les suivants apparaissent avec « Voir tous les projets »
+const SUITE = ["air-canvas", "baoule-dioula", "titanic", "negoce", "on-joue-ici", "mall"];
 
 /* Fond « verre liquide » rose : rubans de verre brillants, dessinés en SVG (aucune image externe). */
-function Folders({ list, cat, active, onPick }) {
+function Folders({ list, cat, active, onPick, limit }) {
   const { t, tr } = useT();
   const [ref, inView] = useInView({ threshold: 0.05 });
-  const shown = list.filter((p) => cat === "all" || p.cat === cat);
+  const shown = list.filter((p) => cat === "all" || p.cat === cat).slice(0, limit);
   return (
     <div className={`folders${inView ? " is-in" : ""}`} ref={ref}>
       <Bulles />
@@ -589,15 +590,26 @@ function Projects() {
   const [box, setBox] = useState(null);
   const [active, setActive] = useState(null);
   const ordered = useMemo(() => {
-    const star = FEATURED.map((id) => projects.find((p) => p.id === id)).filter(Boolean);
-    const rest = projects.filter((p) => !FEATURED.includes(p.id));
+    const first = [...FEATURED, ...SUITE];
+    const star = first.map((id) => projects.find((p) => p.id === id)).filter(Boolean);
+    const rest = projects.filter((p) => !first.includes(p.id));
     return [...star, ...rest.filter((p) => p.images), ...rest.filter((p) => !p.images)];
   }, []);
   const current = ordered.find((p) => p.id === active);
+  const [all, setAll] = useState(false);
+  const limit = all || cat !== "all" ? ordered.length : FEATURED.length + SUITE.length;
+  // le graphe des compétences demande l'ouverture d'un projet
+  useEffect(() => {
+    const open = (e) => setActive(e.detail);
+    addEventListener("ouvrir-projet", open);
+    return () => removeEventListener("ouvrir-projet", open);
+  }, []);
+  // la page change de hauteur : les animations liées au défilement sont recalées
+  useEffect(() => { ScrollTrigger.refresh(); }, [limit, cat]);
 
   return (
       <section className="section wrap" id="projets">
-        <SectionHead n={6} title={t("projects.title")} note={t("projects.note")} />
+        <SectionHead n={2} title={t("projects.title")} note={t("projects.note")} />
         <div className="filters" role="tablist" aria-label={t("projects.filter")}>
           {categories.map((c) => (
             <button key={c.id} role="tab" aria-selected={cat === c.id} className={cat === c.id ? "is-active" : ""} onClick={() => setCat(c.id)}>
@@ -606,7 +618,8 @@ function Projects() {
             </button>
           ))}
         </div>
-        <Folders list={ordered} cat={cat} active={active} onPick={setActive} />
+        <Folders list={ordered} cat={cat} active={active} onPick={setActive} limit={limit} />
+        {limit < ordered.length && <p className="folders__more"><button className="btn btn--ghost" onClick={() => setAll(true)}>{t("projects.all").replace("{n}", ordered.length)} ↓</button></p>}
         <Drawer p={current} n={ordered.indexOf(current) + 1} onClose={() => setActive(null)} onOpen={setBox} />
         <Lightbox box={box} onClose={() => setBox(null)} onNav={(d) => setBox((b) => ({ ...b, index: (b.index + d + b.images.length) % b.images.length }))} />
       </section>
@@ -617,7 +630,7 @@ function Lab() {
   const { t } = useT();
   return (
     <section className="section wrap" id="laboratoire">
-      <SectionHead n={7} title={t("lab.title")} note={t("lab.note")} />
+      <SectionHead n={3} title={t("lab.title")} note={t("lab.note")} />
       <Reveal><KMeansLab /></Reveal>
     </section>
   );
@@ -639,10 +652,10 @@ function SkillGraph({ list }) {
   const ref = useRef(null);
   const { lang } = useT();
   // compétences les plus utilisées (au moins 2 projets)
-  const sk = list.flatMap((g) => g.items.map((it) => ({ ...it, label: tr(it.name), g: g.id }))).filter((it) => it.p.length >= 2).sort((a, b) => b.p.length - a.p.length).slice(0, 12);
+  const sk = list.flatMap((g) => g.items.map((it) => ({ ...it, label: tr(it.name), g: g.id }))).filter((it) => it.p.length >= 2).sort((a, b) => b.p.length - a.p.length).slice(0, 10);
   const used = new Set(sk.flatMap((x) => x.p));
   const pr = projects.filter((p) => used.has(p.id));
-  const rowH = 46, H = Math.max(sk.length, pr.length) * rowH + 20;
+  const rowH = 38, H = Math.max(sk.length, pr.length) * rowH + 20;
   const yS = (i) => 20 + i * ((H - 40) / Math.max(1, sk.length - 1));
   const yP = (i) => 20 + i * ((H - 40) / Math.max(1, pr.length - 1));
   const XS = 290, XP = 660;
@@ -653,11 +666,11 @@ function SkillGraph({ list }) {
     gsap.from(".sg__link", { strokeDashoffset: 1400, duration: 1.6, stagger: 0.015, ease: "expo.inOut", scrollTrigger: st });
     gsap.from(".sg__in", { opacity: 0, x: (i, el) => (el.dataset.side === "s" ? -20 : 20), duration: 0.9, stagger: 0.03, ease: "expo.out", scrollTrigger: st });
   }, [lang], ref);
-  const go = (pid) => document.getElementById(`p-${pid}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  const go = (pid) => dispatchEvent(new CustomEvent("ouvrir-projet", { detail: pid }));
   return (
     <div className="sg" ref={ref}>
       <div className="sg__legend mono-small"><span>{t("skills.graphL")}</span><span>{t("skills.graphR")}</span></div>
-      <svg viewBox={`0 0 1000 ${H}`} className="sg__svg" role="img" aria-label={t("skills.graphAria")} onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 1000 ${H}`} className="sg__svg" role="group" aria-label={t("skills.graphAria")} onMouseLeave={() => setHover(null)}>
         {sk.map((x, si) => x.p.map((pid) => {
           const pi = pr.findIndex((p) => p.id === pid);
           if (pi < 0) return null;
@@ -673,7 +686,7 @@ function SkillGraph({ list }) {
           </g>
         ))}
         {pr.map((p, i) => (
-          <g key={p.id} className={`sg__node sg__node--p ${nodeOn("p", p.id) ? "" : "is-dim"}`} transform={`translate(${XP},${yP(i)})`} onMouseEnter={() => setHover({ kind: "p", id: p.id })} onClick={() => go(p.id)}>
+          <g key={p.id} className={`sg__node sg__node--p ${nodeOn("p", p.id) ? "" : "is-dim"}`} transform={`translate(${XP},${yP(i)})`} role="button" tabIndex={0} aria-label={tr(p.title)} onMouseEnter={() => setHover({ kind: "p", id: p.id })} onFocus={() => setHover({ kind: "p", id: p.id })} onBlur={() => setHover(null)} onClick={() => go(p.id)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(p.id))}>
             <g className="sg__in" data-side="p">
               <circle r={5} />
               <text x={14} dy="0.35em">{tr(p.title).split(" — ")[0]}</text>
@@ -703,7 +716,7 @@ function Skills() {
   }, [open]);
   return (
     <section className="section wrap" id="competences" ref={ref}>
-      <SectionHead n={8} title={t("skills.title")} note={t("skills.note")} />
+      <SectionHead n={5} title={t("skills.title")} note={t("skills.note")} />
       <SkillGraph list={skills} />
       <div className="outils">
             <div className="skills">
@@ -770,7 +783,7 @@ function Contact() {
   }, [lang], ref);
   return (
     <section className="section wrap contact" id="contact" ref={ref}>
-      <SectionHead n={9} title={t("contact.title")} />
+      <SectionHead n={7} title={t("contact.title")} />
       <div className="contact__scene">
       <Bulles />
       <div className="contact__grid">
@@ -785,7 +798,7 @@ function Contact() {
         <ul className="contact__list">
           {rows.map(([k, v, href]) => (
             <li className="contact__row" key={k}>
-              <span className="contact__k"><span className="contact__n">{String(rows.findIndex((r) => r[0] === k) + 1).padStart(2, "0")}</span>{t(k)}</span>
+              <span className="contact__k">{t(k)}</span>
               {href ? (
                 <a className="contact__v" href={href} target={href.startsWith("http") || href.endsWith(".pdf") ? "_blank" : undefined} rel="noreferrer">{v}<span className="contact__arrow">↗</span></a>
               ) : (
@@ -815,13 +828,13 @@ export default function App() {
         <Hero />
         <Metrics />
         <About />
+        <Projects />
+        <Lab />
         <Experience />
+        <Skills />
         <Academic />
         <Trainings />
         <Certifications />
-        <Projects />
-        <Lab />
-        <Skills />
         <Contact />
       </main>
     </>

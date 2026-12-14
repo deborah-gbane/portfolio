@@ -32,14 +32,12 @@ export const about = {
     { fr: "Je conçois des solutions d'intelligence artificielle qui répondent à des [[besoins réels]].", en: "I design artificial intelligence solutions that answer [[real needs]]." },
     { fr: "Mon domaine : le [[machine learning]], le [[traitement du langage]] et l'[[IA générative]].", en: "My field: [[machine learning]], [[natural language processing]] and [[generative AI]]." },
     { fr: "Je mène chaque projet de bout en bout, de l'exploration des données au modèle [[déployé]].", en: "I carry every project end to end, from data exploration to a [[deployed]] model." },
-    { fr: "Actuellement stagiaire Data & Intelligence Artificielle chez [[Orange Côte d'Ivoire]].", en: "Currently a Data & Artificial Intelligence intern at [[Orange Côte d'Ivoire]]." },
-    { fr: "Diplômée en Génie Logiciel, option Data Science, avec [[mention très bien]].", en: "BSc in Software Engineering, Data Science track, with [[highest honours]]." },
     { fr: "Je m'engage pour une IA qui comprend aussi nos langues : le [[baoulé]] et le [[dioula]].", en: "I am committed to AI that also understands our languages: [[Baoulé]] and [[Dioula]]." },
   ],
   facts: [
     { k: { fr: "Basée à", en: "Based in" }, v: { fr: "Abidjan, Côte d'Ivoire", en: "Abidjan, Côte d'Ivoire" } },
     { k: { fr: "Actuellement", en: "Currently" }, v: { fr: "Stagiaire Data & Intelligence Artificielle, Orange CI", en: "Data & Artificial Intelligence Intern, Orange CI" } },
-    { k: { fr: "Formation", en: "Education" }, v: { fr: "Licence Génie Logiciel — Data Science", en: "BSc Software Engineering — Data Science" } },
+    { k: { fr: "Formation", en: "Education" }, v: { fr: "Licence Génie Logiciel — Data Science, mention très bien", en: "BSc Software Engineering — Data Science, highest honours" } },
     { k: { fr: "Langues", en: "Languages" }, v: { fr: "Français · Anglais C1", en: "French · English C1" } },
   ],
 };
@@ -93,9 +91,9 @@ export const projects = [
       { fr: "Exploration du modèle NLLB-200 pour la traduction français ↔ langues locales.", en: "Exploring the NLLB-200 model for French ↔ local language translation." },
     ],
     results: [
+      { fr: "10 700 phrases annotées et validées", en: "10,700 annotated and validated sentences" },
       { fr: "10 031 lignes en baoulé issues de 4 ressources", en: "10,031 Baoulé rows from 4 resources" },
       { fr: "20 601 lignes en dioula issues de 3 ressources", en: "20,601 Dioula rows from 3 resources" },
-      { fr: "10 700 phrases annotées et validées", en: "10,700 annotated and validated sentences" },
     ],
     stack: ["Python", "Pandas", "NLLB-200", { fr: "Annotation", en: "Annotation" }],
     fig: { fr: "Matrice d'attention source → cible (illustration du mécanisme de traduction).", en: "Source → target attention matrix (illustration of the translation mechanism)." },
@@ -426,13 +424,12 @@ export const experience = [
   {
     period: { fr: "août 2026 — aujourd'hui", en: "Aug 2026 — present" },
     type: { fr: "Stage", en: "Internship" },
-    duration: { fr: "3 mois", en: "3 months" },
     title: { fr: "Stagiaire Data & Intelligence Artificielle", en: "Data & Artificial Intelligence Intern" },
     org: "Orange Côte d'Ivoire",
     location: "Abidjan",
     desc: {
-      fr: "Au sein d'Orange Côte d'Ivoire, j'évolue dans un environnement professionnel orienté Data et Intelligence Artificielle, où je participe à la conception et à l'expérimentation de solutions basées sur les données. Cette expérience me permet de mettre en pratique mes connaissances en Data Science, d'explorer différentes approches d'intelligence artificielle et de contribuer aux travaux de l'équipe.",
-      en: "At Orange Côte d'Ivoire, I work in a professional environment focused on Data and Artificial Intelligence, where I take part in designing and experimenting with data-driven solutions. This experience lets me put my Data Science knowledge into practice, explore different artificial intelligence approaches and contribute to the team's work.",
+      fr: "Je participe à la conception et à l'expérimentation de solutions fondées sur les données, de la préparation des jeux de données aux services d'IA exposés par API.",
+      en: "I take part in designing and experimenting with data-driven solutions, from preparing datasets to AI services exposed through APIs.",
     },
     points: [
       { label: { fr: "Préparation des données", en: "Data preparation" }, fr: "collecte, nettoyage, transformation et structuration des jeux de données en vue de leur exploitation.", en: "collecting, cleaning, transforming and structuring datasets so they can be used." },
@@ -446,10 +443,6 @@ export const experience = [
       { name: { fr: "Intelligence artificielle", en: "Artificial intelligence" }, items: ["Machine Learning", { fr: "IA générative", en: "Generative AI" }, "LLM", "NLP", { fr: "Modèles multilingues", en: "Multilingual models" }] },
       { name: { fr: "Développement", en: "Development" }, items: ["FastAPI", { fr: "Conception d'API REST", en: "REST API design" }, { fr: "Intégration d'API", en: "API integration" }] },
     ],
-    takeaway: {
-      fr: "Cette immersion renforce ma capacité à aborder des problématiques concrètes à travers la donnée, à expérimenter des approches d'intelligence artificielle et à transformer des résultats techniques en solutions exploitables. Elle contribue à construire mon parcours de Data Scientist avec une ouverture particulière sur les applications de l'intelligence artificielle.",
-      en: "This immersion strengthens my ability to tackle real problems through data, to experiment with artificial intelligence approaches and to turn technical results into usable solutions. It is shaping my path as a Data Scientist, with a particular focus on applications of artificial intelligence.",
-    },
     featured: true,
   },
 ];
