@@ -22,7 +22,7 @@ export const metrics = [
   { value: 16.67, decimals: 2, unit: "/20", label: { fr: "Moyenne de licence — mention très bien", en: "Bachelor's average — highest honours" } },
   { value: 10700, decimals: 0, unit: "", label: { fr: "Phrases annotées, corpus baoulé–dioula", en: "Annotated sentences, Baoulé–Dioula corpus" } },
   { value: 84.36, decimals: 2, unit: "%", label: { fr: "Accuracy en validation — modèle Titanic", en: "Validation accuracy — Titanic model" } },
-  { value: 12, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
+  { value: 13, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
 ];
 
 /* ---------- À propos ---------- */
@@ -203,6 +203,33 @@ export const projects = [
       { fr: "Tout tourne dans le navigateur : aucune image de la webcam n'est envoyée", en: "Everything runs in the browser: no webcam image is sent anywhere" },
     ],
     stack: ["JavaScript", "Three.js", "MediaPipe", { fr: "Vision par ordinateur", en: "Computer vision" }],
+    fig: { fr: "", en: "" },
+  },
+  {
+    id: "on-joue-ici", year: "2026", cat: "web", viz: "graph",
+    images: [asset("projects/on-joue-ici.jpg"), asset("projects/on-joue-ici-categorie.jpg")],
+    demo: "https://on-joue-ici.pages.dev/",
+    title: { fr: "On Joue Ici — portail de jeux en français", en: "On Joue Ici — French-language game portal" },
+    summary: {
+      fr: "Un portail gratuit de jeux en ligne pour la Côte d'Ivoire et l'Afrique francophone, alimenté par un script qui récupère, nettoie et classe le catalogue.",
+      en: "A free online game portal for Côte d'Ivoire and French-speaking Africa, fed by a script that collects, cleans and classifies the catalogue.",
+    },
+    context: {
+      fr: "Les catalogues de jeux en ligne sont surtout en anglais, avec des doublons et des catégories hétérogènes. L'objectif : un site en français, simple sur téléphone, sans inscription ni téléchargement. Les jeux appartiennent à leurs éditeurs et sont intégrés depuis le catalogue GamePix.",
+      en: "Online game catalogues are mostly in English, with duplicates and inconsistent categories. The goal: a French-language site that is easy to use on a phone, with no sign-up or download. The games belong to their publishers and are embedded from the GamePix catalogue.",
+    },
+    steps: [
+      { fr: "Script Node.js qui récupère le catalogue GamePix catégorie par catégorie.", en: "Node.js script that collects the GamePix catalogue category by category." },
+      { fr: "Nettoyage : dédoublonnage par titre, sans tenir compte des accents ni des majuscules.", en: "Cleaning: deduplication by title, ignoring accents and letter case." },
+      { fr: "Classement en 16 catégories, avec des règles sur les titres pour isoler les jeux pour tout-petits ; règles vérifiées par des tests automatiques.", en: "Classification into 16 categories, with title rules to separate games for toddlers; rules checked by automated tests." },
+      { fr: "Site statique avec Next.js et TypeScript : recherche, favoris, jeu du jour et jeu aléatoire.", en: "Static site built with Next.js and TypeScript: search, favourites, game of the day and random game." },
+      { fr: "Application installable sur téléphone (PWA) et mise en ligne sur Cloudflare Pages.", en: "Installable on a phone (PWA) and deployed on Cloudflare Pages." },
+    ],
+    results: [
+      { fr: "Plus de 4 300 jeux classés en 16 catégories", en: "Over 4,300 games sorted into 16 categories" },
+      { fr: "En ligne, gratuit, sans inscription ni téléchargement", en: "Live and free, with no sign-up or download" },
+    ],
+    stack: ["Next.js", "TypeScript", "Node.js", "PWA", "Cloudflare Pages"],
     fig: { fr: "", en: "" },
   },
   {
@@ -531,7 +558,7 @@ export const skills = [
       { name: "FastAPI", p: ["mediai", "cogniface", "titanic", "expert-ds"] },
       { name: "API REST", p: ["mediai", "cogniface", "titanic", "expert-ds"] },
       { name: "Streamlit", p: ["etudiants"] },
-      { name: "JavaScript / TypeScript", p: ["mall", "cancervision"] },
+      { name: "JavaScript / TypeScript", p: ["mall", "cancervision", "on-joue-ici"] },
       { name: "Vercel", p: ["assurconnect"] },
       { name: "Git", p: ["titanic", "mall", "etudiants", "expert-ds", "cancervision"] },
     ],
