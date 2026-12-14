@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- connect-src 'self' : la page ne peut rien envoyer ailleurs, l'image de la caméra reste sur l'appareil. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>Air Canvas : dessiner dans l'air avec l'index</title>
+  <meta name="description" content="Dessine dans l'air avec ton index devant la webcam, et l'application lit les chiffres que tu écris. Sans rien installer.">
+  <meta property="og:title" content="Air Canvas : dessiner dans l'air avec l'index">
+  <meta property="og:description" content="Ton index devient un pinceau devant la webcam, et l'application lit les chiffres que tu écris.">
+  <meta property="og:image" content="https://deborah-gbane.github.io/portfolio/projects/air-canvas.jpg">
+  <meta name="theme-color" content="#2d192d">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%232d192d'/><path d='M4 16c4-10 6 4 9-3s4-4 7-6' fill='none' stroke='%23ff69b4' stroke-width='3' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="scene">Zone de dessin</canvas>
+
+  <header id="haut">
+    <div id="actions" role="group" aria-label="Actions"></div>
+    <div id="couleurs" role="group" aria-label="Couleurs"></div>
+    <h1>Air Canvas</h1>
+  </header>
+  <nav id="outils" aria-label="Outils"></nav>
+  <footer id="etat"><span id="mode" role="status"></span><span id="reglage"></span><span id="lecture" role="status"></span><span id="ips"></span></footer>
+
+  <svg id="curseur" viewBox="0 0 60 60" hidden aria-hidden="true">
+    <circle class="point" cx="30" cy="30" r="13"/>
+    <circle class="anneau" cx="30" cy="30" r="25" pathLength="1"/>
+  </svg>
+
+  <dialog id="accueil" aria-labelledby="titre">
+    <h2 id="titre">Dessine dans l'air avec ton index</h2>
+    <p>Place-toi devant la webcam, à environ un bras de distance, et lève l'index.</p>
+    <dl>
+      <div><dt>Index levé</dt><dd>dessiner, ou étirer une forme</dd></div>
+      <div><dt>Index et majeur levés</dt><dd>se déplacer sans dessiner</dd></div>
+      <div><dt>Index posé sur un bouton</dt><dd>le choisir, dès que l'anneau est plein</dd></div>
+      <div><dt>Main ouverte, 1 seconde</dt><dd>tout effacer</dd></div>
+    </dl>
+    <p>Active « Chiffres » et écris 2026 : l'application lit ce que tu traces.</p>
+    <p id="message" role="alert"></p>
+    <div class="choix">
+      <button id="activer" class="principal" autofocus>Activer la caméra</button>
+      <button id="souris">Dessiner à la souris ou au doigt</button>
+    </div>
+    <p class="note">L'image de la caméra est analysée sur ton appareil. Elle n'est jamais envoyée.</p>
+  </dialog>
+
+  <noscript>Air Canvas a besoin de JavaScript.</noscript>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

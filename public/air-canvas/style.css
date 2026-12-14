@@ -1,0 +1,84 @@
+@font-face { font-family: Geist; src: url(geist.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+:root { --fond: #2d192d; --bouton: #503250; --rose: #ff69b4; --encre: #240c22; --haut: 68px; --gauche: 184px; --bas: 36px; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #282828; color: #fff; font: 500 15px/1.4 Geist, system-ui, sans-serif; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+
+button { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 2px solid transparent; border-radius: 8px;
+  background: var(--bouton); color: #fff; font: inherit; cursor: pointer; white-space: nowrap; }
+button:hover, button.survol { border-color: #fff; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+button[aria-pressed=true], .principal { background: var(--rose); color: var(--encre); font-weight: 650; }
+button svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+#haut { position: fixed; inset: 0 0 auto; height: var(--haut); display: flex; align-items: center; gap: 16px; padding: 0 16px 0 8px; background: var(--fond); }
+#actions { display: flex; gap: 8px; }
+#couleurs { display: flex; gap: 4px; }
+#couleurs button { width: 40px; padding: 0; border-radius: 50%; background: none; justify-content: center; }
+#couleurs button::before { content: ''; width: 26px; height: 26px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px #fff6; }
+#couleurs button[aria-pressed=true] { border-color: #fff; }
+h1 { margin: 0 0 0 auto; font-size: 20px; font-weight: 650; color: var(--rose); white-space: nowrap; }
+
+#outils { position: fixed; top: var(--haut); bottom: var(--bas); left: 0; width: var(--gauche); padding: 8px; background: var(--fond);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
+#outils button { grid-column: span 2; }
+#outils .moitie { grid-column: span 1; justify-content: center; }
+#outils .reduire svg { transition: transform .2s; }
+body.reduit #outils { bottom: auto; width: auto; border-radius: 0 0 12px 0; }
+body.reduit #outils button:not(.reduire), body.reduit #outils .reduire span { display: none; }
+body.reduit #outils .reduire svg { transform: scaleX(-1); }
+
+#etat { position: fixed; inset: auto 0 0; height: var(--bas); display: flex; align-items: center; gap: 20px; padding: 0 16px; background: var(--fond); font-size: 14px; white-space: nowrap; overflow: hidden; }
+#mode { color: var(--rose); min-width: 108px; }
+#lecture { font-weight: 650; }
+#ips { margin-left: auto; opacity: .75; font-variant-numeric: tabular-nums; }
+
+#curseur { position: fixed; left: -30px; top: -30px; width: 60px; height: 60px; pointer-events: none; fill: none; }
+#curseur .point { stroke: #fff; stroke-width: 3; filter: drop-shadow(0 0 2px #000); }
+#curseur .anneau { stroke: var(--rose); stroke-width: 5; stroke-dasharray: var(--avance, 0) 1; transform: rotate(-90deg); transform-origin: center; }
+#curseur.efface .anneau { stroke: #ff3b3b; }
+
+dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 32px; border: 0; border-radius: 16px; background: var(--fond); color: #fff; font-size: 16px; }
+dialog::backdrop { background: #170a17b8; }
+h2 { margin: 0 0 8px; font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+dialog p { margin: 0 0 16px; }
+dl { margin: 0 0 16px; }
+dl div { display: grid; grid-template-columns: 200px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid #ffffff24; }
+dt { font-weight: 650; color: var(--rose); }
+dd { margin: 0; }
+#message:empty { display: none; }
+#message { padding: 10px 12px; border-radius: 8px; background: #fff; color: var(--encre); }
+.choix { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.choix button { min-height: 48px; padding: 0 18px; }
+.choix button:disabled { opacity: .7; cursor: progress; }
+dialog .note { margin: 0; font-size: 14px; opacity: .85; }
+
+/* Écran moyen : les actions gardent leur icône seule. */
+@media (max-width: 1240px) { #actions span { display: none; } }
+/* Téléphone ou fenêtre basse : icônes seules partout, couleurs sur une 2e ligne. */
+@media (max-width: 760px), (max-height: 640px) {
+  :root { --gauche: 60px; }
+  #outils { grid-template-columns: 1fr; }
+  #outils button, #outils .moitie { grid-column: span 1; justify-content: center; padding: 0; }
+  #outils span { display: none; }
+  h1, #reglage { display: none; }
+}
+@media (max-width: 760px) {
+  :root { --haut: 104px; }
+  #haut { flex-direction: column; justify-content: center; align-items: stretch; gap: 6px; padding: 0 8px; }
+  #actions { justify-content: space-between; gap: 4px; }
+  #actions button { flex: 1; justify-content: center; padding: 0; }
+  #couleurs { justify-content: space-between; gap: 0; }
+  #couleurs button { width: 38px; min-height: 38px; }
+  dialog { padding: 22px; }
+  h2 { font-size: 25px; }
+  dl div { grid-template-columns: 1fr; gap: 0; }
+  .choix button { flex: 1 1 100%; justify-content: center; }
+}
+@media (max-height: 640px) {
+  :root { --gauche: 108px; --haut: 56px; }
+  #outils { grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px; }
+  #outils button { min-height: 38px; }
+}
+@media (max-height: 640px) and (max-width: 760px) { :root { --haut: 100px; } }

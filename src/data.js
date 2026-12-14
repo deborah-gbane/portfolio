@@ -152,6 +152,7 @@ export const projects = [
   {
     id: "air-canvas", year: "2026", cat: "vision", viz: "cloud",
     images: [asset("projects/air-canvas.jpg")],
+    demo: "https://deborah-gbane.github.io/portfolio/air-canvas/",
     title: { fr: "Air Canvas — dessiner dans l'air et lire les chiffres", en: "Air Canvas — drawing in the air and reading digits" },
     summary: {
       fr: "Application qui transforme l'index en pinceau devant une webcam, et qui reconnaît en direct les chiffres écrits dans l'air avec un réseau de neurones convolutif.",
