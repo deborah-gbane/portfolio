@@ -129,7 +129,7 @@ function Hero() {
         {/* visible tout de suite (sans attendre l'animation) : ce que je fais, ce que je cherche */}
         <div className="hero__statut">
           <p className="hero__badge"><span className="hero__dispo" aria-hidden="true" />{t("hero.dispo")}</p>
-          <p className="hero__metier">{t("hero.statut")}</p>
+          <p className="hero__metier">{t("hero.statut")}<small>{t("hero.poste")}</small></p>
           <div className="hero__cta">
             <a className="btn" href="#projets">{t("hero.see")}</a>
             <a className="btn btn--glass" href={profile.cv} target="_blank" rel="noreferrer">{t("hero.moncv")}</a>

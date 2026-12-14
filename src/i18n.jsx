@@ -64,7 +64,8 @@ export const UI = {
   "loader.training": { fr: "Entraînement — epoch", en: "Training — epoch" },
 
   "hero.dispo": { fr: "Disponible pour un emploi", en: "Available for a job" },
-  "hero.statut": { fr: "Data Scientist & IA · stagiaire chez Orange Côte d'Ivoire", en: "Data Scientist & AI · intern at Orange Côte d'Ivoire" },
+  "hero.statut": { fr: "Data Scientist — IA et NLP", en: "Data Scientist — AI & NLP" },
+  "hero.poste": { fr: "En stage chez Orange Côte d'Ivoire", en: "Interning at Orange Côte d'Ivoire" },
   "hero.moncv": { fr: "Mon CV", en: "My résumé" },
   "hero.role": { fr: "Data Science & Intelligence Artificielle", en: "Data Science & Artificial Intelligence" },
   "hero.roleEm": { fr: "· du jeu de données au modèle en production", en: "· from raw data to models in production" },
@@ -85,7 +86,7 @@ export const UI = {
   "hero.scroll": { fr: "Défiler", en: "Scroll" },
 
   "projects.title": { fr: "Projets", en: "Projects" },
-  "projects.note": { fr: "Treize projets en machine learning, NLP, vision et applications web, de la donnée brute jusqu'au produit en ligne.", en: "Thirteen projects in machine learning, NLP, computer vision and web apps, from raw data to a live product." },
+  "projects.note": { fr: "Quatorze projets en machine learning, NLP, vision et applications web, de la donnée brute jusqu'au produit en ligne.", en: "Fourteen projects in machine learning, NLP, computer vision and web apps, from raw data to a live product." },
   "skills.usedIn": { fr: "Utilisé dans :", en: "Used in:" },
   "projects.star": { fr: "Projet phare", en: "Featured" },
   "projects.result": { fr: "Résultat clé", en: "Key outcome" },
@@ -140,7 +141,7 @@ export const UI = {
   "skills.en": { fr: "Anglais", en: "English" },
 
   "contact.title": { fr: "Contact", en: "Contact" },
-  "contact.lead": { fr: "Une offre de stage, une question sur un projet ou une collaboration ? Je réponds rapidement.", en: "An internship offer, a question about a project or a collaboration? I reply quickly." },
+  "contact.lead": { fr: "Une offre d'emploi, une question sur un projet ou une collaboration ? Je réponds rapidement.", en: "A job offer, a question about a project or a collaboration? I reply quickly." },
   "contact.write": { fr: "Écrire un e-mail", en: "Send an email" },
   "contact.copy": { fr: "Copier l'adresse", en: "Copy address" },
   "contact.copied": { fr: "Adresse copiée ✓", en: "Address copied ✓" },

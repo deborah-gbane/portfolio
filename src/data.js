@@ -22,7 +22,7 @@ export const metrics = [
   { value: 16.67, decimals: 2, unit: "/20", label: { fr: "Moyenne de licence — mention très bien", en: "Bachelor's average — highest honours" } },
   { value: 10700, decimals: 0, unit: "", label: { fr: "Phrases annotées, corpus baoulé–dioula", en: "Annotated sentences, Baoulé–Dioula corpus" } },
   { value: 84.36, decimals: 2, unit: "%", label: { fr: "Accuracy en validation — modèle Titanic", en: "Validation accuracy — Titanic model" } },
-  { value: 13, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
+  { value: 14, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
 ];
 
 /* ---------- À propos ---------- */
@@ -203,6 +203,33 @@ export const projects = [
       { fr: "Tout tourne dans le navigateur : aucune image de la webcam n'est envoyée", en: "Everything runs in the browser: no webcam image is sent anywhere" },
     ],
     stack: ["JavaScript", "Three.js", "MediaPipe", { fr: "Vision par ordinateur", en: "Computer vision" }],
+    fig: { fr: "", en: "" },
+  },
+  {
+    id: "negoce", year: "2026", cat: "web", viz: "graph",
+    images: [asset("projects/negoce.jpg"), asset("projects/negoce-projet.jpg"), asset("projects/negoce-compta.jpg")],
+    demo: "https://negoce-ci.pages.dev/",
+    title: { fr: "Négoce — achats, stock et ventes pour importateurs", en: "Négoce — purchasing, stock and sales for importers" },
+    summary: {
+      fr: "Une application de gestion pour les commerçants qui importent : elle calcule le coût de revient réel de chaque produit et suit la marchandise jusqu'à la vente.",
+      en: "A management app for merchants who import goods: it computes the true landed cost of each product and tracks goods through to the sale.",
+    },
+    context: {
+      fr: "Entre le prix d'achat en devise, le fret et la douane, un importateur connaît rarement sa marge réelle avant d'avoir vendu. Négoce la calcule avant la commande, puis la suit jusqu'au résultat. Les captures montrent une boutique fictive.",
+      en: "Between foreign-currency prices, freight and customs, importers rarely know their real margin before selling. Négoce computes it before the order is placed, then tracks it through to profit. The screenshots show a fictional shop.",
+    },
+    steps: [
+      { fr: "Coût de revient : conversion des devises en FCFA, puis répartition du fret et de la douane entre les produits, selon la valeur ou la quantité.", en: "Landed cost: converting currencies to CFA francs, then allocating freight and customs across products by value or quantity." },
+      { fr: "Comparaison de scénarios d'achat : budget, marge et chiffre d'affaires potentiel avant de commander.", en: "Comparing purchase scenarios: budget, margin and potential revenue before ordering." },
+      { fr: "Suivi des expéditions aériennes et maritimes avec date d'arrivée estimée ; stock valorisé au coût moyen pondéré.", en: "Tracking air and sea shipments with estimated arrival dates; stock valued at weighted average cost." },
+      { fr: "Ventes, crédits clients, trésorerie et compte de résultat calculés à partir des mêmes données.", en: "Sales, customer credit, cash flow and income statement computed from the same data." },
+      { fr: "Base PostgreSQL (Supabase) avec des règles de sécurité par ligne : chaque client ne voit que ses propres données.", en: "PostgreSQL database (Supabase) with row-level security: each customer only sees their own data." },
+    ],
+    results: [
+      { fr: "Coût de revient et marge calculés avant la commande", en: "Landed cost and margin computed before ordering" },
+      { fr: "Application en ligne, du projet d'achat à la comptabilité", en: "Live application, from purchase planning to accounting" },
+    ],
+    stack: ["JavaScript", "Supabase", "PostgreSQL", "Cloudflare Pages"],
     fig: { fr: "", en: "" },
   },
   {
@@ -507,8 +534,8 @@ export const skills = [
     items: [
       { name: "Python", p: ["baoule-dioula", "mediai", "cogniface", "titanic", "mall", "etudiants", "expert-ds", "agribara"] },
       { name: "Pandas", p: ["baoule-dioula", "titanic", "mall", "etudiants"] },
-      { name: "SQL", p: ["cogniface"] },
-      { name: "PostgreSQL", p: ["cogniface"] },
+      { name: "SQL", p: ["cogniface", "negoce"] },
+      { name: "PostgreSQL", p: ["cogniface", "negoce"] },
       { name: "NumPy", p: [] },
       { name: { fr: "Nettoyage de données", en: "Data cleaning" }, p: ["baoule-dioula", "etudiants", "mall"] },
     ],
@@ -558,7 +585,7 @@ export const skills = [
       { name: "FastAPI", p: ["mediai", "cogniface", "titanic", "expert-ds"] },
       { name: "API REST", p: ["mediai", "cogniface", "titanic", "expert-ds"] },
       { name: "Streamlit", p: ["etudiants"] },
-      { name: "JavaScript / TypeScript", p: ["mall", "cancervision", "on-joue-ici"] },
+      { name: "JavaScript / TypeScript", p: ["mall", "cancervision", "negoce", "on-joue-ici"] },
       { name: "Vercel", p: ["assurconnect"] },
       { name: "Git", p: ["titanic", "mall", "etudiants", "expert-ds", "cancervision"] },
     ],

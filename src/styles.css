@@ -180,13 +180,14 @@ ul, ol { list-style: none; }
 .hero__links { display: flex; gap: 20px; font-size: 13px; }
 .hero__top { justify-content: space-between; align-items: flex-start; gap: 24px; position: relative; z-index: 2; }
 .hero__statut {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 520px; padding: 18px 20px; border-radius: 22px;
-  background: color-mix(in oklab, var(--surface) 55%, transparent); border: 1px solid color-mix(in oklab, var(--surface) 80%, transparent);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 520px; padding: 20px 22px; border-radius: 22px;
+  background: color-mix(in oklab, var(--surface) 95%, transparent); border: 1px solid var(--rule);
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 24px 50px -30px rgba(var(--accent-rgb), .5);
 }
 .hero__badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; color: #146c3a; background: rgba(31, 157, 85, .12); }
 .hero__dispo { width: 8px; height: 8px; border-radius: 50%; background: #1f9d55; box-shadow: 0 0 0 3px rgba(31, 157, 85, .2); }
-.hero__metier { font-size: clamp(16px, 1.5vw, 20px); font-weight: 600; letter-spacing: -.015em; line-height: 1.35; color: var(--ink); }
+.hero__metier { font-size: clamp(21px, 1.9vw, 25px); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--ink); text-wrap: balance; }
+.hero__metier small { display: block; margin-top: 6px; font-size: 14.5px; font-weight: 400; letter-spacing: 0; line-height: 1.4; color: var(--muted); }
 .hero__statut .hero__cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 2px; }
 .hero__links a { color: var(--muted); transition: color .25s; }
 .hero__links a:hover { color: var(--accent); }
@@ -213,6 +214,12 @@ ul, ol { list-style: none; }
 @media (max-width: 640px) {
   .hero__top { padding-top: 84px; }
   .hero__links, .hero__abs { display: none; }
+  .hero__statut { align-self: stretch; width: 100%; }
+  .hero__statut .hero__cta { align-self: stretch; }
+  .hero__statut .hero__cta .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding-inline: 14px; }
+  .hero__statut { padding: 18px; }
+  .hero__metier { font-size: clamp(19px, 5.6vw, 22px); }
+  .hero__metier small { font-size: clamp(13px, 3.8vw, 14.5px); }
   .hero__side { padding: 0; border: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .hero__caption span:last-child { display: none; }
 }
