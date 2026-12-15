@@ -11,7 +11,7 @@ export const VOITURES = [['concept', 'Coupé sport'], ['berline', 'Berline'], ['
 const portiere = ({ zf, zt, zq, b, t }) => { const m = -(zt + zq) / 2 - 0.02; return [[-zf - 0.2, 0.34], [-zf - 0.18, b], [-zf - 0.1, b + 0.02], [-zt - 0.02, t - 0.08], [m, t - 0.06], [m, 0.34]] }
 const auto = (type, assise, o = {}) => ({ porte: portiere(DIMS[type]), x: DIMS[type].w - 0.29, xDur: DIMS[type].w - 0.05, large: DIMS[type].w, assise, recul: 0.2, cam: [[3.9, 1.5, 3.1], [3.1, 1.75, -2.6], [0.7, 0.95, -0.1]], ...o })
 const PLACES = {
-  concept: { porte: [[0.97, 0.3], [1.0, 0.88], [0.3, 1.09], [-0.5, 1.12], [-0.62, 0.9], [-0.6, 0.3]], x: 0.5, large: 1, assise: [0.5, 0.22, -0.05], recul: 0.46, oeil: [0.0, 1.0, 0.74], cam: [[3.9, 1.4, 3.2], [3.0, 1.65, -2.5], [0.7, 0.8, 0]] },
+  concept: { porte: [[0.97, 0.4], [1.0, 0.88], [0.3, 1.09], [-0.5, 1.12], [-0.62, 0.9], [-0.6, 0.4]], x: 0.7, large: 1, assise: [0, 0.25, 0.54], bord: 0.6, recul: 0.46, volant: [0, 0.655, 0.94, 0.145, 0.355], oeil: [-0.66, 0.98, 0.9], vise: [0, 0.63, 0.4], /* trois places : on conduit au milieu */ cam: [[3.9, 1.4, 3.2], [3.0, 1.65, -2.5], [0.7, 0.8, 0]] },
   berline: auto('berline', [0.38, 0.58, 0.16]), compacte: auto('compacte', [0.36, 0.59, 0.18]), suv: auto('suv', [0.4, 0.82, 0.24]),
   minibus: auto('minibus', [0.42, 0.95, 1.24], { porte: [[1.2, 0.34], [1.24, 0.6], [1.5, 0.84], [1.95, 0.9], ...portiere(DIMS.minibus).slice(1)], cam: [[4.1, 1.6, 4.2], [3.5, 1.9, -1.9], [0.7, 1.2, 0.8]] }),
   C: { porte: [[3.85, 0.89], [3.85, 3.09], [2.5, 3.09], [2.5, 0.89]], x: 0.9, large: 1.2, assise: [0.6, 1.72, 2.95], sol: 1.2, vitre: [[3.75, 2.15], [3.75, 3.0], [2.6, 3.0], [2.6, 2.15]], cam: [[5.4, 1.9, 7.4], [4.9, 2.4, 0.4], [0.9, 1.7, 3.2]] },
@@ -87,6 +87,7 @@ function asseoir(p, point, cap) {
 
 const noir = new THREE.MeshStandardMaterial({ color: '#1a1b1e', roughness: 0.75 }), cuir = new THREE.MeshStandardMaterial({ color: '#3b3f46', roughness: 0.8 })
 function volantDe(x, y, z, r = 0.19) { const v = new THREE.Group(); v.position.set(x, y, z); v.rotation.x = 0.5; v.add(new THREE.Mesh(new THREE.TorusGeometry(r, 0.016, 10, 36), noir), new THREE.Mesh(new THREE.BoxGeometry(r * 1.9, 0.035, 0.02), noir), new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.05, 20).rotateX(Math.PI / 2), noir)); return v }
+const volantAuto = (type) => { const [x, y, z] = PLACES[type].assise; return [x, y + 0.34, Math.min(z + 0.46, -DIMS[type].zf - 0.52), 0.19, 0.5] } // centre, rayon, inclinaison
 /** Voitures de Port-Lagune : leur caisse est fermée au niveau des vitres. On ouvre l'habitacle, on garnit les côtés, on pose tableau de bord et volant. */
 function amenager(modele, type) {
   const D = DIMS[type], [x, y, z] = PLACES[type].assise, av = -D.zf - 0.02, ar = -D.zr + 0.12, pl = { porte: [[av, 0.22], [av, D.b + 0.09], [ar, D.b + 0.09], [ar, 0.22]], x: -D.w + 0.13, x2: D.w - 0.13 }
@@ -98,14 +99,15 @@ function amenager(modele, type) {
   b(L, 0.26, 0.5, 0, ty - 0.13, av - 0.2); b(L, ty - 0.3, 0.1, 0, ty / 2, av - 0.02); b(0.34, 0.05, 0.16, x, ty + 0.02, av - 0.42, noir, 0.25) // planche, tablier, casquette des compteurs
   b(0.24, 0.16, 0.02, 0, ty - 0.1, av - 0.46, new THREE.MeshStandardMaterial({ color: '#0a1a2a', emissive: '#2f7fb8', emissiveIntensity: 0.5 })) // écran central
   b(0.2, 0.22, 0.9, 0, y - 0.1, z + 0.15, cuir); b(L, 0.03, av - ar, 0, 0.22, (av + ar) / 2); g.userData.fixe = true // console, plancher : ils ne partent pas avec la portière
-  g.add(volantDe(x, y + 0.36, Math.min(z + 0.56, av - 0.5))); modele.add(g)
+  g.add(volantDe(...volantAuto(type))); modele.add(g)
 }
+const volantPoste = ([x, y, z]) => [x, y + 0.34, z + 0.48, 0.23, 0.8]
 /** Siège et volant du poste de conduite, pour le camion et le bus dont la cabine est vide. */
 function poste([x, y, z]) {
   const g = new THREE.Group(), m = cuir
   const b = (sx, sy, sz, dy, dz, rx = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); o.position.set(x, y + dy, z + dz); o.rotation.x = rx; g.add(o) }
   b(0.52, 0.14, 0.52, -0.17, 0.08); b(0.5, 0.72, 0.12, 0.22, -0.26, -0.12); b(0.28, 0.2, 0.1, 0.68, -0.31, -0.12); b(0.3, 0.3, 0.3, -0.38, 0); g.userData.fixe = true
-  const v = volantDe(x, y + 0.36, z + 0.58, 0.23); v.rotation.x = 0.8; g.add(v)
+  const v = volantDe(...volantPoste([x, y, z])); v.rotation.x = 0.8; g.add(v)
   return g
 }
 /* ---------- Gestes : la main va vers un point (épaule et coude calculés), sangle de ceinture qui suit la main ---------- */
@@ -118,16 +120,54 @@ function atteindre(p, c, cible, hote) { // cible : repère du véhicule
   const cos = Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d))), coude = dir.clone().multiplyScalar(cos).addScaledVector(pole, Math.sqrt(1 - cos * cos))
   const E0 = E.clone(); pointer(e, k, coude.normalize()); pointer(k, m, but.sub(E0).normalize().multiplyScalar(d).add(E0).sub(k.getWorldPosition(new THREE.Vector3())).normalize())
 }
-const tissu = new THREE.MeshStandardMaterial({ color: '#7c828a', roughness: 0.7, side: THREE.DoubleSide }), metal = new THREE.MeshStandardMaterial({ color: '#c9cdd2', metalness: 0.9, roughness: 0.25 })
-const SEG = 28
+const loinDansLaMain = (p, c, hote) => { const l = (n) => hote.worldToLocal(p.parNom[n].getWorldPosition(new THREE.Vector3())), m = l(`${c}_Hand`); return m.clone().addScaledVector(m.clone().sub(l(`${c}_Forearm`)).normalize(), 0.08) } // creux des doigts
+/** Amène le creux de la main (pas le poignet) sur la cible. */
+function saisir(p, c, cible, hote) { const poignet = cible.clone(); for (let k = 0; k < 4; k++) { atteindre(p, c, poignet, hote); poignet.add(cible).sub(loinDansLaMain(p, c, hote)) } }
+const plis = new THREE.Quaternion(), axeZ = new THREE.Vector3(0, 0, 1)
+function fermer(p, c) { for (const d of [1, 2, 3, 4]) for (const [n, a] of [[d, 0.55], [`${d}1`, 0.95], [`${d}2`, 0.6]]) p.parNom[`${c}_Finger${n}`]?.quaternion.multiply(plis.setFromAxisAngle(axeZ, a)) }
+/** Les deux mains sur la jante, à 9 h 15. */
+function tenirVolant(p, hote, [x, y, z, rayon, tilt]) {
+  for (const c of ['L', 'R']) { const h = rayon * 0.2; fermer(p, c); saisir(p, c, new THREE.Vector3(x + (c === 'L' ? 1 : -1) * rayon * 0.98, y + h * Math.cos(tilt), z + h * Math.sin(tilt)), hote) }
+}
+const tissu = new THREE.MeshStandardMaterial({ color: '#50555d', roughness: 0.75, side: THREE.DoubleSide }), metal = new THREE.MeshStandardMaterial({ color: '#c9cdd2', metalness: 0.9, roughness: 0.25 })
+const SEG = 32, LARGE = 0.024
+/** Relief du buste vu selon `n` (repère de l'hôte) : pour chaque case (x, hauteur), le point du corps le plus en avant. La sangle s'y pose au lieu de flotter ou de traverser. */
+function relief(p, hote, n, morceaux) {
+  const h = new THREE.Vector3().crossVectors(n, new THREE.Vector3(1, 0, 0)).normalize(), PAS = 0.014, cases = new Map(), v = new THREE.Vector3(), inv = hote.matrixWorld.clone().invert()
+  for (const o of p.peaux) {
+    const { skinIndex: si, skinWeight: sw } = o.geometry.attributes, idx = o.geometry.index; if (!si || !idx) continue
+    const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), pts = []
+    for (let i = 0; i < si.count; i++) {
+      let m = 0; for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, m)) m = k
+      if (!morceaux.test(o.skeleton.bones[si.getComponent(i, m)].name)) { pts.push(null); continue }
+      o.getVertexPosition(i, v).applyMatrix4(M); pts.push([v.x, v.dot(h), v.dot(n)])
+    }
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = pts[idx.getX(i)], b = pts[idx.getX(i + 1)], c = pts[idx.getX(i + 2)]; if (!a || !b || !c) continue
+      const N = Math.min(12, 1 + Math.ceil(Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(a[0] - c[0], a[1] - c[1]), Math.hypot(b[0] - c[0], b[1] - c[1])) / PAS))
+      for (let e = 0; e <= N; e++) for (let f = 0; f <= N - e; f++) {
+        const [w0, w1] = [e / N, f / N], w2 = 1 - w0 - w1, q = (k) => a[k] * w0 + b[k] * w1 + c[k] * w2, cle = `${Math.round(q(0) / PAS)},${Math.round(q(1) / PAS)}`, z = q(2)
+        if (!(cases.get(cle) >= z)) cases.set(cle, z)
+      }
+    }
+  }
+  return { n, h, haut: (x, y) => cases.get(`${Math.round(x / PAS)},${Math.round(y / PAS)}`) ?? -Infinity }
+}
+/** Ruban tendu de A à B : chaque bord prend le plus court chemin par-dessus le corps, comme une vraie sangle. */
 function sangle(parent) {
   const geo = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array((SEG + 1) * 6), 3), ind = []
   for (let k = 0; k < SEG; k++) { const a = k * 2; ind.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
   geo.setAttribute('position', pos); geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((SEG + 1) * 6), 3)); geo.setIndex(ind)
   const m = new THREE.Mesh(geo, tissu); m.frustumCulled = false; m.castShadow = true; parent.add(m)
-  m.tendre = (pts, cote) => { // `cote` : sens de la largeur du ruban
-    const c = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), q = new THREE.Vector3()
-    for (let k = 0; k <= SEG; k++) { c.getPoint(k / SEG, q); pos.setXYZ(k * 2, q.x + cote.x * 0.024, q.y + cote.y * 0.024, q.z + cote.z * 0.024); pos.setXYZ(k * 2 + 1, q.x - cote.x * 0.024, q.y - cote.y * 0.024, q.z - cote.z * 0.024) }
+  m.tendre = (A, B, R) => {
+    const a = [A.x, A.dot(R.h), A.dot(R.n)], b = [B.x, B.dot(R.h), B.dot(R.n)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = -(b[1] - a[1]) / L * LARGE, ty = (b[0] - a[0]) / L * LARGE
+    for (const bord of [0, 1]) {
+      const c = bord ? -1 : 1, P = []
+      for (let k = 0; k <= SEG; k++) { const u = k / SEG, x = a[0] + (b[0] - a[0]) * u + tx * c, y = a[1] + (b[1] - a[1]) * u + ty * c; P.push([x, y, k === 0 ? a[2] : k === SEG ? b[2] : R.haut(x, y) + 0.009]) }
+      const env = [0] // enveloppe supérieure : la sangle ne touche que les bosses
+      for (let k = 1; k <= SEG; k++) { if (P[k][2] === -Infinity) continue; while (env.length > 1) { const [i, j] = env.slice(-2); if ((P[j][2] - P[i][2]) * (k - i) <= (P[k][2] - P[i][2]) * (j - i)) env.pop(); else break } env.push(k) }
+      for (let e = 0; e < env.length - 1; e++) for (let k = env[e]; k <= env[e + 1]; k++) { const w = (k - env[e]) / (env[e + 1] - env[e]), z = P[env[e]][2] * (1 - w) + P[env[e + 1]][2] * w; pos.setXYZ(k * 2 + bord, P[k][0], P[k][1] * R.h.y + z * R.n.y, P[k][1] * R.h.z + z * R.n.z) }
+    }
     pos.needsUpdate = true; geo.computeVertexNormals()
   }
   return m
@@ -138,27 +178,29 @@ export const DUREE_CEINTURE = 2.9
 function ceinture(p, hote, assis) {
   const loc = (n) => hote.worldToLocal(p.parNom[n].getWorldPosition(new THREE.Vector3())), dec = (v, x, y, z) => v.clone().add(new THREE.Vector3(x, y, z))
   p.g.updateMatrixWorld(true)
-  const epaule = loc('L_UpperArm'), cou = loc('Neck'), torse = loc('Spine2'), ventre = loc('Spine1'), bassin = loc('Pelvis'), volant = loc('R_Hand')
-  const dos = cou.clone().sub(bassin).normalize(), devant = new THREE.Vector3(0, -dos.z, dos.y).normalize(), face = (v, x, e) => v.clone().addScaledVector(devant, e).add(new THREE.Vector3(x, 0, 0)) // vers l'avant du buste, même couché
-  const ancre = dec(epaule, 0.1, 0.16, -0.16), passe = dec(face(epaule.clone().lerp(cou, 0.45), 0.02, 0.125), 0, 0.06, 0), poitrine = face(torse.clone().lerp(ventre, 0.45), 0.03, 0.245), flanc = dec(face(ventre, -0.08, 0.225), 0, -0.05, 0), boucle = dec(bassin, -0.21, 0.04, 0.03), hancheG = dec(bassin, 0.22, 0, 0.0)
+  const epaule = loc('L_UpperArm'), cou = loc('Neck'), torse = loc('Spine2'), bassin = loc('Pelvis'), volant = loinDansLaMain(p, 'R', hote)
+  const dos = cou.clone().sub(bassin).normalize(), devant = new THREE.Vector3(0, -dos.z, dos.y).normalize()
+  const buste = relief(p, hote, devant, /Spine|Pelvis|Neck|Clavicle/), ventre = relief(p, hote, devant.clone().add(dos).normalize(), /Spine|Pelvis|Thigh/)
+  const ancre = dec(epaule, 0.07, 0.17, -0.13), repos = dec(epaule, 0.13, -0.06, 0.06), boucle = dec(bassin, -0.2, 0.03, 0.04), hancheG = dec(bassin, 0.21, -0.02, 0)
   const g = new THREE.Group(); hote.add(g)
   const haut = sangle(g), bas = sangle(g), languette = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.045, 0.014), metal), socle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.09, 0.035), new THREE.MeshStandardMaterial({ color: '#b3161b', roughness: 0.5 }))
   socle.position.copy(boucle).add(new THREE.Vector3(0, -0.05, 0)); g.add(languette, socle)
-  const large = new THREE.Vector3(0.45, 0.85, 0.1).normalize(), largeBas = new THREE.Vector3(0, 0.75, 0.65).normalize(), repos = dec(ancre, 0.0, -0.18, 0.03)
-  const tendu = [ancre, passe, poitrine, flanc, boucle], ventral = [boucle, dec(bassin, -0.12, 0.1, 0.16), dec(bassin, 0.1, 0.1, 0.16), hancheG]
+  // trajet de la languette : devant l'épaule, devant la poitrine, puis la boucle
+  const trajet = new THREE.CatmullRomCurve3([repos, dec(torse, 0.08, 0, 0).addScaledVector(devant, 0.33), dec(bassin, -0.1, 0.16, 0).addScaledVector(devant, 0.3), boucle])
+  const paume = () => loinDansLaMain(p, 'R', hote) // la languette est dans les doigts, pas au poignet
   const r = { groupe: g,
-    maj(t) { // 0-0,6 : la main va chercher la languette ; 0,7-1,8 : elle tire la sangle ; 1,8-2,1 : clic ; puis retour au volant
-      const prise = doux(t / 0.6), tire = doux((t - 0.75) / 1.05), retour = doux((t - 2.1) / 0.7)
-      const chemin = new THREE.CatmullRomCurve3([repos, dec(passe, -0.02, -0.02, 0.16), dec(poitrine, -0.04, 0, 0.14), dec(boucle, 0.0, 0.05, 0.05)]).getPoint(tire)
-      const main = t < 0.75 ? VERS(volant, repos, prise) : t < 2.1 ? chemin : VERS(chemin, volant, retour)
+    maj(t) { // 0-0,6 : la main va chercher la languette ; 0,75-1,8 : elle tire la sangle ; 1,8-2,1 : clic ; puis retour au volant
+      const prise = doux(t / 0.6), tire = doux((t - 0.75) / 1.05), retour = doux((t - 2.1) / 0.7), geste = t > 0 && t < 2.8, but = trajet.getPoint(tire)
       meler(p, assis, assis, 0)
-      const regarde = t < 1 ? 0.75 * prise * (1 - tire) : -0.5 * tire * (1 - retour), baisse = 0.5 * tire * (1 - retour), tete = p.parNom.Head
-      if (t > 0 && t < 2.8) { tete.updateWorldMatrix(true, false); const q = tete.getWorldQuaternion(new THREE.Quaternion()), tour = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), regarde), axe = new THREE.Vector3(1, 0, 0).transformDirection(hote.matrixWorld); q.premultiply(new THREE.Quaternion().setFromAxisAngle(axe, baisse)).premultiply(tour); tete.quaternion.copy(tete.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q)); atteindre(p, 'R', main, hote) }
-      // La sangle se plaque sur le corps à mesure que la main descend
-      const bout = t < 2.1 ? (t < 0.75 ? repos : chemin) : boucle, k = t >= 2.1 ? 1 : tire
-      haut.tendre([ancre, VERS(ancre.clone().lerp(bout, 0.3), tendu[1], k * 1.6), VERS(ancre.clone().lerp(bout, 0.55), tendu[2], k), VERS(ancre.clone().lerp(bout, 0.8), tendu[3], k), bout], large)
-      bas.tendre([bout, ...ventral.slice(1, 3).map((v) => VERS(v.clone().lerp(hancheG, 0.9).add(new THREE.Vector3(0.04, 0, -0.1)), v, k)), hancheG], largeBas)
-      languette.position.copy(bout)
+      let bout = t < 2.1 ? but : boucle
+      if (geste) {
+        const regarde = t < 1 ? 0.6 * prise * (1 - tire) : -0.35 * tire * (1 - retour), baisse = 0.45 * tire * (1 - retour), tete = p.parNom.Head
+        tete.updateWorldMatrix(true, false); const q = tete.getWorldQuaternion(new THREE.Quaternion()), tour = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), regarde), axe = new THREE.Vector3(1, 0, 0).transformDirection(hote.matrixWorld); q.premultiply(new THREE.Quaternion().setFromAxisAngle(axe, baisse)).premultiply(tour); tete.quaternion.copy(tete.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q))
+        const main = t < 0.6 ? VERS(volant, repos, t / 0.6) : t < 2.1 ? but : VERS(boucle, volant, (t - 2.1) / 0.7)
+        saisir(p, 'R', main, hote)
+        if (t < 2.1) bout = VERS(VERS(repos, paume(), (t - 0.55) / 0.15), boucle, (t - 1.9) / 0.2)
+      }
+      haut.tendre(ancre, bout, buste); bas.tendre(hancheG, bout, ventre); languette.position.copy(bout)
     },
     set visible(v) { g.visible = v } }
   r.visible = false
@@ -187,12 +229,13 @@ export function monter(modele, place, nom, couleur = '#9c0f0f') {
   const vitres = []; modele.traverse((o) => { if (o.isMesh && o.material.name === 'verre') vitres.push(o) })
   const debout = memoire(p), V = (a) => new THREE.Vector3(...a), siege = V(pl.assise)
   const pose = (n) => { positions(p, n, pl.recul); const m = memoire(p); return m }
-  const assis = pose(pl.moto ? 'moto' : 'volant'), bord = pose(pl.moto ? 'enjambe' : 'bord')
+  let assis = pose(pl.moto ? 'moto' : 'volant'); const bord = pose(pl.moto ? 'enjambe' : 'bord')
   if (!pl.sol && !pl.moto) { // grandes tailles et coiffures hautes : on baisse le siège pour rester sous le toit
     meler(p, assis, assis, 0); asseoir(p, siege, 0); p.g.updateMatrixWorld(true)
     const haut = modele.worldToLocal(p.tete.getWorldPosition(new THREE.Vector3())).y + (['Male_Adult_04', 'Female_Party_02'].includes(nom) ? 0.27 : 0.2)
-    siege.y -= Math.max(0, haut - ((DIMS[place]?.t ?? 1.14) - 0.06))
+    siege.y -= Math.max(0, haut - ((DIMS[place]?.t ?? 1.1) - 0.06))
   }
+  if (!pl.moto) { meler(p, assis, assis, 0); asseoir(p, siege, 0); p.g.updateMatrixWorld(true); tenirVolant(p, hote, pl.volant ?? (pl.sol ? volantPoste(pl.assise) : volantAuto(place))); assis = memoire(p) }
   p.os.forEach((o, k) => { o.quaternion.copy(debout[k][0]); o.position.copy(debout[k][1]) })
   const porte = pl.moto ? null : ouvrable(modele, pl)
   const zArr = pl.moto ? -0.15 : Math.min(...pl.porte.map((q) => q[0])), zAv = pl.moto ? 0 : Math.max(...pl.porte.map((q) => q[0]))
@@ -204,7 +247,7 @@ export function monter(modele, place, nom, couleur = '#9c0f0f') {
   const part = (k, t) => Math.min(1, Math.max(0, (t - fins[k] + T[k]) / (T[k] || 1)))
   let t = 0, fige = null, finiMarche = false
   const regard = V(pl.cam[2]), ca = V(pl.cam[0]), cb = V(pl.cam[1]), va = new THREE.Vector3()
-  const bordSiege = pl.moto ? V([0.22, siege.y + 0.1, siege.z - 0.05]) : V([Math.min(pl.large - 0.12, siege.x + 0.3), siege.y + 0.03, siege.z])
+  const bordSiege = pl.moto ? V([0.22, siege.y + 0.1, siege.z - 0.05]) : V([pl.bord ?? Math.min(pl.large - 0.12, siege.x + 0.3), siege.y + 0.03, siege.z])
   const installer = () => {
     p.fige = true; p.bras = null; meler(p, assis, assis, 0); asseoir(p, siege, 0); porte?.remettre(); r.fini = true; for (const o of vitres) o.material.opacity = 0.62
     if (pl.moto) { const c = poserCasque(p, hote, couleur), geste = casqueAnime(p, hote, assis, c); c.visible = false; if (nom === 'Male_Adult_04') c.groupe.scale.setScalar(1.14) // coiffure haute
@@ -218,7 +261,7 @@ export function monter(modele, place, nom, couleur = '#9c0f0f') {
       modele.updateMatrixWorld(true); r.equipement.visible = true; r.equipement.maj(t); if (garniture) garniture.visible = true
       for (const o of vitres) o.visible = false // pas de reflet du pare-brise entre la caméra et le conducteur
       const k = doux(t / r.equipement.duree), [x0, y0, z0] = [siege.x, siege.y, siege.z]
-      const a = pl.moto ? [0.9 - 0.3 * k, 1.65, 1.5] : pl.oeil ?? [-0.42 + 0.08 * k, y0 + 0.6, z0 + 0.78], b = pl.moto ? [0, 1.42, 0] : [x0 - 0.03, y0 + (pl.oeil ? 0.56 : 0.44), z0 - 0.05]
+      const a = pl.moto ? [0.9 - 0.3 * k, 1.65, 1.5] : pl.oeil ?? [x0 - 0.86 + 0.06 * k, y0 + 0.68, z0 + 0.5], b = pl.moto ? [0, 1.42, 0] : pl.vise ?? [x0, y0 + 0.37, z0 + 0.06]
       cam.position.copy(modele.localToWorld(V(a))); cam.lookAt(modele.localToWorld(V(b)))
     },
     finEquiper(mis) { if (!r.equipement) return; r.equipement.maj(99); r.equipement.visible = mis; if (garniture) garniture.visible = false; for (const o of vitres) o.visible = true },

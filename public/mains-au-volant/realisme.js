@@ -11,8 +11,17 @@ const tl = new THREE.TextureLoader(), gl = new GLTFLoader()
 /* ---------- Matières au sol et murs : la texture suit le monde, pas besoin d'UV ---------- */
 const MOYENNE = { asphalt_04: [0.24, 0.225, 0.212], leafy_grass: [0.319, 0.236, 0.106], red_laterite_soil_stones: [0.131, 0.05, 0.028], aerial_beach_01: [0.282, 0.238, 0.195], white_plaster_02: [0.273, 0.248, 0.199], concrete_pavement: [0.216, 0.179, 0.136] }
 const textures = {}
+// Sols et murs : téléchargés après la voiture et la personne choisies, pour que le menu les montre vite
+let faits = 0; const taches = []
+const tache = (p) => { taches.push(p.then(() => { faits++ }, (e) => { faits++; console.warn('Modèle non chargé, dessin simple à la place :', e?.message ?? e) })) }
+let finChoix; const apresChoix = new Promise((ok) => (finChoix = ok))
+function imageDifferee(url) {
+  const t = new THREE.Texture()
+  tache(apresChoix.then(() => tl.loadAsync(url)).then((x) => { t.image = x.image; t.needsUpdate = true }))
+  return t
+}
 function texture(nom, couleur) {
-  return (textures[nom] ??= Object.assign(tl.load(`${R}textures/${nom}.webp`), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8, colorSpace: couleur ? THREE.SRGBColorSpace : THREE.NoColorSpace }))
+  return (textures[nom] ??= Object.assign(imageDifferee(`${R}textures/${nom}.webp`), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8, colorSpace: couleur ? THREE.SRGBColorSpace : THREE.NoColorSpace }))
 }
 const BRUIT = `
   float hB(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
@@ -22,7 +31,7 @@ const BRUIT = `
 /** genre : 'sol' | 'route' (traces de roues, attribut aLat) | 'peinture' (marquage usé) | 'accotement' (bord fondu) | 'mur' (façades) */
 export function matiere(genre, nom, couleur, { echelle = 0.25, teinte = 0.6, rugosite = 1, relief = 1, demi = 7, ...reste } = {}) {
   const mur = genre === 'mur', m = new THREE.MeshStandardMaterial({ color: couleur, map: texture(nom, true), roughness: rugosite, ...reste })
-  if (!mur) { m.normalMap = texture(`${nom}_n`); m.normalScale.setScalar(relief); m.roughnessMap = texture(`${nom}_r`) }
+  if (!mur) { const grain = nom === 'concrete_pavement' ? 'asphalt_04' : nom; m.normalMap = texture(`${grain}_n`); m.normalScale.setScalar(relief); m.roughnessMap = texture(`${grain}_r`) } // le béton n'a que sa couleur
   if (genre === 'accotement') { m.transparent = true; m.depthWrite = false }
   const moy = MOYENNE[nom], lat = genre === 'route' || genre === 'accotement'
   m.customProgramCacheKey = () => `${genre}-${nom}-${echelle}-${teinte}`
@@ -169,7 +178,7 @@ function preparerConcept(scene) {
     if (r.name.startsWith('Corps')) corps.push([o.geometry, o.material])
     else (roues[Number(r.name[4])] ??= { pos: r.getWorldPosition(new THREE.Vector3()), pieces: [] }).pieces.push([o.geometry, o.material])
   })
-  for (const k of [0, 1]) roues[k].pieces = roues[k + 2].pieces // les roues avant du fichier sont braquées
+  for (const k of [0, 1]) roues[k] = { pos: scene.getObjectByName(`Roue${k}`).getWorldPosition(new THREE.Vector3()), pieces: roues[k + 2].pieces } // roues avant : seulement leur place dans le fichier (outils/alleger.mjs)
   gabarits.concept = { corps, roues }
 }
 const vehicules = []
@@ -235,13 +244,15 @@ export function cavalier(couleur) {
 const FEMMES = ['Female_Adult_03', 'Business_Female_01', 'Female_Party_02'], HOMMES = ['Male_Adult_12', 'Male_Adult_04', 'Male_Adult_18', 'Construction_Male_03']
 export const PASSANTS = [FEMMES[0], HOMMES[0], FEMMES[1], HOMMES[1], FEMMES[2], HOMMES[2], HOMMES[3]]
 const modeles = {}, clips = {}, persos = []
-function preparerPerso(nom, gltf) {
+async function preparerPerso(nom, gltf) {
+  const habits = []
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return
-    const t = tl.load(`${R}persos/${o.material.name}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4
+    let t; habits.push(new Promise((ok) => { t = tl.load(`${R}persos/${o.material.name}.webp`, ok, undefined, ok) })); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4
     const tete = o.material.name.endsWith('head'), ajour = o.material.name.endsWith('opacity')
     o.material = new THREE.MeshStandardMaterial({ name: ajour ? 'cheveux' : '', map: t, roughness: tete ? 0.55 : 0.82, ...(ajour ? { alphaTest: 0.4, side: THREE.DoubleSide } : {}) })
   })
+  await Promise.all(habits)
   modeles[nom] = gltf.scene
   if (gltf.animations.length) clips[nom.includes('Female') ? 'f' : 'm'] = Object.fromEntries(gltf.animations.map((a) => { a.tracks = a.tracks.filter((t) => t.name.startsWith('Bip01')); return [a.name, a] }))
 }
@@ -365,14 +376,27 @@ export function planterPalmiers(scene, palmiers) {
 
 /* ---------- Chargement ---------- */
 const glb = (f) => new Promise((ok, non) => gl.load(R + f, ok, undefined, non))
-let faits = 0; const taches = []
-const tache = (p) => { taches.push(p.then(() => { faits++ }, (e) => { faits++; console.warn('Modèle non chargé, dessin simple à la place :', e?.message ?? e) })) }
 export const avancement = () => faits / taches.length
-for (const t of Object.keys(DIMS)) tache(glb(`voitures/${t}.glb`).then((g) => preparer(t, g.scene)))
-tache(glb('voitures/concept/concept.gltf').then((g) => preparerConcept(g.scene)))
-for (const n of [...FEMMES, ...HOMMES, 'Police_Male_01']) tache(glb(`persos/${n}.glb`).then((g) => preparerPerso(n, g)))
-tache(glb('palmiers.glb').then((g) => { gabarits.palmiers = [0, 1, 2].map((v) => { const r = []; g.scene.getObjectByName(`palmier${v}_loin`).traverse((o) => { if (o.isMesh) r.push([o.geometry, o.material.name.replace(/\d+$/, '')]) }); return r }) }))
-export const modelesPrets = Promise.all(taches)
+const demandes = {}
+/** Charge un modèle (une seule fois) ; le résultat ne rejette jamais : sans lui, un dessin simple le remplace. */
+export function demander(nom) {
+  return (demandes[nom] ??= (nom === 'concept' ? glb('voitures/concept/concept.gltf').then((g) => preparerConcept(g.scene))
+    : DIMS[nom] ? glb(`voitures/${nom}.glb`).then((g) => preparer(nom, g.scene)) : glb(`persos/${nom}.glb`).then((g) => preparerPerso(nom, g)))
+    .catch((e) => console.warn('Modèle non chargé, dessin simple à la place :', e?.message ?? e)))
+}
+export const disponible = (nom) => !!(gabarits[nom] || (modeles[nom] && clips[nom.includes('Female') ? 'f' : 'm']))
+const GENS = [...FEMMES, ...HOMMES, 'Police_Male_01']
+let choix = {}; try { choix = JSON.parse(localStorage.getItem('mains-au-volant-garage')) ?? {} } catch { /* premier passage */ }
+const maVoiture = DIMS[choix.voiture] ? choix.voiture : 'concept', maPersonne = GENS.includes(choix.pilote) ? choix.pilote : HOMMES[0]
+/** La voiture et la personne choisies (les mouvements sont dans le premier corps de chaque liste). */
+export const choixPret = Promise.all([maVoiture, maPersonne, maPersonne.includes('Female') ? FEMMES[0] : HOMMES[0]].map(demander))
+for (const nom of [maVoiture, maPersonne]) tache(demander(nom))
+choixPret.then(finChoix)
+for (const nom of [...Object.keys(DIMS), ...GENS]) if (nom !== maVoiture && nom !== maPersonne) tache(choixPret.then(() => demander(nom)))
+tache(choixPret.then(() => glb('palmiers.glb')).then((g) => { gabarits.palmiers = [0, 1, 2].map((v) => { const r = []; g.scene.getObjectByName(`palmier${v}_loin`).traverse((o) => { if (o.isMesh) r.push([o.geometry, o.material.name.replace(/\d+$/, '')]) }); return r }) }))
+/** Tout ce qu'il faut pour jouer ; le coupé, plus lourd, n'attend que s'il est choisi. */
+export const modelesPrets = choixPret.then(() => Promise.all(taches))
+modelesPrets.then(() => demander('concept'))
 
 /* ---------- Fenêtres d'immeuble : une rangée avec cadres, rideaux et quelques climatiseurs ---------- */
 export const fenetres = [0, 1, 2].map((v) => {

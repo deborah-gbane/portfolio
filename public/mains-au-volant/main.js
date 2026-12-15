@@ -9,7 +9,7 @@ import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, clignotant, siff
 import { typeFaute, ajouterExamen, lireHistorique, resumer, svgBarres, svgCourbe, tableau, TYPES_FAUTES } from './bilan.js'
 import { tirerQuiz, noterQuiz, lireQuiz, REUSSITE_QUIZ, QUESTIONS_PAR_QUIZ } from './quiz.js'
 import { monter, PILOTES, VOITURES } from './montee.js'
-import { matiere, CIELS, chargerCiel, voiture, personnage, PASSANTS, majRealisme, planter, planterPalmiers, fenetres, modelesPrets, avancement, nuit, mouille } from './realisme.js'
+import { matiere, CIELS, chargerCiel, voiture, personnage, PASSANTS, majRealisme, planter, planterPalmiers, fenetres, modelesPrets, choixPret, demander, disponible, avancement, nuit, mouille } from './realisme.js'
 import { moto, camion, autobus } from './vehicules.js'
 import { ReseauGestes, normaliser, separer, evaluer, GESTES_IA, NOMS_GESTES } from './reseau.js'
 
@@ -1473,10 +1473,13 @@ const equip = () => EQUIP[veh.equipement]
 /** Gros plan sur le conducteur : textes cachés, et plus de lumière dans la cabine (l'œil s'habitue à l'ombre). */
 let lumiereAvant = null
 function grosPlan(on) {
-  document.body.classList.toggle('gros-plan', on); eclairer(on ? 2 : 0)
+  document.body.classList.toggle('gros-plan', on); eclairer(on ? 2 : 0, true)
 }
-function eclairer(force) { // 0 : lumière normale
-  if (force && lumiereAvant == null) { lumiereAvant = scene.environmentIntensity; scene.environmentIntensity *= force } else if (!force && lumiereAvant != null) { scene.environmentIntensity = lumiereAvant; lumiereAvant = null }
+function eclairer(force, plafonnier) { // 0 : lumière normale
+  if (force && !lumiereAvant) {
+    lumiereAvant = [scene.environmentIntensity, ciel.intensity, ciel.color.getHex(), ciel.groundColor.getHex()]; scene.environmentIntensity *= force
+    if (plafonnier && meteo.nuit) { ciel.intensity *= 2.4; ciel.color.set('#ffe2b8'); ciel.groundColor.set('#8a7050') }
+  } else if (!force && lumiereAvant) { const [e, i, c, s] = lumiereAvant; scene.environmentIntensity = e; ciel.intensity = i; ciel.color.set(c); ciel.groundColor.set(s); lumiereAvant = null }
 }
 function basculerCeinture(j, valeur = !j.ceinture) {
   j.ceinture = valeur
@@ -2360,7 +2363,7 @@ async function demarrer(nbJoueurs, salle = '', voie = 0) {
   const bouton = $('#solo'), texte = bouton?.textContent
   meteo.nuit = $('#moment').value === 'nuit'; meteo.pluie = $('#temps').value === 'pluie'; meteo.soir = $('#moment').value === 'soir'
   const suivi = setInterval(() => { if (bouton) bouton.textContent = `Chargement ${Math.round(avancement() * 100)} %` }, 150)
-  try { await modelesPrets; cielPhoto = nomCiel() ? await chargerCiel(nomCiel()) : null } catch (e) { console.warn('Ciel photo absent, dégradé à la place', e) }
+  try { await modelesPrets; if (nbJoueurs > 1 || salle || (categorie === 'B' && garage.voiture === 'concept')) await demander('concept'); cielPhoto = nomCiel() ? await chargerCiel(nomCiel()) : null } catch (e) { console.warn('Ciel photo absent, dégradé à la place', e) }
   clearInterval(suivi); if (bouton) bouton.textContent = texte
   lancer(nbJoueurs, salle, voie)
 }
@@ -2841,26 +2844,34 @@ function afficherCategories() {
 /* ---------- Garage du menu : aperçu 3D tournant (véhicule + conducteur) et choix ---------- */
 const apercu = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 2, 0.1, 60), objet: null, perso: null, cle: '', tour: 0.9, t: 0 }
 async function preparerApercu() {
-  const etat = $('#etat-chargement'), suivi = setInterval(() => { if (etat) etat.textContent = `⏳ Chargement des voitures et des personnages… ${Math.round(avancement() * 100)} %` }, 150)
-  try { await modelesPrets } finally { clearInterval(suivi); etat?.remove() }
+  const etat = $('#etat-chargement'); if (etat) etat.textContent = '⏳ Ta voiture arrive…'
+  let complet = false; modelesPrets.then(() => { complet = true })
+  await choixPret
   const c = $('#apercu')?.getContext('2d'); if (!c || jeuLance) return
   const s = apercu.scene; s.background = new THREE.Color('#2b323b'); s.fog = new THREE.Fog('#2b323b', 9, 24); s.add(new THREE.HemisphereLight('#dfe9f5', '#4a4038', 1.1))
   const l = new THREE.DirectionalLight('#fff2dc', 2.6); l.position.set(5, 7, 6); s.add(l)
   const sol = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3a4048', roughness: 0.55 })); s.add(sol)
-  try { s.environment = pmrem.fromEquirectangular(await chargerCiel('jour')).texture; s.environmentIntensity = 0.9 } catch { /* sans reflets */ }
+  chargerCiel('jour').then((t) => { if (!jeuLance) { s.environment = pmrem.fromEquirectangular(t).texture; s.environmentIntensity = 0.9 } }).catch(() => {}) // les reflets arrivent après la voiture
   if (jeuLance) return
-  for (const [nom] of PILOTES) { // portraits des conducteurs
-    const p = personnage(nom); if (!p) continue
-    p.mixer.setTime(0.5); s.add(p.g); const o = new THREE.Vector3(); p.g.updateMatrixWorld(true); p.tete.getWorldPosition(o); const pc = new THREE.PerspectiveCamera(15, 1, 0.1, 10); pc.position.set(o.x + 0.3, o.y + 0.08, o.z + 1.6); pc.lookAt(o.x, o.y + 0.02, o.z); sol.visible = false
-    renderer.setSize(144, 144, false); renderer.render(s, pc); const cv = document.createElement('canvas'); cv.width = cv.height = 144; cv.getContext('2d').drawImage(renderer.domElement, 0, 0, 144, 144); portraits[nom] = cv.toDataURL('image/jpeg', 0.85); s.remove(p.g); sol.visible = true
+  const portrait = (nom) => { // dès que la personne est chargée
+    const p = personnage(nom); p.mixer.setTime(0.5)
+    const decor = s.children.filter((o) => o.visible && !o.isLight); for (const o of decor) o.visible = false
+    s.add(p.g); const o = new THREE.Vector3(); p.g.updateMatrixWorld(true); p.tete.getWorldPosition(o)
+    const pc = new THREE.PerspectiveCamera(15, 1, 0.1, 10); pc.position.set(o.x + 0.3, o.y + 0.08, o.z + 1.6); pc.lookAt(o.x, o.y + 0.02, o.z)
+    renderer.setSize(144, 144, false); renderer.render(s, pc); const cv = document.createElement('canvas'); cv.width = cv.height = 144; cv.getContext('2d').drawImage(renderer.domElement, 0, 0, 144, 144); portraits[nom] = cv.toDataURL('image/jpeg', 0.85)
+    s.remove(p.g); for (const x of decor) x.visible = true
+    $(`#pilotes [data-v="${nom}"]`)?.insertAdjacentHTML('afterbegin', `<img src="${portraits[nom]}" alt="" width="72" height="72">`)
   }
-  afficherGarage()
   let avant = performance.now()
   const image = (t) => {
     if (jeuLance || !$('#apercu')) return
     requestAnimationFrame(image); const dt = Math.min(0.05, (t - avant) / 1000); if (dt < 0.03) return // 30 images/s suffisent
-    avant = t; const cle = [categorie, garage.voiture, garage.couleur, pilote()].join()
-    if (cle !== apercu.cle) {
+    avant = t
+    const nouveau = PILOTES.find(([n]) => !portraits[n] && disponible(n)); if (nouveau) portrait(nouveau[0])
+    const besoins = [{ A: 'Male_Adult_12', B: garage.voiture }[categorie] ?? 'suv', pilote()], prets = besoins.every(disponible); besoins.forEach(demander)
+    if (etat) { etat.hidden = prets && complet; etat.textContent = prets ? `La suite du jeu se charge… ${Math.round(avancement() * 100)} %` : '⏳ Ton choix arrive…' }
+    const cle = [categorie, garage.voiture, garage.couleur, pilote()].join()
+    if (prets && cle !== apercu.cle) {
       apercu.cle = cle; for (const o of [apercu.objet, apercu.perso?.g]) o?.removeFromParent()
       apercu.objet = vehicule3d(categorie, garage.couleur, garage.voiture); apercu.objet.userData.pilote?.removeFromParent(); s.add(apercu.objet)
       apercu.perso = personnage(pilote()); if (apercu.perso) { apercu.perso.g.position.set({ A: 0.85, C: 1.9, D: 2 }[categorie] ?? 1.45, 0, { C: 3, D: 4.4 }[categorie] ?? 0.3); apercu.perso.g.rotation.y = 0.5; s.add(apercu.perso.g) }
