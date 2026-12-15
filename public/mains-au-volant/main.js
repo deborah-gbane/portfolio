@@ -8,6 +8,7 @@ import {
 import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
 import { typeFaute, ajouterExamen, lireHistorique, resumer, svgBarres, svgCourbe, tableau, TYPES_FAUTES } from './bilan.js'
 import { tirerQuiz, noterQuiz, lireQuiz, REUSSITE_QUIZ, QUESTIONS_PAR_QUIZ } from './quiz.js'
+import { monter, PILOTES, VOITURES } from './montee.js'
 import { matiere, CIELS, chargerCiel, voiture, personnage, PASSANTS, majRealisme, planter, planterPalmiers, fenetres, modelesPrets, avancement, nuit, mouille } from './realisme.js'
 import { moto, camion, autobus } from './vehicules.js'
 import { ReseauGestes, normaliser, separer, evaluer, GESTES_IA, NOMS_GESTES } from './reseau.js'
@@ -582,18 +583,51 @@ function textureTriangle() {
 
 /** Contrôle de police : voiture de police (gyrophare qui clignote) + agent au bord de la route. */
 const gyrophares = []
-function construirePolice(i) {
-  const k = (i + 4) % piste.n, s2 = P[(k + 1) % piste.n], cap = Math.atan2(s2[0] - P[k][0], s2[1] - P[k][1])
-  const lat = W + 3.4, x = P[k][0] + N[k][0] * lat, z = P[k][1] + N[k][1] * lat
-  const auto = voiture('berline', '#eef0f2', { bande: '#12306b' }) ?? voiture3d('#f4f4f4'); scene.add(auto)
-  auto.position.copy(V3(x, 0, z)); auto.rotation.y = -cap
+/** Rampe lumineuse bleu / rouge sur le toit. */
+function rampePolice(auto, y = 1.49) {
   const bleu = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.25), new THREE.MeshBasicMaterial({ color: '#2f6bff' }))
   const rouge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.25), new THREE.MeshBasicMaterial({ color: '#ff2a2a' }))
-  const rampe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.3), mat3({ color: '#0b0b0c' })); rampe.position.set(0, 1.49, -0.2)
-  bleu.scale.set(1.25, 0.55, 1); rouge.scale.set(1.25, 0.55, 1); bleu.position.set(-0.27, 1.56, -0.2); rouge.position.set(0.27, 1.56, -0.2)
+  const rampe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.3), mat3({ color: '#0b0b0c' })); rampe.position.set(0, y, -0.2)
+  bleu.scale.set(1.25, 0.55, 1); rouge.scale.set(1.25, 0.55, 1); bleu.position.set(-0.27, y + 0.07, -0.2); rouge.position.set(0.27, y + 0.07, -0.2)
   auto.add(rampe, bleu, rouge)
   gyrophares.push([bleu, rouge])
-  solides.push({ x, z, dl: 2.2, dp: 1, angle: cap })
+}
+/** Voiture de police garée sur le bas-côté, si la place est libre (ni arbre, ni maison, ni panneau). */
+function garerPolice(i, s, type = 'berline', lat = W + 3.4) {
+  const r = repere(i, s, lat)
+  if (solides.some((o) => Math.hypot(o.x - r.x, o.z - r.z) < 2.6 + (o.r ?? Math.max(o.dl ?? 0, o.dp ?? 0)))) return false
+  const auto = voiture(type, '#eef0f2', { bande: '#12306b' }) ?? voiture3d('#f4f4f4'); scene.add(auto)
+  auto.position.copy(V3(r.x, 0, r.z)); auto.rotation.y = -r.cap; rampePolice(auto, type === 'suv' ? 1.82 : 1.49)
+  solides.push({ x: r.x, z: r.z, dl: 2.3, dp: 1, angle: r.cap }); return true
+}
+/** Policier en poste : il reste à sa place (`geste` : 'veille', 'parle' ou 'circulation' = il fait passer les voitures du côté libre). */
+const postes = []
+function posterPolicier(i, s, lat, geste, cote = 0) {
+  const perso = personnage('Police_Male_01'); if (!perso) return
+  const r = repere(i, s, lat); perso.g.position.copy(V3(r.x, 0, r.z)); perso.g.rotation.y = -(r.cap + Math.PI) + (geste === 'parle' ? 0.9 : 0); scene.add(perso.g)
+  perso.anime(geste === 'parle' ? 'parle' : 'attente'); if (geste === 'circulation') postes.push({ perso, libre: V3(N[i][0] * cote, 0, N[i][1] * cote).normalize() })
+}
+function majPostes(t) { // grand geste du bras vers la voie libre
+  for (const { perso, libre } of postes) { const a = 0.35 + 0.55 * Math.sin(t * 3.2); (perso.bras ??= new THREE.Vector3()).copy(libre).multiplyScalar(Math.cos(a)).setY(Math.sin(a)).normalize() }
+}
+/** Barrière « POLICE » et cônes sur le bas-côté. */
+const texPolice = (() => { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96; const g = cv.getContext('2d'); g.fillStyle = '#f2f3f4'; g.fillRect(0, 0, 512, 96); g.fillStyle = '#12306b'; g.fillRect(0, 0, 512, 14); g.fillRect(0, 82, 512, 14); g.font = '900 58px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('POLICE', 256, 50); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t })()
+function barrierePolice(i, s, lat) {
+  const r = repere(i, s, lat), g = new THREE.Group(); g.position.copy(V3(r.x, 0, r.z)); g.rotation.y = -r.cap
+  const plan = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.32, 0.04), [0, 0, 0, 0, 1, 1].map((f) => (f ? mat3({ map: texPolice }) : mat3({ color: '#e8eaec' })))); plan.position.y = 0.86; g.add(plan)
+  for (const dx of [-0.7, 0.7]) for (const dz of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.05, 0.05), mat3({ color: '#c9ccd0' })); p.position.set(dx, 0.5, dz * 0.14); p.rotation.x = -dz * 0.28; g.add(p) }
+  scene.add(g)
+}
+function conePolice(i, s, lat) {
+  const r = repere(i, s, lat), g = new THREE.Group(); g.position.copy(V3(r.x, 0, r.z)); g.scale.setScalar(0.8)
+  const c = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.75, 20), mat3({ color: '#f2560f' })), b = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.125, 0.16, 20), mat3({ color: '#f5f5f5' })), p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.5), mat3({ color: '#16171a' })); c.position.y = 0.42; b.position.y = 0.48; p.position.y = 0.03; g.add(c, b, p); scene.add(g)
+}
+function construirePolice(i) {
+  const num = agents.length, k = (i + 4) % piste.n, cap = repere(k).cap
+  garerPolice(k, 0, num % 2 ? 'suv' : 'berline') || garerPolice(k, 6, 'berline')
+  if (num % 2 === 0) garerPolice((i + 9) % piste.n, 0, 'suv')
+  posterPolicier(i, 4, W + 1.9, 'parle'); if (num) posterPolicier((i + 6) % piste.n, 0, W + 1.5, 'veille')
+  barrierePolice((i + 2) % piste.n, 0, W + 1.5); for (let q = 0; q < 5; q++) conePolice(i, -14 + q * 4, W + 0.45)
   // L'agent, gilet jaune, au bord de la route avant la voiture
   const a = new THREE.Group(), m = (c) => mat3({ color: c })
   const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 1, 8), m('#1d3f8a')); corps.position.y = 1.25
@@ -610,13 +644,17 @@ function construirePolice(i) {
   const base = [P[ia][0] + N[ia][0] * la, P[ia][1] + N[ia][1] * la]
   a.position.copy(V3(base[0], 0, base[1]))
   scene.add(a)
-  agent = { g: a, perso, bras, jambes: jb, base, x: base[0], z: base[1], cap: cap + Math.PI, guet: cap + Math.PI }
+  agents.push({ i, g: a, perso, bras, jambes: jb, base, x: base[0], z: base[1], cap: cap + Math.PI, guet: cap + Math.PI })
+}
+/** Chantier, panne, animal sur la route : un policier fait passer les voitures du côté libre, sa voiture est garée plus loin. */
+function policeObstacle(o, avecVoiture) {
+  const cote = Math.sign(o.lat) || 1
+  posterPolicier(o.i, -11, cote * (W + 0.8), 'circulation', -cote); if (avecVoiture) garerPolice(o.i, 9, 'berline', cote * (W + 3.2))
 }
 /** L'agent de police : bras levé quand une voiture arrive, marche jusqu'à la portière pendant le contrôle, puis revient. */
-let agent = null
+const agents = []
 const ECART = P.reduce((t, p, k) => t + Math.hypot(p[0] - P[(k + 1) % P.length][0], p[1] - P[(k + 1) % P.length][1]), 0) / P.length // mètres entre deux points
-function majAgent(dt, cible, signe) {
-  if (!agent) return false
+function majAgent(agent, dt, cible, signe) {
   const [cx, cz] = cible ?? agent.base, dx = cx - agent.x, dz = cz - agent.z, d = Math.hypot(dx, dz)
   const marche = d > 0.15
   if (!marche && !cible) agent.cap = agent.guet
@@ -630,6 +668,8 @@ function majAgent(dt, cible, signe) {
   }
   return !marche
 }
+/** Le prochain contrôle de police sur la route (il y en a plusieurs par tour). */
+const prochainePolice = (i) => parcours.panneaux.filter((p) => p.type === 'police').reduce((a, p) => (!a || (p.i - i + piste.n) % piste.n < (a.i - i + piste.n) % piste.n ? p : a), null)
 const BRAS_HAUT = new THREE.Vector3(0, 1, 0)
 function majGyrophares(t) {
   const on = Math.floor(t * 4) % 2 === 0
@@ -1076,12 +1116,18 @@ for (const o of parcours.obstacles) {
   } else if (o.type === 'vache') { // vache blanche tachetée, en travers de la route
     const blanc = mat3({ color: '#f1ece4' }), noir = mat3({ color: '#2a2522' })
     const vache = new THREE.Group()
-    const corps = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.85, 1.8), blanc); corps.position.y = 1.15
-    const tache = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.5, 0.6), noir); tache.position.set(0, 1.25, 0.2)
-    const tete = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.6), blanc); tete.position.set(0, 1.5, 1.1)
-    for (const dx of [-0.2, 0.2]) { const corne = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.3, 6), blanc); corne.position.set(dx, 1.85, 1.0); vache.add(corne) }
-    for (const [dx, dz] of [[-0.3, -0.7], [0.3, -0.7], [-0.3, 0.7], [0.3, 0.7]]) { const patte = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.75, 0.18), noir); patte.position.set(dx, 0.37, dz); vache.add(patte) }
-    vache.add(corps, tache, tete)
+    const forme = (rx, ry, rz, x, y, z, m, inc = 0) => { const o = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), m); o.scale.set(rx, ry, rz); o.position.set(x, y, z); o.rotation.x = inc; vache.add(o) }
+    const os = (r1, r2, h, x, y, z, m, inc = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, 12), m); o.position.set(x, y, z); o.rotation.x = inc; vache.add(o) }
+    const rose = mat3({ color: '#c99a86' }), corne = mat3({ color: '#d9cfb4' })
+    forme(0.36, 0.4, 0.72, 0, 1.08, 0, blanc); forme(0.33, 0.37, 0.42, 0, 1.14, 0.42, blanc); forme(0.34, 0.36, 0.36, 0, 1.12, -0.5, blanc) // ventre, épaules, croupe
+    forme(0.17, 0.24, 0.42, 0, 1.36, 0.86, blanc, -0.6); forme(0.15, 0.17, 0.3, 0, 1.54, 1.2, blanc, 0.45); forme(0.1, 0.09, 0.1, 0, 1.4, 1.43, rose) // encolure, tête, mufle
+    for (const c of [-1, 1]) {
+      forme(0.14, 0.05, 0.07, c * 0.22, 1.62, 1.06, noir); forme(0.022, 0.022, 0.022, c * 0.125, 1.6, 1.28, noir)
+      const k = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 8, 14, 1.9), corne); k.position.set(c * 0.16, 1.84, 1.06); k.rotation.set(0, c > 0 ? 0 : Math.PI, -0.9); vache.add(k)
+      forme(0.06, 0.22, 0.26, c * 0.31, 1.18, 0.05, noir); forme(0.05, 0.17, 0.2, c * 0.3, 1.12, -0.55, noir)
+      for (const z of [0.48, -0.6]) { os(0.1, 0.065, 0.5, c * 0.19, 0.68, z, blanc); os(0.055, 0.05, 0.42, c * 0.19, 0.28, z + (z < 0 ? -0.02 : 0), blanc, z < 0 ? 0.08 : 0); os(0.06, 0.07, 0.09, c * 0.19, 0.05, z, noir) }
+    }
+    forme(0.12, 0.1, 0.15, 0, 0.7, -0.38, rose); os(0.018, 0.014, 0.75, 0, 0.92, -0.9, blanc, 0.12); forme(0.04, 0.1, 0.04, 0, 0.52, -0.94, noir) // pis, queue
     vache.rotation.y = Math.PI / 2 // en travers
     g.add(vache)
   } else {
@@ -1095,6 +1141,8 @@ for (const o of parcours.obstacles) {
   }
   scene.add(g)
 }
+// Policiers aux obstacles (auto-école) : les quatre premiers chantiers du tour
+if (autoEcole) parcours.obstacles.filter((o) => !o.abime).slice(0, 4).forEach((o, k) => policeObstacle(o, k % 2 === 0))
 }
 
 /** Extrusion d'un profil latéral (z = avant/arrière, y = hauteur) sur la largeur de la voiture. */
@@ -1309,11 +1357,11 @@ function vueDedans(j, dedans) {
   }
 }
 
-function vehicule3d(cat, couleur) {
-  if (cat === 'B') { const belle = voiture('concept', couleur); if (belle) { scene.add(belle); return belle } return voitureClassique(couleur) }
+function vehicule3d(cat, couleur, type = 'concept') {
+  if (cat === 'B') { const belle = voiture(type, couleur); if (belle) { scene.add(belle); return belle } return voitureClassique(couleur) }
   { const v = (cat === 'A' ? moto : cat === 'C' ? camion : autobus)(couleur); scene.add(v); return v }
 }
-const CAMERAS = { A: [5.5, 2.4], B: [7.2, 2.3], C: [19, 8], D: [20, 8] } // distance, hauteur de la caméra poursuite
+const CAMERAS = { A: [5.5, 2.4], B: [7.2, 2.3], C: [19, 8], D: [20, 8], suv: [7.4, 2.8], minibus: [8.2, 3.5] } // distance, hauteur de la caméra poursuite
 
 /* ---------- Joueurs ---------- */
 const fmt = (t) => (t == null ? '--:--.--' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`)
@@ -1389,11 +1437,16 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
     trace: [], fautesVues: 0, fautesPos: [], sommeKmh: 0, tempsRoule: 0, reactions: [], reaction: null, tTrace: 0, tCligno: 0, etaitTropPres: false,
     retro: new THREE.PerspectiveCamera(55, 3.3, 0.5, 400),
     regulActif: false, regulCible: 50, freinBouton: false, contreDecor: false, ceinture: false, surDos: false, secousse: 0, // régulateur : vitesse choisie par le joueur
-    modele: vehicule3d(categorie, categorie === 'B' && num === 0 ? '#9c0f0f' : couleur), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
+    modele: vehicule3d(categorie, num === 0 ? garage.couleur : couleur, garage.voiture), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
     hud: creerHud(vue[0], vue[1], couleur, deux),
   }
+  // Le conducteur choisi au menu : il rejoint le véhicule à pied au départ (voir montee.js), puis reste au volant
+  const ancien = j.modele.userData.corps && j.modele.userData.pilote; if (ancien) ancien.removeFromParent()
+  j.modele.userData.casque = ancien ? null : j.modele.userData.casque
+  j.modele.position.copy(V3(j.v.x, 0, j.v.z)); j.modele.rotation.y = -j.v.cap
+  j.montee = monter(j.modele, categorie === 'B' ? garage.voiture : categorie, pilote(), num === 0 ? garage.couleur : couleur)
   j.regard = 'poursuite' // poursuite | cockpit (touche C) | interieur (2,5 s quand on attache la ceinture)
-  if (POSTE[categorie]) { j.habitacle = habitacle3d(categorie, categorie === 'B' && num === 0 ? '#9c0f0f' : couleur); j.modele.add(j.habitacle) }
+  if (POSTE[categorie]) { j.habitacle = habitacle3d(categorie, num === 0 ? garage.couleur : couleur); j.modele.add(j.habitacle) }
   if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis, ...j.depasseurs]) ajouterLueur(ch.modele) }
   for (const d of j.depasseurs) d.modele.visible = false
   // Bouton FREIN à l'écran : on appuie (souris ou doigt) tant qu'on veut freiner.
@@ -1417,12 +1470,25 @@ const EQUIP = {
   casque: { on: '🪖 Casque<br><small>mis</small>', off: '⛑️ Casque<br><small>pas mis</small>', nom: 'casque', sans: 'SANS CASQUE', mettre: 'Mettez-le' },
 }
 const equip = () => EQUIP[veh.equipement]
+/** Gros plan sur le conducteur : textes cachés, et plus de lumière dans la cabine (l'œil s'habitue à l'ombre). */
+let lumiereAvant = null
+function grosPlan(on) {
+  document.body.classList.toggle('gros-plan', on); eclairer(on ? 2 : 0)
+}
+function eclairer(force) { // 0 : lumière normale
+  if (force && lumiereAvant == null) { lumiereAvant = scene.environmentIntensity; scene.environmentIntensity *= force } else if (!force && lumiereAvant != null) { scene.environmentIntensity = lumiereAvant; lumiereAvant = null }
+}
 function basculerCeinture(j, valeur = !j.ceinture) {
   j.ceinture = valeur
   j.hud.ceinture.innerHTML = j.ceinture ? equip().on : equip().off
   j.hud.ceinture.classList.toggle('ok', j.ceinture)
   j.hud.ceinture.setAttribute('aria-pressed', j.ceinture)
   if (j.modele.userData.casque) j.modele.userData.casque.visible = j.ceinture // moto : le casque n'apparaît que s'il est mis
+  if (j.ceinture && j.montee?.fini && vitesse(j.v) < 4) { // à l'arrêt ou presque : on voit le conducteur attacher sa ceinture (ou mettre son casque)
+    if (j.regard !== 'equiper') { if (j.regard !== 'interieur') j.regardAvant = j.regard; j.regard = 'equiper'; j.tEquip = 0; grosPlan(true) }
+    return
+  }
+  if (j.montee?.fini) { j.montee.finEquiper(j.ceinture); if (j.regard === 'equiper') { grosPlan(false); j.regard = j.regardAvant } }
   if (!j.habitacle) return
   if (j.ceinture && j.regard !== 'interieur') { j.regardAvant = j.regard; j.regard = 'interieur'; j.resteInterieur = 2.5 } // un court instant dans la voiture pour voir la ceinture
   else if (!j.ceinture && j.regard === 'interieur') j.regard = j.regardAvant
@@ -1443,6 +1509,19 @@ function replacer(j) {
 function changerRapport(j) {
   if (Math.abs(vLong(j.v)) < 4) j.v.rapport = j.v.rapport === 'D' ? 'R' : 'D' // seulement à l'arrêt
 }
+
+/* Garage : voiture, couleur et conducteur choisis au menu, gardés dans le navigateur. */
+const CLE_GARAGE = 'mains-au-volant-garage'
+const PEINTURES = [['#9c0f0f', 'rouge'], ['#e8e9ea', 'blanc'], ['#111316', 'noir'], ['#8d949b', 'gris argent'], ['#123a7a', 'bleu'], ['#0f5a3c', 'vert'], ['#e07a10', 'orange'], ['#e3b505', 'jaune']]
+const garage = { voiture: 'concept', couleur: '#9c0f0f', pilote: PILOTES[0][0] }
+try {
+  const g = JSON.parse(localStorage.getItem(CLE_GARAGE)) ?? {}
+  if (VOITURES.some(([v]) => v === g.voiture)) garage.voiture = g.voiture
+  if (PEINTURES.some(([c]) => c === g.couleur)) garage.couleur = g.couleur
+  if (PILOTES.some(([p]) => p === g.pilote)) garage.pilote = g.pilote
+} catch { /* choix illisible : valeurs par défaut */ }
+const pilotesPossibles = () => PILOTES.filter((p) => !(categorie === 'A' && p[2] === 'jupe'))
+const pilote = () => (pilotesPossibles().find(([p]) => p === garage.pilote) ?? PILOTES[0])[0]
 
 let autoEcole = true
 let modeCreneau = false, creneau = null // créneau : se garer entre deux voitures
@@ -1507,9 +1586,11 @@ function majJoueur(j, cv, dt) {
 
   // Contrôle de police : l'agent fait signe de s'arrêter, la voiture est arrêtée sur le bas-côté.
   // Sans ceinture : −3 points, et on ne repart qu'une fois la ceinture attachée.
-  const police = j.moniteur && parcours.panneaux.find((p) => p.type === 'police')
+  const police = j.moniteur && prochainePolice(i)
   if (police) {
-    const d = (police.i - i + piste.n) % piste.n
+    const d = (police.i - i + piste.n) % piste.n, agent = agents.find((a) => a.i === police.i)
+    if (j.policeVue !== police) { j.policeVue = police; j.controle = null; j.controleFait = false } // contrôle suivant
+    for (const a of agents) if (a !== agent) majAgent(a, dt, null, false)
     if (d > piste.n / 2) { j.controle = null; j.controleFait = false } // police derrière nous : prochain contrôle au tour suivant
     if (!j.controle && !j.controleFait && d <= 15 && d > 2) { j.controle = { depuis: 0, amende: false }; sifflet() }
     let cibleAgent = null
@@ -1523,7 +1604,7 @@ function majJoueur(j, cv, dt) {
       else { c.frein = 0; c.gaz = 1 } // la voiture est bridée au niveau débutant : plein gaz = avancer doucement
       if (kmhAvant < 3 && reste <= 6) {
         cibleAgent = [v.x + N[i][0] * 1.9, v.z + N[i][1] * 1.9] // il vient à la portière
-        if (!majAgent(dt, cibleAgent, false)) cibleAgent = 'en route'
+        if (!majAgent(agent, dt, cibleAgent, false)) cibleAgent = 'en route'
         else ct.depuis += dt
         if (cibleAgent !== 'en route' && !j.ceinture && !ct.amende) {
           ct.amende = true
@@ -1539,7 +1620,7 @@ function majJoueur(j, cv, dt) {
         j.messageJusqua = performance.now() + 300
       }
     }
-    if (!cibleAgent) majAgent(dt, null, j.controle != null && d < 40) // retour à sa place ; bras levé si on arrive
+    if (!cibleAgent) majAgent(agent, dt, null, j.controle != null && d < 40) // retour à sa place ; bras levé si on arrive
   }
 
   // Ralentisseur : trop vite, ça secoue et ça freine.
@@ -1571,6 +1652,7 @@ function majJoueur(j, cv, dt) {
   if (obstacle && obstacle !== j.dernierObstacle) { const f = obstacle.type === 'nid' ? 0.85 : 0.25; v.vx *= f; v.vz *= f; if (obstacle.type === 'nid') j.secousse = 0.4 } // un trou secoue, il ne bloque pas
   j.dernierObstacle = obstacle
   const kmh = Math.abs(vLong(v) * 3.6)
+  if (kmhAvant < 10 && kmh >= 10) $('#aide').hidden = true // la route d'abord
 
   // Taxis : ils pilent devant toi pour prendre un client. Freine à temps et garde 2 secondes d'écart.
   let chocTaxi = false, tropPres = false
@@ -1681,7 +1763,6 @@ function majJoueur(j, cv, dt) {
     const prochain = m.prochainPanneau(i)
     const devant = (o) => (o.i - i + piste.n) % piste.n
     const obst = parcours.obstacles.filter((o) => devant(o) <= 40).sort((a, b) => devant(a) - devant(b))[0]
-    const police = parcours.panneaux.find((p) => p.type === 'police')
     if (police && kmh < 3 && (police.i - i + piste.n) % piste.n <= 25 && performance.now() > j.messageJusqua) {
       j.hud.alerte.textContent = j.ceinture ? `👮🏾 Le policier vérifie… ${equip().nom} OK, tu peux repartir.` : `👮🏾 Le policier regarde ton ${equip().nom}… (touche B !)`
       j.messageJusqua = performance.now() + 400
@@ -1713,11 +1794,16 @@ function majJoueur(j, cv, dt) {
   for (const r of j.modele.userData.avant) r.rotation.y = -c.volant * 0.5 // les roues avant braquent avec le volant
   if (j.modele.userData.corps) j.modele.userData.corps.rotation.z = c.volant * 0.35 * Math.min(1, vitesse(v) / 8) // la moto se penche
   const [ax, az] = avant(v)
+  const coupe = j.regardVu !== j.regard; j.regardVu = j.regard
   if (j.regard === 'poursuite') {
-    const [dc, hc] = modeCreneau ? [9, 7.5] : CAMERAS[categorie] // créneau : vue plus haute pour voir la place
-    j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), Math.min(1, dt * 5))
+    const [dc, hc] = modeCreneau ? [9, 7.5] : (categorie === 'B' && CAMERAS[garage.voiture]) || CAMERAS[categorie] // créneau : vue plus haute pour voir la place
+    j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), coupe ? 1 : Math.min(1, dt * 5)) // en sortant de l'habitacle on coupe, sans traverser les sièges
     j.cam.lookAt(V3(v.x + ax * 4, 1.2, v.z + az * 4))
     if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.4 }
+  } else if (j.regard === 'equiper') { // le geste, filmé de près, puis un court instant à la place du conducteur
+    const avantGeste = j.tEquip, duree = j.montee.equipement.duree; j.tEquip += dt
+    if (avantGeste < duree * 0.71 && j.tEquip >= duree * 0.71) declic()
+    if (j.tEquip >= duree) { grosPlan(false); j.montee.finEquiper(true); if (j.habitacle) { j.regard = 'interieur'; j.resteInterieur = 1.6 } else j.regard = j.regardAvant } else j.montee.equiper(j.tEquip, j.cam)
   } else if (j.regard === 'interieur') { // assis au volant : la caméra suit l'œil du conducteur
     if ((j.resteInterieur -= dt) <= 0) j.regard = j.regardAvant // puis on ressort : la vue redevient comme avant
     const h = j.habitacle
@@ -1767,7 +1853,7 @@ function majJoueur(j, cv, dt) {
   for (const mat of j.modele.userData.feuxStop) mat.emissiveIntensity = freine ? 4 : 0.8
   h.freinBouton.classList.toggle('actif', freine)
   h.volantSvg.style.transform = `rotate(${c.volant * 120}deg)` // le volant tourne comme tes mains
-  h.volantSvg.style.visibility = j.regard === 'interieur' ? 'hidden' : '' // dedans : c'est le volant 3D qui tourne
+  h.volantSvg.style.visibility = ['interieur', 'equiper'].includes(j.regard) ? 'hidden' : '' // dedans : c'est le volant 3D qui tourne
   h.rapport.textContent = v.rapport
   h.kmh.textContent = `${kmh.toFixed(0)} km/h`
   h.volant.style.width = `${Math.abs(c.volant) * 100}%`
@@ -2000,7 +2086,7 @@ function etiquetteFaute(texte) {
 }
 function revoirConduite() {
   if (!dernierTour?.trace.length) { message('Rien à revoir pour l’instant : termine d’abord un tour complet.', 3500); return }
-  const fantome = vehicule3d(categorie, categorie === 'B' ? '#9c0f0f' : '#ff4a1c'), objets = [fantome]
+  const fantome = vehicule3d(categorie, garage.couleur, garage.voiture), objets = [fantome]
   for (const f of dernierTour.fautes) {
     const sp = etiquetteFaute(f.texte); sp.position.copy(V3(f.x, 6, f.z))
     const rond = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.4, 24), new THREE.MeshBasicMaterial({ color: '#ff2020', side: THREE.DoubleSide }))
@@ -2300,20 +2386,31 @@ function lancer(nbJoueurs, salle, voie) {
   const complet = genererParcours(piste, { ...niveau, ...reglages })
   construireParcours(autoEcole ? complet : { panneaux: [], obstacles: modeCreneau ? [] : complet.obstacles }) // course : chantiers sans panneaux
   majPluieSon(meteo.pluie)
-  if (autoEcole) { message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\nPaysage : ${decor.nom}. ${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
+  let consigne = null // messages de départ, affichés une fois le conducteur installé
+  if (autoEcole) { consigne = () => message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\nPaysage : ${decor.nom}. ${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
   $('#accueil').remove()
   document.body.classList.toggle('deux', deux)
   $('#separation').style.display = deux ? 'block' : 'none'
   $('#aide').textContent = aide(deux)
-  setTimeout(() => ($('#aide').hidden = true), 8000) // libère la place pour le moniteur ; H pour la revoir
   if (autoEcole && !salle && !voie) voie = 3.5 // auto-école : on roule à droite (taxis devant, ambulance qui double à gauche, péage)
   const joueurs = deux
     ? [creerJoueur(0, '#ff4a1c', -3.5, TOUCHES.j1, [0, 0.5], true), creerJoueur(1, '#2f7dff', 3.5, TOUCHES.j2, [0.5, 0.5], true)]
     : [creerJoueur(0, '#ff4a1c', voie, TOUCHES.solo, [0, 1], false)]
   if (modeCreneau) {
     preparerCreneau(joueurs[0])
-    message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\nG = marche avant / arrière (ou les deux pouces 👍 / 👎). Chaque contact coûte 2 points.', 7000)
+    consigne = () => message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\nG = marche avant / arrière (ou les deux pouces 👍 / 👎). Chaque contact coûte 2 points.', 7000)
   }
+  // Le conducteur monte dans le véhicule, puis la partie commence (à distance, tout le monde part en même temps : il est déjà assis)
+  const montant = () => joueurs.some((j) => j.montee && !j.montee.fini)
+  const finMontee = () => {
+    for (const j of joueurs) { j.montee?.passer(); j.debutTour = performance.now() }
+    if (document.body.classList.contains('en-montee')) autres.forEach((m, k) => { m.visible = vus[k] })
+    eclairer(0); document.body.classList.remove('en-montee'); $('#passer').hidden = true; consigne?.(); consigne = null
+    $('#aide').hidden = true; setTimeout(() => ($('#aide').hidden = joueurs.some((j) => vitesse(j.v) > 2.8)), 6500); setTimeout(() => ($('#aide').hidden = true), 14000) // après le message de départ, puis place au moniteur ; H pour la revoir
+  }
+  const autres = joueurs.flatMap((j) => [...j.chauffards, ...j.taxis, ...j.depasseurs].map((x) => x.modele)), vus = autres.map((m) => m.visible) // personne devant la caméra pendant la scène
+  if (salle || deux || !montant()) finMontee()
+  else { for (const m of autres) m.visible = false; document.body.classList.add('en-montee'); if (meteo.nuit) eclairer(2.5); $('#passer').hidden = false; $('#passer').onclick = finMontee }
   document.body.classList.toggle('avec-retro', retroActif && !deux)
   if (webcam) { if (vision.detecteur) pip.hidden = false; else demarrerVision(nbJoueurs) } // déjà ouverte par l'entraînement
   const majFantomes = salle && !deux ? lancerReseau(joueurs[0], salle) : null
@@ -2323,11 +2420,13 @@ function lancer(nbJoueurs, salle, voie) {
     appuyees.add(e.code)
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(e.code)) e.preventDefault()
     if (e.repeat) return
+    if (montant() && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); finMontee(); return }
+    if (montant() && !['Escape', 'KeyP'].includes(e.code)) return
     if (e.code === 'Escape' && replay) { fermerReplay(); return }
     if (e.code === 'Escape' && fenetreOuverte()) { fermerFenetre(); return }
     if (e.code === 'KeyM') { retroActif = !retroActif; document.body.classList.toggle('avec-retro', retroActif && !deux); return }
     if (e.code === 'KeyN' && modeCreneau) { const d = repere(creneau.c, -30, 3); Object.assign(joueurs[0].v, { x: d.x, z: d.z, cap: d.cap, vx: 0, vz: 0, rapport: 'D' }); Object.assign(creneau, { immobile: 0, debut: 0, fini: false }); joueurs[0].touchesCreneau = 0; message(''); return }
-    if (e.code === 'KeyC') for (const j of joueurs) j.regard = j.regard === 'poursuite' ? 'cockpit' : 'poursuite'
+    if (e.code === 'KeyC') joueurs.forEach((j) => { if (j.regard !== 'equiper') j.regard = j.regard === 'poursuite' ? 'cockpit' : 'poursuite' })
     else if (e.code === 'KeyK') modeVision = !modeVision
     else if (e.code === 'KeyP') basculerPause()
     else if (e.code === 'KeyO') pip.hidden = !pip.hidden || !vision.video
@@ -2368,11 +2467,14 @@ function lancer(nbJoueurs, salle, voie) {
     if (Math.floor(tempsJeu / 10) !== Math.floor((tempsJeu - dt) / 10)) sauverStats()
     majFeux(tempsJeu)
     majPieton(tempsJeu)
-    majGyrophares(tempsJeu)
+    majGyrophares(tempsJeu); majPostes(tempsJeu)
     majClignotantsDecor(tempsJeu)
     if (!enPause) {
       const cmd = modeVision && vision.actif ? vision.commandes : joueurs.map(commandesVides)
-      joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
+      const enMontee = joueurs.filter((j) => j.montee && !j.montee.fini)
+      for (const j of enMontee) j.montee.maj(dt, j.cam)
+      if (enMontee.length && enMontee.every((j) => j.montee.fini)) finMontee()
+      else if (!enMontee.length) joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
       majFantomes?.(dt)
       majPluie(dt, joueurs[0].cam.position.x, joueurs[0].cam.position.z)
       majRealisme(dt, joueurs[0].cam)
@@ -2396,7 +2498,7 @@ function lancer(nbJoueurs, salle, voie) {
       renderer.setScissorTest(false); renderer.setViewport(0, 0, L, H); renderer.render(scene, replay.cam)
       return
     }
-    if (!deux) { rendreCine(joueurs[0], L, H, dt); if (retroActif) dessinerRetro(joueurs[0], L, H); return }
+    if (!deux) { rendreCine(joueurs[0], L, H, dt); if (retroActif && !montant() && joueurs[0].regard !== 'equiper') dessinerRetro(joueurs[0], L, H); return }
     renderer.setScissorTest(true)
     for (const j of joueurs) {
       const x = j.vue[0] * L, w = j.vue[1] * L
@@ -2712,8 +2814,50 @@ function afficherCategories() {
   $('#categories').querySelectorAll('button').forEach((b) => (b.onclick = () => {
     categorie = b.dataset.cat; veh = VEHICULES[categorie]
     niveau = NIVEAUX[niveauDebloque()]
-    afficherCategories(); afficherNiveaux(); reglagesDuNiveau()
+    afficherCategories(); afficherNiveaux(); reglagesDuNiveau(); afficherGarage()
   }))
+}
+/* ---------- Garage du menu : aperçu 3D tournant (véhicule + conducteur) et choix ---------- */
+const apercu = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 2, 0.1, 60), objet: null, perso: null, cle: '', tour: 0.9, t: 0 }
+async function preparerApercu() {
+  await modelesPrets
+  const c = $('#apercu')?.getContext('2d'); if (!c || jeuLance) return
+  const s = apercu.scene; s.background = new THREE.Color('#2b323b'); s.fog = new THREE.Fog('#2b323b', 9, 24); s.add(new THREE.HemisphereLight('#dfe9f5', '#4a4038', 1.1))
+  const l = new THREE.DirectionalLight('#fff2dc', 2.6); l.position.set(5, 7, 6); s.add(l)
+  const sol = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3a4048', roughness: 0.55 })); s.add(sol)
+  try { s.environment = pmrem.fromEquirectangular(await chargerCiel('jour')).texture; s.environmentIntensity = 0.9 } catch { /* sans reflets */ }
+  if (jeuLance) return
+  for (const [nom] of PILOTES) { // portraits des conducteurs
+    const p = personnage(nom); if (!p) continue
+    p.mixer.setTime(0.5); s.add(p.g); const o = new THREE.Vector3(); p.g.updateMatrixWorld(true); p.tete.getWorldPosition(o); const pc = new THREE.PerspectiveCamera(15, 1, 0.1, 10); pc.position.set(o.x + 0.3, o.y + 0.08, o.z + 1.6); pc.lookAt(o.x, o.y + 0.02, o.z); sol.visible = false
+    renderer.setSize(144, 144, false); renderer.render(s, pc); const cv = document.createElement('canvas'); cv.width = cv.height = 144; cv.getContext('2d').drawImage(renderer.domElement, 0, 0); portraits[nom] = cv.toDataURL('image/jpeg', 0.85); s.remove(p.g); sol.visible = true
+  }
+  afficherGarage()
+  let avant = performance.now()
+  const image = (t) => {
+    if (jeuLance || !$('#apercu')) return
+    requestAnimationFrame(image); const dt = Math.min(0.05, (t - avant) / 1000); if (dt < 0.03) return // 30 images/s suffisent
+    avant = t; const cle = [categorie, garage.voiture, garage.couleur, pilote()].join()
+    if (cle !== apercu.cle) {
+      apercu.cle = cle; for (const o of [apercu.objet, apercu.perso?.g]) o?.removeFromParent()
+      apercu.objet = vehicule3d(categorie, garage.couleur, garage.voiture); apercu.objet.userData.pilote?.removeFromParent(); s.add(apercu.objet)
+      apercu.perso = personnage(pilote()); if (apercu.perso) { apercu.perso.g.position.set({ A: 0.85, C: 1.9, D: 2 }[categorie] ?? 1.45, 0, { C: 3, D: 4.4 }[categorie] ?? 0.3); apercu.perso.g.rotation.y = 0.5; s.add(apercu.perso.g) }
+    }
+    apercu.t += dt; apercu.perso?.mixer.update(dt)
+    const [d, h, vise, z] = { A: [4.6, 1.5, 0.85, 0], C: [15, 3, 1.9, 0.6], D: [17, 3.2, 1.6, 0.6] }[categorie] ?? [garage.voiture === 'minibus' ? 8.4 : 7.4, 1.9, garage.voiture === 'minibus' ? 1.05 : 0.8, 0], a = 0.75 + 0.45 * Math.sin(apercu.t * 0.35)
+    apercu.cam.position.set(Math.sin(a) * d, h, Math.cos(a) * d + z); apercu.cam.lookAt(0.3, vise, z)
+    renderer.setSize(960, 480, false); renderer.render(s, apercu.cam); c.drawImage(renderer.domElement, 0, 0, 960, 480)
+  }
+  requestAnimationFrame(image)
+}
+const portraits = {}
+function afficherGarage() {
+  if (!$('#garage')) return
+  const liste = (sel, html, f) => { $(sel).innerHTML = html; $(sel).querySelectorAll('button').forEach((b) => (b.onclick = () => { f(b.dataset.v); localStorage.setItem(CLE_GARAGE, JSON.stringify(garage)); afficherGarage(); $(`${sel} [data-v="${b.dataset.v}"]`)?.focus() })) }
+  $('#bloc-voitures').hidden = categorie !== 'B'
+  liste('#voitures', VOITURES.map(([v, nom]) => `<button type="button" data-v="${v}" aria-pressed="${v === garage.voiture}">${nom}</button>`).join(''), (v) => (garage.voiture = v))
+  liste('#couleurs', PEINTURES.map(([c, nom]) => `<button type="button" data-v="${c}" style="background:${c}" title="${nom}" aria-label="${nom}" aria-pressed="${c === garage.couleur}"></button>`).join(''), (v) => (garage.couleur = v))
+  liste('#pilotes', pilotesPossibles().map(([p, nom]) => `<button type="button" data-v="${p}" aria-pressed="${p === pilote()}">${portraits[p] ? `<img src="${portraits[p]}" alt="" width="72" height="72">` : ''}<span>${nom}</span></button>`).join(''), (v) => (garage.pilote = v))
 }
 function afficherNiveaux() {
   const max = niveauDebloque()
@@ -2919,5 +3063,6 @@ serveurSalles.then((ok) => {
   if (!ok && bloc) bloc.innerHTML = '<legend>🌐 Jouer à plusieurs</legend><p style="font-size:14px;margin:0">Le jeu à plusieurs (salle, invitation, départ commun) se lance en local sur le même Wi-Fi : <code>python3 serveur.py --reseau</code>.</p>'
 })
 // Lien d'invitation ?salle=CODE : on arrive directement dans le salon (avec ?joueurs=1 : directement en course, pour les tests).
+afficherGarage(); preparerApercu()
 if (params.has('joueurs')) demarrer(1, nettoyerCode(params.get('salle') || ''))
 else if (params.get('salle')) serveurSalles.then((ok) => ok && ouvrirSalon(params.get('salle')))

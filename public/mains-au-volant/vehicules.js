@@ -85,7 +85,7 @@ export function moto(couleur) {
   }
   boite(corps, 0.15, 0.035, 0.03, 0, 0.86, -0.9, stop)
   pose(corps, courbe([[0, 0.8, -0.82], [0, 0.6, -0.98]], 0.012, 4), M.noir); pose(corps, new THREE.PlaneGeometry(0.2, 0.13), plaqueMat, 0, 0.62, -0.985, 0.25, Math.PI)
-  const pilote = cavalier(couleur); if (pilote) { corps.add(pilote); g.userData.casque = pilote.userData.casque }
+  const pilote = cavalier(couleur); if (pilote) { corps.add(pilote); g.userData.pilote = pilote; g.userData.casque = pilote.userData.casque }
   g.add(ombreContact(0.75, 2.2)); Object.assign(g.userData, { avant: [av], feuxStop: [stop], corps }); suivreRoues(g, roues, 0.315)
   return g
 }

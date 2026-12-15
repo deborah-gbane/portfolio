@@ -74,7 +74,7 @@ const ciels = {}
 export const chargerCiel = (nom) => (ciels[nom] ??= tl.loadAsync(`${R}ciels/${nom}.webp`).then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t }))
 
 /* ---------- Voitures ---------- */
-const DIMS = { // mêmes cotes que les carrosseries d'origine : demi-longueur, demi-largeur, nez, coffre ; joints ; vitres
+export const DIMS = { // mêmes cotes que les carrosseries d'origine : demi-longueur, demi-largeur, nez, coffre ; joints ; vitres
   berline: { l: 4.6, w: 0.91, e: 2.72, r: 0.33, b: 0.93, t: 1.44, nez: 0.68, coffre: 0.98, zf: -1.02, zt: -0.32, zq: 0.95, zr: 1.68 },
   compacte: { l: 4.0, w: 0.87, e: 2.5, r: 0.31, b: 0.92, t: 1.48, nez: 0.68, coffre: 0.95, zf: -0.98, zt: -0.35, zq: 1.45, zr: 1.88 },
   suv: { l: 4.75, w: 0.97, e: 2.85, r: 0.39, b: 1.12, t: 1.78, nez: 0.9, coffre: 1.12, zf: -0.95, zt: -0.4, zq: 1.85, zr: 2.24 },
@@ -83,7 +83,7 @@ const DIMS = { // mêmes cotes que les carrosseries d'origine : demi-longueur, d
 const gabarits = {}
 /** Peinture vernie : joints de portes, plis de tôle, calandre, phares et feux dessinés selon la forme (shader de Port-Lagune). */
 function peinture(T, couleur, bande, stop) {
-  const m = new THREE.MeshPhysicalMaterial({ color: couleur, clearcoat: 1, clearcoatRoughness: 0.03, metalness: 0.45, roughness: 0.36 })
+  const m = new THREE.MeshPhysicalMaterial({ name: 'peinture', color: couleur, clearcoat: 1, clearcoatRoughness: 0.03, metalness: 0.45, roughness: 0.36 })
   const mil = (T.zt + T.zq) / 2 + 0.02, v = (...a) => `vec${a.length}(${a.map((x) => x.toFixed(4)).join(',')})`
   const C = `const vec3 portes = ${v(T.zf + 0.2, mil, Math.min(T.zq + 0.25, T.e / 2 - T.r))}; const float ceinture = ${T.b.toFixed(4)}; const vec4 dims = ${v(T.l / 2, T.w, T.nez, T.coffre)}; const vec2 pavillon = ${v(T.zf, T.zr)};`
   m.customProgramCacheKey = () => `peinture-${T.l}`
@@ -137,7 +137,7 @@ function peinture(T, couleur, bande, stop) {
   }
   return m
 }
-const verre = new THREE.MeshPhysicalMaterial({ color: '#05080a', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.82, specularIntensity: 1, ior: 1.7, side: THREE.DoubleSide })
+const verre = new THREE.MeshPhysicalMaterial({ name: 'verre', color: '#05080a', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.82, specularIntensity: 1, ior: 1.7, side: THREE.DoubleSide })
 const plaque = new THREE.MeshStandardMaterial({ color: '#dcdcd4', roughness: 0.5 })
 const ombreMat = (() => { // ombre de contact douce sous la voiture
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128
@@ -212,26 +212,23 @@ export function roueDetaillee(rayon) {
   return g
 }
 export function ombreContact(large, long) { const o = new THREE.Mesh(new THREE.PlaneGeometry(large + 1, long + 1), ombreMat); o.rotation.x = -Math.PI / 2; o.position.y = 0.06; return o }
-/** Pilote de moto : vrai corps mis en position assise, casque intégral. Immobile (c'est la moto qui se penche). */
-export function cavalier(couleur) {
-  if (!modeles.Male_Adult_12) return null
-  const g = new THREE.Group(), corps = cloner(modeles.Male_Adult_12); corps.rotation.y = Math.PI; g.add(corps)
-  const os = {}; corps.traverse((o) => { if (o.isBone) os[o.name.replace(/^Bip01_?/, '')] = o; if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false } })
-  const d = (x, y, z) => new THREE.Vector3(x, y, z).normalize(), plier = (a, b, v) => os[a] && os[b] && pointer(os[a], os[b], v)
-  plier('Spine', 'Spine1', d(0, 1, 0.42)); plier('Spine1', 'Spine2', d(0, 1, 0.5)); plier('Spine2', 'Neck', d(0, 1, 0.5)); plier('Neck', 'Head', d(0, 1, 0.25))
-  for (const c of ['L', 'R']) {
-    g.updateMatrixWorld(true); const x = Math.sign(os[`${c}_Thigh`].getWorldPosition(new THREE.Vector3()).x)
-    plier(`${c}_Thigh`, `${c}_Calf`, d(x * 0.28, -0.3, 0.9)); plier(`${c}_Calf`, `${c}_Foot`, d(x * 0.02, -0.86, -0.52)); plier(`${c}_Foot`, `${c}_Toe0`, d(0, -0.25, 1))
-    plier(`${c}_UpperArm`, `${c}_Forearm`, d(x * 0.42, -0.62, 0.72)); plier(`${c}_Forearm`, `${c}_Hand`, d(x * -0.12, -0.28, 0.95))
-  }
-  g.updateMatrixWorld(true); const b = os.Pelvis.getWorldPosition(new THREE.Vector3()), t = os.Head.getWorldPosition(new THREE.Vector3())
-  const casque = new THREE.Group(); casque.position.copy(t).add(new THREE.Vector3(0, 0.085, 0.03)); g.add(casque)
+/** Casque intégral, posé sur la tête d'un corps déjà assis ; les cheveux volumineux disparaissent dessous. */
+export function poserCasque(p, parent, couleur) {
+  p.g.updateMatrixWorld(true); const t = parent.worldToLocal(p.tete.getWorldPosition(new THREE.Vector3()))
+  const casque = new THREE.Group(); casque.position.copy(t).add(new THREE.Vector3(0, 0.085, 0.03)); parent.add(casque)
   const coque = new THREE.Mesh(new THREE.SphereGeometry(0.158, 40, 28).scale(0.93, 1.02, 1.1), new THREE.MeshPhysicalMaterial({ color: couleur, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 })); coque.castShadow = true
   const visiere = new THREE.Mesh(new THREE.SphereGeometry(0.1605, 36, 14, Math.PI * 0.12, Math.PI * 0.76, 1.12, 0.62).scale(0.93, 1.02, 1.1), new THREE.MeshPhysicalMaterial({ color: '#06080a', roughness: 0.04, clearcoat: 1 }))
   const bande = new THREE.Mesh(new THREE.TorusGeometry(0.159, 0.006, 8, 48).rotateY(Math.PI / 2).scale(1, 1.02, 1.1), new THREE.MeshStandardMaterial({ color: '#f1f1ee', roughness: 0.4 }))
   casque.add(coque, visiere, bande)
-  g.position.set(0, 0.93 - b.y, -0.2 - b.z)
-  const conteneur = new THREE.Group(); conteneur.add(g); conteneur.userData.casque = casque; return conteneur
+  const cheveux = p.peaux.filter((o) => o.material.name === 'cheveux')
+  return { groupe: casque, get visible() { return casque.visible }, set visible(v) { casque.visible = v; for (const o of cheveux) o.userData.cache = v } }
+}
+/** Pilote de moto des autres conducteurs : immobile (c'est la moto qui se penche). */
+export function cavalier(couleur) {
+  const p = personnage('Male_Adult_12'); if (!p) return null
+  const g = new THREE.Group(); g.add(p.g); p.fige = true; positions(p, 'moto')
+  p.g.updateMatrixWorld(true); const b = p.hanche.getWorldPosition(new THREE.Vector3()); p.g.position.set(0, 0.93 - b.y, -0.2 - b.z)
+  g.userData.casque = poserCasque(p, g, couleur); g.userData.pilote = p; return g
 }
 
 /* ---------- Personnages ---------- */
@@ -243,7 +240,7 @@ function preparerPerso(nom, gltf) {
     if (!o.isMesh) return
     const t = tl.load(`${R}persos/${o.material.name}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4
     const tete = o.material.name.endsWith('head'), ajour = o.material.name.endsWith('opacity')
-    o.material = new THREE.MeshStandardMaterial({ map: t, roughness: tete ? 0.55 : 0.82, ...(ajour ? { alphaTest: 0.4, side: THREE.DoubleSide } : {}) })
+    o.material = new THREE.MeshStandardMaterial({ name: ajour ? 'cheveux' : '', map: t, roughness: tete ? 0.55 : 0.82, ...(ajour ? { alphaTest: 0.4, side: THREE.DoubleSide } : {}) })
   })
   modeles[nom] = gltf.scene
   if (gltf.animations.length) clips[nom.includes('Female') ? 'f' : 'm'] = Object.fromEntries(gltf.animations.map((a) => { a.tracks = a.tracks.filter((t) => t.name.startsWith('Bip01')); return [a.name, a] }))
@@ -253,12 +250,13 @@ export function personnage(nom) {
   if (!modeles[nom]) return null
   const g = new THREE.Group(), corps = cloner(modeles[nom]); corps.rotation.y = Math.PI; g.add(corps)
   const mixer = new THREE.AnimationMixer(corps), jeu = clips[nom.includes('Female') ? 'f' : 'm'], actions = {}
-  const peaux = []; let epaule, coude, poignet
+  const peaux = [], os = [], parNom = {}; let epaule, coude, poignet
   corps.traverse((o) => {
     if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; peaux.push(o) }
     if (/R_UpperArm$/.test(o.name)) epaule = o; if (/R_Forearm$/.test(o.name)) coude = o; if (/R_Hand$/.test(o.name)) poignet = o
+    if (o.isBone) { os.push(o); parNom[o.name.replace(/^Bip01_?/, '')] = o }
   })
-  const p = { g, bras: null, courant: '', peaux, mixer, epaule, coude, poignet,
+  const p = { g, os, parNom, hanche: parNom.Pelvis, tete: parNom.Head, fige: false, bras: null, courant: '', peaux, mixer, epaule, coude, poignet,
     anime(etat, vitesse = 1) {
       const a = (actions[etat] ??= mixer.clipAction(jeu[etat])); a.timeScale = vitesse
       if (p.courant === etat) return
@@ -269,9 +267,30 @@ export function personnage(nom) {
   return p
 }
 const va = new THREE.Vector3(), vb = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion()
-function pointer(os, enfant, dir) { // oriente un os pour que son enfant soit dans la direction voulue (repère du monde)
+export function pointer(os, enfant, dir) { // oriente un os pour que son enfant soit dans la direction voulue (repère du monde)
   os.updateWorldMatrix(true, true); os.getWorldPosition(va); enfant.getWorldPosition(vb); vb.sub(va).normalize()
   qa.setFromUnitVectors(vb, dir); os.getWorldQuaternion(qb); os.parent.getWorldQuaternion(qc).invert(); os.quaternion.copy(qc.multiply(qa).multiply(qb))
+}
+/* Positions du corps, en directions d'os (x vers l'extérieur, y haut, z devant) */
+const POSITIONS = {
+  moto: { dos: [0.42, 0.5, 0.5, 0.25], cuisse: [0.28, -0.3, 0.9], mollet: [0.02, -0.86, -0.52], pied: [0, -0.25, 1], bras: [0.42, -0.62, 0.72], avantBras: [-0.12, -0.28, 0.95] },
+  volant: { dos: [-0.3, -0.28, -0.2, 0.05], cuisse: [0.16, 0.16, 0.98], mollet: [0.02, -0.72, 0.7], pied: [0.05, 0.35, 0.95], bras: [0.22, -0.72, 0.66], avantBras: [-0.14, 0.3, 0.94] },
+  bord: { dos: [0.3, 0.3, 0.25, 0.1], cuisse: [0.14, -0.08, 1], mollet: [0.02, -0.98, 0.15], pied: [0.05, -0.3, 0.95], bras: [0.35, -0.9, 0.2], avantBras: [0.1, -0.75, 0.65] },
+  enjambe: { dos: [0.55, 0.6, 0.6, 0.3], cuisse: [0.1, -1, 0.1], mollet: [0, -1, -0.05], pied: [0.05, -0.3, 0.95], bras: [0.3, -0.7, 0.7], avantBras: [-0.1, -0.4, 0.9], R: { cuisse: [0.8, -0.1, -0.6], mollet: [0.45, -0.35, -0.8], pied: [0.2, -0.5, -0.3] } },
+}
+/** Met le corps dans une position (il doit être sans rotation dans son parent direct pour le calcul). `recul` couche le dossier. */
+export function positions(p, nom, recul = 0.3) {
+  const P = POSITIONS[nom], o = p.parNom, parent = p.g.parent, pos = p.g.position.clone(), rot = p.g.rotation.y
+  p.g.removeFromParent(); p.g.position.set(0, 0, 0); p.g.rotation.y = 0; p.g.updateMatrixWorld(true)
+  const tete = o.Head.getWorldQuaternion(new THREE.Quaternion()), d = ([x, y, z]) => new THREE.Vector3(x, y, z).normalize(), plier = (a, b, v) => o[a] && o[b] && pointer(o[a], o[b], d(v)), k = nom === 'volant' ? recul / 0.3 : 1
+  const cou = ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head']; P.dos.forEach((z, i) => plier(cou[i], cou[i + 1], [0, 1, z * (i < 3 ? k : 1)]))
+  if (nom === 'volant') { o.Neck.updateWorldMatrix(true, false); o.Head.quaternion.copy(o.Neck.getWorldQuaternion(qc).invert().multiply(tete)) } // dos couché, mais la tête reste droite
+  for (const c of ['L', 'R']) {
+    const x = Math.sign(o[`${c}_Thigh`].getWorldPosition(new THREE.Vector3()).x), q = { ...P, ...P[c] }, v = (n) => [x * q[n][0], q[n][1], q[n][2]]
+    plier(`${c}_Thigh`, `${c}_Calf`, v('cuisse')); plier(`${c}_Calf`, `${c}_Foot`, v('mollet')); plier(`${c}_Foot`, `${c}_Toe0`, v('pied'))
+    plier(`${c}_UpperArm`, `${c}_Forearm`, v('bras')); plier(`${c}_Forearm`, `${c}_Hand`, v('avantBras'))
+  }
+  parent?.add(p.g); p.g.position.copy(pos); p.g.rotation.y = rot; p.g.updateMatrixWorld(true)
 }
 const visible = (o) => { while (o) { if (!o.visible) return false; o = o.parent } return true }
 /** À chaque image : anime les personnages proches, fait tourner les roues selon la distance parcourue. */
@@ -279,8 +298,9 @@ export function majRealisme(dt, cam) {
   for (const p of persos) {
     if (!p.g.parent) continue
     p.g.getWorldPosition(va); const d = va.distanceTo(cam.position), loin = d > 170
-    for (const o of p.peaux) { o.visible = !loin; o.castShadow = d < 45 }
+    for (const o of p.peaux) { o.visible = !loin && !o.userData.cache; o.castShadow = d < 45 }
     if (loin || d > 90 || !visible(p.g)) continue
+    if (p.fige) continue // assis au volant
     p.mixer.update(dt)
     if (p.bras) { const dir = p.bras.clone(); pointer(p.epaule, p.coude, dir); pointer(p.coude, p.poignet, dir) }
   }

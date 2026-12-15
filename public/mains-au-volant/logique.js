@@ -224,16 +224,16 @@ function lePlusDroit(piste, cible, rayon = 25) {
  * une voiture plus puissante et un moniteur plus sévère. On débloque le suivant en réussissant l'examen.
  */
 export const NIVEAUX = [
-  { id: 'debutant', nom: 'Débutant', icone: '🟢', puissance: 0.22, limiteur: 60, tolerance: 10, obstacles: 2, reussite: 6,
+  { id: 'debutant', controles: 2, nom: 'Débutant', icone: '🟢', puissance: 0.22, limiteur: 60, tolerance: 10, obstacles: 2, reussite: 6,
     panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'feu'], chauffard: { vitesse: 8, lateral: 1.2 },
     resume: 'Limitations, virages, feux tricolores, ralentisseur, police. Un chauffard lent.' },
-  { id: 'intermediaire', nom: 'Intermédiaire', icone: '🟡', puissance: 0.3, limiteur: 80, tolerance: 5, obstacles: 3, reussite: 8,
+  { id: 'intermediaire', controles: 3, nom: 'Intermédiaire', icone: '🟡', puissance: 0.3, limiteur: 80, tolerance: 5, obstacles: 3, reussite: 8,
     panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'stop', 'pieton', 'radar', 'feu', 'travaux'], chauffard: { vitesse: 11, lateral: 2 },
     resume: '+ STOP, passage piéton, radar, travaux.' },
-  { id: 'confirme', nom: 'Confirmé', icone: '🟠', puissance: 0.4, limiteur: 100, tolerance: 5, obstacles: 5, reussite: 9,
+  { id: 'confirme', controles: 4, nom: 'Confirmé', icone: '🟠', puissance: 0.4, limiteur: 100, tolerance: 5, obstacles: 5, reussite: 9,
     panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'stop', 'pieton', 'radar', 'feu', 'travaux', 'cedez', 'ecole', 'infos'], chauffard: { vitesse: 14, lateral: 3 },
     resume: '+ Cédez le passage, zone école, panneaux de danger.' },
-  { id: 'expert', nom: 'Expert', icone: '🔴', puissance: 0.55, limiteur: 130, tolerance: 0, obstacles: 6, reussite: 10,
+  { id: 'expert', controles: 4, nom: 'Expert', icone: '🔴', puissance: 0.55, limiteur: 130, tolerance: 0, obstacles: 6, reussite: 10,
     panneaux: ['limite', 'virage', 'ralentisseur', 'police', 'giratoire', 'stop', 'pieton', 'radar', 'feu', 'travaux', 'cedez', 'ecole', 'infos'], chauffard: { vitesse: 18, lateral: 4.5 },
     resume: 'Tout le code, chantiers partout, chauffard agressif, aucune tolérance.' },
 ]
@@ -324,6 +324,17 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
   if (a('travaux')) for (const o of obstacles.filter((x) => !trous.includes(x))) {
     const i = (o.i - 25 + n) % n
     if (!panneaux.some((p) => Math.abs(p.i - i) < 10)) panneaux.push({ type: 'travaux', i })
+  }
+  panneaux.sort((x, y) => x.i - y.i)
+  // Autres contrôles de police, répartis sur le reste du tour : loin des feux, des STOP, du péage, des chantiers et les uns des autres.
+  const ecart = (x, y) => Math.min((x - y + n) % n, (y - x + n) % n), polices = [police]
+  const libre = (i) => !(i > pp.peage - 20 && i < pp.fin + 6) && !obstacles.some((o) => ecart(o.i, i) < 14)
+    && !panneaux.some((p) => ecart(p.i, i) < (['feu', 'stop', 'pieton', 'cedez', 'ralentisseur', 'bus_scolaire'].includes(p.type) || p.marche ? 17 : 6))
+  for (let k = 1; a('police') && k < (niveau.controles ?? 1); k++) { // à chaque fois, la place libre la plus éloignée des contrôles déjà posés
+    const loin = (i) => Math.min(...polices.map((p) => ecart(p, i)))
+    const i = Array.from({ length: n }, (_, q) => q).filter(libre).reduce((m, q) => (m < 0 || loin(q) > loin(m) ? q : m), -1)
+    if (i < 0 || loin(i) < n * 0.1) break
+    panneaux.push({ type: 'police', i }); polices.push(i)
   }
   panneaux.sort((x, y) => x.i - y.i)
   // Ambulance et moto qui remonte la file : déclenchées quand tu passes à ces endroits
