@@ -204,6 +204,32 @@ export const projects = [
     fig: { fr: "", en: "" },
   },
   {
+    id: "port-lagune", year: "2026", cat: "web", viz: "graph",
+    images: [asset("projects/port-lagune.jpg"), asset("projects/port-lagune-ruine.jpg"), asset("projects/port-lagune-memoire.jpg"), asset("projects/port-lagune-pharmacie.jpg")],
+    demo: "https://deborah-gbane.github.io/port-lagune-apres/",
+    title: { fr: "Port-Lagune : Après — jeu d'aventure 3D dans une ville noyée", en: "Port-Lagune: Après — a 3D adventure game in a drowned city" },
+    summary: {
+      fr: "Un jeu 3D original, jouable dans le navigateur : Sékou traverse une ville de lagune dévastée pour rapporter des médicaments avant la nuit, grâce à un pouvoir qui fait revenir la ville d'avant.",
+      en: "An original 3D game, playable in the browser: Sékou crosses a devastated lagoon city to bring back medicine before nightfall, using a power that brings the old city back.",
+    },
+    context: {
+      fr: "Une histoire ancrée dans une ville de lagune ouest-africaine imaginaire, avec un pouvoir qui a un prix : chaque utilisation efface un souvenir du héros et attire les Passeurs. C'est une version d'essai : une seule sortie, d'environ 6 minutes.",
+      en: "A story set in an imaginary West African lagoon city, with a power that comes at a price: each use erases one of the hero's memories and attracts the Passeurs. This is a trial version: a single outing of about 6 minutes.",
+    },
+    steps: [
+      { fr: "Ville en 3D avec Godot : rues inondées, immeubles en ruine, corniche et palmiers, à pied ou en voiture.", en: "3D city built with Godot: flooded streets, ruined buildings, seafront and palm trees, on foot or by car." },
+      { fr: "Pouvoir Mémoire : la ville d'avant réapparaît 8 secondes autour du héros, et révèle les médicaments cachés.", en: "Memory power: the old city reappears around the hero for 8 seconds and reveals the hidden medicine." },
+      { fr: "Règles de survie : essence limitée, nuit qui tombe, adversaires à éviter, et une fin qui change selon le résultat.", en: "Survival rules: limited fuel, falling night, opponents to avoid, and an ending that depends on the outcome." },
+      { fr: "Version web allégée, avec des commandes au doigt pour le téléphone.", en: "Lighter web version, with touch controls for phones." },
+    ],
+    results: [
+      { fr: "Jouable en ligne, gratuit, sans installation", en: "Playable online, free, with no install" },
+      { fr: "Commandes pour ordinateur et pour téléphone", en: "Controls for both computer and phone" },
+    ],
+    stack: ["Godot", "GDScript", "WebAssembly", "GitHub Pages"],
+    fig: { fr: "", en: "" },
+  },
+  {
     id: "negoce", year: "2026", cat: "web", viz: "graph",
     images: [asset("projects/negoce.jpg"), asset("projects/negoce-projet.jpg"), asset("projects/negoce-compta.jpg")],
     demo: "https://negoce-ci.pages.dev/",

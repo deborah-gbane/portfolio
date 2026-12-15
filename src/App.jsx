@@ -506,7 +506,7 @@ function Project({ p, n, onOpen }) {
 /* Projets en dossiers : chaque projet est un dossier à onglet, la capture dépasse comme une feuille. */
 const FEATURED = ["mains-au-volant", "assurconnect", "cancervision"];
 // ensuite, dans cet ordre ; les suivants apparaissent avec « Voir tous les projets »
-const SUITE = ["air-canvas", "baoule-dioula", "titanic", "negoce", "on-joue-ici", "mall"];
+const SUITE = ["port-lagune", "air-canvas", "baoule-dioula", "titanic", "negoce", "on-joue-ici"];
 
 /* Fond « verre liquide » rose : rubans de verre brillants, dessinés en SVG (aucune image externe). */
 function Folders({ list, cat, active, onPick, limit }) {
