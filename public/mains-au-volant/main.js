@@ -463,7 +463,7 @@ const lueurMat = (() => {
   const g = cv.getContext('2d'), d = g.createRadialGradient(64, 104, 4, 64, 64, 62); d.addColorStop(0, '#fff2d4'); d.addColorStop(0.4, '#8a7c5e'); d.addColorStop(1, '#000'); g.fillStyle = d; g.fillRect(0, 0, 128, 128)
   return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), blending: THREE.AdditiveBlending, transparent: true, opacity: 0.4, depthWrite: false })
 })()
-function ajouterLueur(v) { const o = new THREE.Mesh(new THREE.PlaneGeometry(6, 13), lueurMat); o.rotation.set(-Math.PI / 2, 0, Math.PI); o.position.set(0, 0.09, 8.2); v.add(o) }
+function ajouterLueur(v) { const o = new THREE.Mesh(new THREE.PlaneGeometry(6, 13), lueurMat.clone()); o.rotation.set(-Math.PI / 2, 0, Math.PI); o.position.set(0, 0.09, 8.2); v.add(o); v.userData.lueur = o }
 /** Phares (de vrais projecteurs) pour rouler la nuit. */
 function ajouterPhares(voiture) {
   const phare = new THREE.SpotLight('#fff0d0', 420, 85, 0.6, 0.7, 1.5)
@@ -1744,7 +1744,7 @@ function majJoueur(j, cv, dt) {
     if (fautes.length) {
       j.hud.alerte.textContent = `✗ ${fautes.at(-1).texte}  (−${fautes.at(-1).retrait} pt)`
       j.messageJusqua = performance.now() + 3500
-      if (fautes.some((f) => f.texte.includes('radar'))) { flash(); declic() }
+      if (fautes.some((f) => f.texte.includes('radar'))) declic()
     } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? 'Permis perdu ! Touche N pour recommencer.' : ''
     if (m.controle === 'ok') {
       m.controle = null
@@ -1794,6 +1794,9 @@ function majJoueur(j, cv, dt) {
   for (const r of j.modele.userData.avant) r.rotation.y = -c.volant * 0.5 // les roues avant braquent avec le volant
   if (j.modele.userData.corps) j.modele.userData.corps.rotation.z = c.volant * 0.35 * Math.min(1, vitesse(v) / 8) // la moto se penche
   const [ax, az] = avant(v)
+  // Les changements de vue se décident avant de placer la caméra : sinon une image est rendue depuis l'intérieur de la carrosserie
+  if (j.regard === 'equiper' && j.tEquip >= j.montee.equipement.duree) { grosPlan(false); j.montee.finEquiper(true); if (j.habitacle) { j.regard = 'interieur'; j.resteInterieur = 1.6 } else j.regard = j.regardAvant }
+  else if (j.regard === 'interieur' && (j.resteInterieur -= dt) <= 0) j.regard = j.regardAvant
   const coupe = j.regardVu !== j.regard; j.regardVu = j.regard
   if (j.regard === 'poursuite') {
     const [dc, hc] = modeCreneau ? [9, 7.5] : (categorie === 'B' && CAMERAS[garage.voiture]) || CAMERAS[categorie] // créneau : vue plus haute pour voir la place
@@ -1803,9 +1806,8 @@ function majJoueur(j, cv, dt) {
   } else if (j.regard === 'equiper') { // le geste, filmé de près, puis un court instant à la place du conducteur
     const avantGeste = j.tEquip, duree = j.montee.equipement.duree; j.tEquip += dt
     if (avantGeste < duree * 0.71 && j.tEquip >= duree * 0.71) declic()
-    if (j.tEquip >= duree) { grosPlan(false); j.montee.finEquiper(true); if (j.habitacle) { j.regard = 'interieur'; j.resteInterieur = 1.6 } else j.regard = j.regardAvant } else j.montee.equiper(j.tEquip, j.cam)
+    j.montee.equiper(Math.min(j.tEquip, duree), j.cam)
   } else if (j.regard === 'interieur') { // assis au volant : la caméra suit l'œil du conducteur
-    if ((j.resteInterieur -= dt) <= 0) j.regard = j.regardAvant // puis on ressort : la vue redevient comme avant
     const h = j.habitacle
     h.userData.volant.rotation.z = -c.volant * 1.6
     h.userData.aiguille.rotation.z = 2.2 - Math.min(kmh, 160) / 160 * 4.4
@@ -2201,11 +2203,6 @@ function enregistrerPermis(nv, pts) {
   localStorage.setItem(CLE_PERMIS, JSON.stringify(permis))
 }
 
-function flash() {
-  const f = $('#flash')
-  f.style.transition = 'none'; f.style.opacity = '0.85'
-  requestAnimationFrame(() => { f.style.transition = 'opacity 0.6s'; f.style.opacity = '0' })
-}
 
 /* ---------- Interface commune ---------- */
 let minuterieMessage
@@ -2474,7 +2471,7 @@ function lancer(nbJoueurs, salle, voie) {
       const enMontee = joueurs.filter((j) => j.montee && !j.montee.fini)
       for (const j of enMontee) j.montee.maj(dt, j.cam)
       if (enMontee.length && enMontee.every((j) => j.montee.fini)) finMontee()
-      else if (!enMontee.length) joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
+      if (!montant()) joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
       majFantomes?.(dt)
       majPluie(dt, joueurs[0].cam.position.x, joueurs[0].cam.position.z)
       majRealisme(dt, joueurs[0].cam)
@@ -2506,10 +2503,33 @@ function lancer(nbJoueurs, salle, voie) {
       j.cam.updateProjectionMatrix()
       renderer.setViewport(x, 0, w, H)
       renderer.setScissor(x, 0, w, H)
-      vueDedans(j, true); renderer.render(scene, j.cam); vueDedans(j, false)
+      rendreScene(j)
     }
     if (retroActif && !deux) dessinerRetro(joueurs[0], L, H)
   }
+}
+
+/** Un véhicule qui passe sur la caméra (ambulance qui double, voiture croisée) remplirait l'écran d'un coup : on ne le dessine pas, son ombre reste. */
+const sansDessin = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), camLocale = new THREE.Vector3()
+function rendreScene(j) {
+  const caches = []
+  for (const { modele: m } of [...j.chauffards, ...j.taxis, ...j.depasseurs]) {
+    if (!m.visible) continue
+    m.updateMatrixWorld(); m.worldToLocal(camLocale.copy(j.cam.position))
+    const lueur = m.userData.lueur // la nuit, la flaque de lumière s'efface en approchant au lieu de balayer l'écran
+    if (lueur) lueur.material.opacity = 0.4 * Math.min(1, Math.max(0, (camLocale.length() - 12) / 25))
+    const [l, h, p] = m.userData.gabarit ??= gabaritDe(m)
+    if (Math.abs(camLocale.x) > l || camLocale.y > h || Math.abs(camLocale.z) > p) continue
+    m.traverse((o) => { if (o.isMesh) { caches.push([o, 'material', o.material]); o.material = sansDessin } else if (o.isSprite) { caches.push([o, 'visible', o.visible]); o.visible = false } })
+  }
+  vueDedans(j, true); renderer.render(scene, j.cam); vueDedans(j, false)
+  for (const [o, cle, avant] of caches) o[cle] = avant
+}
+/** Demi-largeur, hauteur et demi-longueur d'un véhicule, avec 1 m de marge (sans la lueur des phares ni le client du taxi, sur le côté). */
+function gabaritDe(m) {
+  const b = new THREE.Box3(), inv = m.matrixWorld.clone().invert()
+  m.traverse((o) => { if (o.isMesh && o !== m.userData.lueur) { o.geometry.boundingBox ?? o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).applyMatrix4(inv)) } })
+  return [Math.min(1.3, Math.max(-b.min.x, b.max.x)) + 1, b.max.y + 1, Math.max(-b.min.z, b.max.z) + 1]
 }
 
 /* ---------- Image « cinéma » (coucher de soleil) : halo doré sur les zones claires, flou de vitesse sur les bords,
@@ -2559,7 +2579,7 @@ function rendreCine(j, L, H, dt) {
   cine.mat.uniforms.soleil.value.set(projSoleil.z < 1 ? projSoleil.x * 0.5 + 0.5 : 0.5, projSoleil.z < 1 ? projSoleil.y * 0.5 + 0.5 : 2)
   cine.mat.uniforms.chaleur.value = meteo.soir && !meteo.nuit && !meteo.pluie ? 1 : 0
   cine.mat.uniforms.flou.value = cine.flou; cine.mat.uniforms.pixel.value.set(1 / L, 1 / H); cine.mat.uniforms.image.value = cine.cible.texture
-  renderer.setScissorTest(false); renderer.setRenderTarget(cine.cible); renderer.setViewport(0, 0, L, H); vueDedans(j, true); renderer.render(scene, j.cam); vueDedans(j, false)
+  renderer.setScissorTest(false); renderer.setRenderTarget(cine.cible); renderer.setViewport(0, 0, L, H); rendreScene(j)
   renderer.setRenderTarget(null); renderer.setViewport(0, 0, L, H); renderer.render(cine.scene, cine.cam)
 }
 
@@ -2568,7 +2588,8 @@ let retroActif = true, jeuLance = false
 const retro = { cible: null, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2), quad: null }
 function dessinerRetro(j, L, H) {
   const rw = Math.round(Math.min(380, L * 0.32)), rh = Math.round(rw / 3.3), haut = 84
-  if (!retro.cible || retro.cible.width !== rw) {
+  const neuf = !retro.cible || retro.cible.width !== rw
+  if (neuf) {
     retro.cible?.dispose()
     retro.cible = new THREE.WebGLRenderTarget(rw, rh)
     if (!retro.quad) { retro.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial()); retro.quad.scale.x = -1; retro.quad.position.z = -1; retro.scene.add(retro.quad) } // scale −1 : image en miroir, comme un vrai rétro
@@ -2576,7 +2597,7 @@ function dessinerRetro(j, L, H) {
     Object.assign($('#retro').style, { width: `${rw}px`, height: `${rh}px`, top: `${haut}px`, marginLeft: `${-rw / 2}px` })
   }
   j.retro.aspect = rw / rh; j.retro.updateProjectionMatrix()
-  if (numImage === 1 || !ombres) {
+  if (numImage === 1 || !ombres || neuf) {
     j.modele.visible = false // on ne se voit pas soi-même dans le rétro
     renderer.setRenderTarget(retro.cible); renderer.setScissorTest(false); renderer.setViewport(0, 0, rw, rh)
     renderer.render(scene, j.retro)
