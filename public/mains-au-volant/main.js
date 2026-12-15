@@ -2579,7 +2579,7 @@ function rendreCine(j, L, H, dt) {
   cine.mat.uniforms.soleil.value.set(projSoleil.z < 1 ? projSoleil.x * 0.5 + 0.5 : 0.5, projSoleil.z < 1 ? projSoleil.y * 0.5 + 0.5 : 2)
   cine.mat.uniforms.chaleur.value = meteo.soir && !meteo.nuit && !meteo.pluie ? 1 : 0
   cine.mat.uniforms.flou.value = cine.flou; cine.mat.uniforms.pixel.value.set(1 / L, 1 / H); cine.mat.uniforms.image.value = cine.cible.texture
-  renderer.setScissorTest(false); renderer.setRenderTarget(cine.cible); renderer.setViewport(0, 0, L, H); rendreScene(j)
+  renderer.setScissorTest(false); renderer.setRenderTarget(cine.cible); rendreScene(j) // pas de setViewport ici : il multiplie par la densité de l'écran (image zoomée ×2 sur Retina)
   renderer.setRenderTarget(null); renderer.setViewport(0, 0, L, H); renderer.render(cine.scene, cine.cam)
 }
 
@@ -2599,7 +2599,7 @@ function dessinerRetro(j, L, H) {
   j.retro.aspect = rw / rh; j.retro.updateProjectionMatrix()
   if (numImage === 1 || !ombres || neuf) {
     j.modele.visible = false // on ne se voit pas soi-même dans le rétro
-    renderer.setRenderTarget(retro.cible); renderer.setScissorTest(false); renderer.setViewport(0, 0, rw, rh)
+    renderer.setScissorTest(false); renderer.setRenderTarget(retro.cible)
     renderer.render(scene, j.retro)
     renderer.setRenderTarget(null)
     j.modele.visible = true
@@ -2841,7 +2841,8 @@ function afficherCategories() {
 /* ---------- Garage du menu : aperçu 3D tournant (véhicule + conducteur) et choix ---------- */
 const apercu = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 2, 0.1, 60), objet: null, perso: null, cle: '', tour: 0.9, t: 0 }
 async function preparerApercu() {
-  await modelesPrets
+  const etat = $('#etat-chargement'), suivi = setInterval(() => { if (etat) etat.textContent = `⏳ Chargement des voitures et des personnages… ${Math.round(avancement() * 100)} %` }, 150)
+  try { await modelesPrets } finally { clearInterval(suivi); etat?.remove() }
   const c = $('#apercu')?.getContext('2d'); if (!c || jeuLance) return
   const s = apercu.scene; s.background = new THREE.Color('#2b323b'); s.fog = new THREE.Fog('#2b323b', 9, 24); s.add(new THREE.HemisphereLight('#dfe9f5', '#4a4038', 1.1))
   const l = new THREE.DirectionalLight('#fff2dc', 2.6); l.position.set(5, 7, 6); s.add(l)
@@ -2851,7 +2852,7 @@ async function preparerApercu() {
   for (const [nom] of PILOTES) { // portraits des conducteurs
     const p = personnage(nom); if (!p) continue
     p.mixer.setTime(0.5); s.add(p.g); const o = new THREE.Vector3(); p.g.updateMatrixWorld(true); p.tete.getWorldPosition(o); const pc = new THREE.PerspectiveCamera(15, 1, 0.1, 10); pc.position.set(o.x + 0.3, o.y + 0.08, o.z + 1.6); pc.lookAt(o.x, o.y + 0.02, o.z); sol.visible = false
-    renderer.setSize(144, 144, false); renderer.render(s, pc); const cv = document.createElement('canvas'); cv.width = cv.height = 144; cv.getContext('2d').drawImage(renderer.domElement, 0, 0); portraits[nom] = cv.toDataURL('image/jpeg', 0.85); s.remove(p.g); sol.visible = true
+    renderer.setSize(144, 144, false); renderer.render(s, pc); const cv = document.createElement('canvas'); cv.width = cv.height = 144; cv.getContext('2d').drawImage(renderer.domElement, 0, 0, 144, 144); portraits[nom] = cv.toDataURL('image/jpeg', 0.85); s.remove(p.g); sol.visible = true
   }
   afficherGarage()
   let avant = performance.now()

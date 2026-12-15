@@ -5,8 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mains au Volant</title>
   <script type="importmap">
-    { "imports": { "three": "./vendor/three.module.js" } }
+    { "imports": { "three": "./vendor/three.module.js",
+      "./logique.js": "./logique.js?v=8e9ca513",
+      "./sons.js": "./sons.js?v=8e9ca513",
+      "./bilan.js": "./bilan.js?v=8e9ca513",
+      "./quiz.js": "./quiz.js?v=8e9ca513",
+      "./montee.js": "./montee.js?v=8e9ca513",
+      "./realisme.js": "./realisme.js?v=8e9ca513",
+      "./vehicules.js": "./vehicules.js?v=8e9ca513",
+      "./reseau.js": "./reseau.js?v=8e9ca513" } }
   </script>
+  <!-- ?v= : numéro changé par ../publier.sh, pour que le navigateur ne mélange jamais anciens et nouveaux fichiers -->
+  <link rel="modulepreload" href="./vendor/three.module.js" />
+  <link rel="modulepreload" href="./main.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./logique.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./sons.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./bilan.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./quiz.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./montee.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./realisme.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./vehicules.js?v=8e9ca513" />
+  <link rel="modulepreload" href="./reseau.js?v=8e9ca513" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
@@ -333,6 +352,15 @@
       <div id="categories" role="group" aria-label="Catégorie du permis"></div>
       <fieldset id="garage">
         <legend>Ton véhicule et ton conducteur</legend>
+        <p id="etat-chargement" role="status">⏳ Chargement du jeu… (quelques secondes, plus si la connexion est lente)</p>
+        <script>
+          // Si le jeu ne démarre pas (connexion coupée, fichier manquant), on le dit au lieu de laisser un menu vide
+          {
+            const etat = document.querySelector('#etat-chargement')
+            const echec = () => { if (etat.isConnected) etat.innerHTML = location.protocol === 'file:' ? '⚠ Ouvre le jeu depuis son adresse internet, pas en double-cliquant sur le fichier.' : '⚠ Le jeu n’a pas pu démarrer. <button type="button" onclick="location.reload()">Recharger</button>' }
+            addEventListener('error', (e) => { if (!e.target.tagName || (e.target.tagName === 'SCRIPT')) echec() }, true)
+          }
+        </script>
         <canvas id="apercu" width="960" height="480" aria-label="Aperçu du véhicule et du conducteur choisis"></canvas>
         <div id="bloc-voitures"><p>Voiture</p><div id="voitures" class="choix" role="group" aria-label="Voiture"></div></div>
         <p>Couleur</p><div id="couleurs" class="choix" role="group" aria-label="Couleur"></div>
@@ -378,6 +406,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js"></script>
+  <script type="module" src="./main.js?v=8e9ca513"></script>
 </body>
 </html>
