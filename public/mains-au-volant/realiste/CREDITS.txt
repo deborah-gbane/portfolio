@@ -1,3 +1,5 @@
+Mains au Volant : jeu créé par Aïcha Déborah Gbane
+
 Mains au Volant, rendu réaliste : crédits des ressources (dossier realiste/)
 
 Coupé sport : d'après « Car Concept », © 2023 Darmstadt Graphics Group GmbH, modèle Khronos glTF Sample Assets,
