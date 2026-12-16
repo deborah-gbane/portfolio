@@ -39,3 +39,15 @@ export async function parler(element, qui, texte) {
   }
   clearInterval(bat); if (moi === tour) { if (element.dataset) delete element.dataset.parle; image(0) }
 }
+
+/** Petits sons de l'enquête, fabriqués sur place : 'pose' (épingle), 'ote', 'faux', 'juste'. */
+let audio = null
+export function jouerSon(nom) {
+  if (!son) return
+  try {
+    audio ??= new AudioContext(); if (audio.state !== 'running') audio.resume().catch(() => {})
+    for (const [f, quand, duree, force, forme] of { pose: [[720, 0, 0.05, 0.12, 'square'], [190, 0.012, 0.09, 0.25, 'sine']], ote: [[300, 0, 0.07, 0.12, 'sine']], faux: [[170, 0, 0.16, 0.22, 'triangle'], [128, 0.13, 0.26, 0.22, 'triangle']], juste: [[523, 0, 0.3, 0.14, 'triangle'], [659, 0.1, 0.3, 0.14, 'triangle'], [784, 0.2, 0.6, 0.16, 'triangle']] }[nom]) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + quand; o.type = forme; o.frequency.value = f; g.gain.setValueAtTime(force, t); g.gain.exponentialRampToValueAtTime(0.0001, t + duree); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duree)
+    }
+  } catch { /* pas de son : le jeu continue */ }
+}

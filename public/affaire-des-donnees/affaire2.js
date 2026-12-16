@@ -25,7 +25,7 @@ function dossiers(zone, { gagner, rater }) {
 
 /* ---------- Étape 2 : la règle ---------- */
 function regle(zone, { gagner, rater }) {
-  let taux = 65, retards = 5; const place = el('div.listing'), chiffres = el('div.chiffres', { 'aria-live': 'polite' }), t1 = el('span'), t2 = el('span')
+  let taux = 65, retards = 5; const place = el('div.ecran'), chiffres = el('div.chiffres', { 'aria-live': 'polite' }), t1 = el('span'), t2 = el('span')
   const reglage = (texte, max, min, valeur, changer) => el('label', {}, texte, el('input', { type: 'range', min, max, step: 1, value: valeur, oninput: (e) => { changer(+e.target.value); maj() } }))
   zone.append(el('div.outils', {}, reglage(t1, 65, 5, 65, (v) => { taux = v }), reglage(t2, 5, 0, 5, (v) => { retards = v })), chiffres, place, el('p.note', {}, 'Rond vert : prêt remboursé. Croix rouge : prêt jamais remboursé. La zone claire est ce que ta règle accepte.'),
     el('button.fort', { type: 'button', onclick: () => {
@@ -37,9 +37,9 @@ function regle(zone, { gagner, rater }) {
     t1.textContent = `Part du revenu : ${taux} % au plus`; t2.textContent = `Retards passés : ${retards} au plus`; const b = D.bilan(D.ANCIENS, taux, retards)
     chiffres.replaceChildren(...[[argent(b.gain), `gagnés, il en faut ${argent(D.OBJECTIF)}`, b.gain >= D.OBJECTIF ? 'bon' : 'mal'], [b.oui, 'prêts remboursés'], [b.perdus, 'prêts perdus'], [b.rates, 'bons clients refusés']].map(([v, t, c]) => el('div' + (c ? '.' + c : ''), {}, el('b', {}, String(v)), t)))
     const W = largeur(), H = 360, g = 34, bas = 34, X = (v) => g + (v - 4) / 62 * (W - g - 12), Y = (v) => H - bas - (v + 0.5) / 6 * (H - bas - 12), s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Anciens prêts selon la part du revenu et les retards' })
-    s.append(svg('rect', { x: g, y: 12, width: W - g - 12, height: H - bas - 12, fill: '#c3d3c8' }), svg('rect', { x: g, y: Y(retards + 0.5), width: X(taux + 0.5) - g, height: H - bas - Y(retards + 0.5), fill: '#fffef4', stroke: '#14231d', 'stroke-width': 2 }))
+    s.append(svg('rect', { x: g, y: 12, width: W - g - 12, height: H - bas - 12, fill: '#0d1b17' }), svg('rect', { x: g, y: Y(retards + 0.5), width: X(taux + 0.5) - g, height: H - bas - Y(retards + 0.5), fill: '#1d4a3c', stroke: '#ffd6a0', 'stroke-width': 2.5, rx: 4 }))
     for (let k = 0; k < 6; k++) s.append(svg('text', { x: g - 10, y: Y(k) + 4, 'text-anchor': 'end' }, String(k))); for (let k = 10; k <= 60; k += 10) s.append(svg('text', { x: X(k), y: H - 14, 'text-anchor': 'middle' }, `${k} %`))
-    for (const p of D.ANCIENS) { const x = X(p.taux), y = Y(p.retards - 0.36 + p.jeu * 0.72), dedans = p.taux <= taux && p.retards <= retards, o = dedans ? 1 : 0.4; s.append(p.rembourse ? svg('circle', { cx: x, cy: y, r: 5, fill: '#2f6b55', opacity: o }) : svg('path', { d: `M${x - 5} ${y - 5}l10 10m0 -10l-10 10`, stroke: '#cf2118', 'stroke-width': 3, opacity: o })) }
+    for (const p of D.ANCIENS) { const x = X(p.taux), y = Y(p.retards - 0.36 + p.jeu * 0.72), dedans = p.taux <= taux && p.retards <= retards, o = dedans ? 1 : 0.38; s.append(p.rembourse ? svg('circle', { cx: x, cy: y, r: 5, fill: '#6fdcb0', opacity: o }) : svg('path', { d: `M${x - 5} ${y - 5}l10 10m0 -10l-10 10`, stroke: '#ff6b57', 'stroke-width': 3, opacity: o })) }
     place.replaceChildren(s)
   }
   maj()
@@ -54,11 +54,11 @@ function injustice(zone, { gagner, rater }) {
     if (faux) return rater(10, 'mariam', `${D.COLONNES[faux]} ? Les écarts viennent des dossiers : certains demandent plus, ou ont plus de retards. Compare des dossiers aussi solides, et l’écart disparaît presque.`)
     if (pris.size < 2) return rater(5, 'mariam', `J’ai enlevé la colonne « ${D.COLONNES[[...pris][0]]} » et relancé la machine. Elle refuse toujours les mêmes personnes ! Une autre colonne lui souffle la même information.`)
     gagner()
-  }, 'Retirer ces colonnes')
+  }, 'Retirer ces colonnes', 2)
   zone.append(el('div.outils', {}, el('div.champ', {}, 'Comparer les réponses par', segments(Object.entries(D.COLONNES), colonne, (c) => { colonne = c; maj() }))), el('label.coche', {}, el('input', { type: 'checkbox', onchange: (e) => { solides = e.target.checked; maj() } }), 'Garder seulement les dossiers aussi solides (moins de 33 %, aucun retard)'), info, place, el('p.note', {}, 'La machine utilise ces cinq colonnes. Épingle celles qu’il faut lui retirer.'), lot.e)
   function maj() {
     const l = D.acceptation(colonne, solides), n = l.reduce((s, x) => s + x.n, 0); info.textContent = `${n} demandes. Barre : part des personnes à qui la machine a dit oui.`
-    place.replaceChildren(el('div.listing', {}, el('div.barres.deux', {}, l.map((x) => el('div', {}, el('span', {}, x.nom), el('span.b', {}, el('u', { style: { width: `${x.pct}%` } }), el('em' + (x.pct < 22 ? '.dehors' : ''), { style: x.pct < 22 ? { left: `calc(${x.pct}% + 8px)` } : {} }, `${x.pct} %, soit ${x.oui} sur ${x.n}`))))), el('div.rang.colonne', {}, el('button.pin', { type: 'button', 'aria-pressed': String(pris.has(colonne)), onclick: () => epingler(colonne) }, pris.has(colonne) ? 'Retirer l’épingle' : `Épingler « ${D.COLONNES[colonne]} »`))))
+    place.replaceChildren(el('div.ecran', {}, el('div.barres.deux', {}, l.map((x) => el('div', {}, el('span', {}, x.nom), el('span.b', {}, el('u', { style: { width: `${x.pct}%` } }), el('em' + (x.pct < 22 ? '.dehors' : ''), { style: x.pct < 22 ? { left: `calc(${x.pct}% + 8px)` } : {} }, `${x.pct} %, soit ${x.oui} sur ${x.n}`))))), el('div.rang.colonne', {}, el('button.pin', { type: 'button', 'aria-pressed': String(pris.has(colonne)), onclick: () => epingler(colonne) }, pris.has(colonne) ? 'Retirer l’épingle' : `Épingler « ${D.COLONNES[colonne]} »`))))
     lot.montrer([...pris])
   }
   maj()

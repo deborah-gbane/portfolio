@@ -1,6 +1,6 @@
 // Données inventées des affaires 2 (prêts) et 3 (télécom). Toujours les mêmes à chaque partie.
 const generateur = (g) => () => (g = (g * 16807) % 2147483647) / 2147483647
-const outils = (graine) => { const h = generateur(graine), entre = (a, b) => a + Math.floor(h() * (b - a + 1)), choix = (l) => l[Math.floor(h() * l.length)]; return { h, entre, choix, numero: () => `09 ${[0, 0, 0, 0].map(() => entre(10, 99)).join(' ')}` } }
+export const outils = (graine) => { const h = generateur(graine), entre = (a, b) => a + Math.floor(h() * (b - a + 1)), choix = (l) => l[Math.floor(h() * l.length)]; return { h, entre, choix, numero: () => `09 ${[0, 0, 0, 0].map(() => entre(10, 99)).join(' ')}` } }
 
 /* ---------- Affaire 2, étape 1 : huit demandes de prêt ---------- */
 const mois = (montant, duree) => Math.round(montant * 1.08 / duree / 1000) * 1000

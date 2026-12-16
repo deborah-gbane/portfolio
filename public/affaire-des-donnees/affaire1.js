@@ -7,13 +7,13 @@ function banque(zone, { gagner, rater }) {
   const pris = new Set(); let choisie = null, vue = 'tableau', de = 0, a = 24, mini = 0
   const client = (o) => D.CLIENTS[o.client], place = el('div'), fiche = el('div')
   const epingler = (o) => { basculer(pris, o); maj() }, voir = (o) => { choisie = o; maj(); if (innerWidth <= 900) fiche.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }
-  const t = tableau([['Date', (o) => date(o.d), (o) => o.d * 1440 + o.m], ['Heure', (o) => D.heure(o.m), (o) => o.m], ['Client', (o) => client(o).nom], ['Opération', (o) => o.type, null, 'large'], ['Montant', (o) => (petit.matches ? D.argent(o.montant).slice(0, -2) : D.argent(o.montant)), (o) => o.montant, 'n']], { pris: (o) => pris.has(o), epingler, voir, vu: (o) => o === choisie })
+  const t = tableau([['Date', (o) => date(o.d), (o) => o.d * 1440 + o.m], ['Heure', (o) => D.heure(o.m), (o) => o.m], ['Client', (o) => client(o).nom], ['Opération', (o) => o.type, null, 'large'], ['Montant', (o) => (petit.matches ? D.argent(o.montant).slice(0, -2) : D.argent(o.montant)), (o) => o.montant, 'n']], { pris: (o) => pris.has(o), epingler, voir, vu: (o) => o === choisie, fichier: 'operations_mars.csv' })
   const lot = panier((o) => `${client(o).nom}, ${D.jour(o.d)}`, epingler, () => {
     const faux = [...pris].filter((o) => !o.vol), bons = pris.size - faux.length
     if (faux.length) { const o = faux[0], c = client(o); return rater(10, 'mariam', `Attention. ${c.nom}, ${c.metier} : cette opération n'a rien d'étrange pour ce client. Compare toujours avec ses habitudes, pas avec celles des autres.`) }
     if (bons < 5) return rater(5, 'mariam', `Ce que tu as trouvé est juste, mais il en manque. J'ai cinq plaintes sur mon bureau, et toi ${bons} opération${bons > 1 ? 's' : ''}.`)
     gagner()
-  }, 'Montrer à la banque')
+  }, 'Montrer à la banque', 5)
   const nombre = el('p.note'), heures = Array.from({ length: 25 }, (_, k) => [String(k), `${k} h`]), dit = el('span', {}, 'Montant minimum : 0 F')
   zone.append(el('div.outils', {}, el('div.champ', {}, 'Affichage', segments([['tableau', 'Tableau'], ['nuage', 'Nuage de points']], vue, (v) => { vue = v; maj() })),
     menu('De', heures.slice(0, 24), '0', (v) => { de = +v; maj() }), menu('À', heures.slice(1), '24', (v) => { a = +v; maj() }),
@@ -21,7 +21,7 @@ function banque(zone, { gagner, rater }) {
   function maj() {
     const l = D.OPERATIONS.filter((o) => o.m >= de * 60 && o.m < a * 60 && o.montant >= mini)
     nombre.textContent = `${l.length} opération${l.length > 1 ? 's' : ''} sur ${D.OPERATIONS.length}. Touche une ligne ou un point pour ouvrir la fiche du client.`
-    if (vue === 'tableau') { if (place.firstChild !== t.e) place.replaceChildren(t.e); t.montrer(l) } else place.replaceChildren(el('div.listing', {}, nuage(l, { de, a, choisie, pris, voir })))
+    if (vue === 'tableau') { if (place.firstChild !== t.e) place.replaceChildren(t.e); t.montrer(l) } else place.replaceChildren(el('div.ecran', {}, nuage(l, { de, a, choisie, pris, voir })))
     fiche.replaceChildren(...(choisie ? [ficheClient(choisie, pris.has(choisie), () => epingler(choisie))] : [])); lot.montrer([...pris])
   }
   maj()
@@ -30,15 +30,18 @@ function banque(zone, { gagner, rater }) {
 function nuage(l, { de = 0, a = 24, choisie, pris, voir, haut = 400, large = largeur(), reperes = [50000, 250000, 500000, 1000000, 1500000] }) {
   const g = 62, b = 26, max = Math.max(60000, ...l.map((o) => o.montant)) * 1.08, X = (m) => g + (m - de * 60) / ((a - de) * 60) * (large - g - 14), Y = (v) => haut - b - Math.sqrt(v / max) * (haut - b - 14)
   const s = svg('svg', { viewBox: `0 0 ${large} ${haut}`, role: 'img', 'aria-label': 'Opérations selon l’heure et le montant' })
-  for (const v of reperes.filter((v) => v < max)) s.append(svg('line', { x1: g, x2: large, y1: Y(v), y2: Y(v), stroke: '#c3d6c8' }), svg('text', { x: g - 8, y: Y(v) + 4, 'text-anchor': 'end' }, v >= 1e6 ? `${v / 1e6} M` : `${v / 1000} 000`))
+  if (de < 5) s.append(svg('rect', { x: X(de * 60), y: 0, width: X(Math.min(5, a) * 60) - X(de * 60), height: haut - b, fill: '#1b3a5a', opacity: 0.5 }), svg('text', { x: X(de * 60) + 8, y: 18 }, 'la nuit'))
+  for (const v of reperes.filter((v) => v < max)) s.append(svg('line', { x1: g, x2: large, y1: Y(v), y2: Y(v), stroke: '#23443a' }), svg('text', { x: g - 8, y: Y(v) + 4, 'text-anchor': 'end' }, v >= 1e6 ? `${v / 1e6} M` : `${v / 1000} 000`))
   const pas = Math.max(1, Math.ceil((a - de) / (large < 500 ? 5 : 8))); for (let k = de; k <= a; k += pas) s.append(svg('text', { x: Math.min(X(k * 60), large - 12), y: haut - 7, 'text-anchor': 'middle' }, `${k} h`))
-  for (const o of l) s.append(svg('circle', { cx: X(o.m), cy: Y(o.montant), r: o === choisie ? 9 : 5, fill: pris?.has(o) || (o === choisie && !pris) ? '#cf2118' : '#2f6b55', 'fill-opacity': 0.75, stroke: o === choisie ? '#14231d' : 'none', 'stroke-width': 3 }))
-  if (voir) { s.style.cursor = 'pointer'; s.onclick = (e) => { const r = s.getBoundingClientRect(), k = large / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k; let pres = null, dm = 28; for (const o of l) { const d = Math.hypot(X(o.m) - x, Y(o.montant) - y); if (d < dm) { dm = d; pres = o } } if (pres) voir(pres) } }
+  for (const o of l) s.append(svg('circle', { cx: X(o.m), cy: Y(o.montant), r: o === choisie ? 9 : 5, fill: pris?.has(o) || (o === choisie && !pris) ? '#ff6b57' : '#6fdcb0', 'fill-opacity': pris?.has(o) || o === choisie ? 1 : 0.62, stroke: o === choisie ? '#ffffff' : pris?.has(o) ? '#ffd6a0' : 'none', 'stroke-width': 2.5 }))
+  if (voir) { s.style.cursor = 'pointer'; s.onclick = (e) => { const r = s.getBoundingClientRect(), k = large / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k; let pres = null, dm = 28; for (const o of l) { const d = Math.hypot(X(o.m) - x, Y(o.montant) - y); if (d < dm) { dm = d; pres = o } } if (pres) voir(pres) }
+    const bulle = svg('text', { x: large - 10, y: 18, 'text-anchor': 'end', class: 'bulle' }); s.append(bulle)
+    s.onpointermove = (e) => { const r = s.getBoundingClientRect(), k = large / r.width, x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k; let pres = null, dm = 22; for (const o of l) { const d = Math.hypot(X(o.m) - x, Y(o.montant) - y); if (d < dm) { dm = d; pres = o } } bulle.textContent = pres ? `${D.CLIENTS[pres.client].nom}, ${D.argent(pres.montant)} à ${D.heure(pres.m)}` : '' } }
   return s
 }
 function ficheClient(o, pris, epingler) {
   const c = D.CLIENTS[o.client], siennes = D.OPERATIONS.filter((x) => x.client === o.client), autres = siennes.filter((x) => x !== o).map((x) => x.montant).sort((x, y) => x - y)
-  return el('div.fiche', {}, el('div', {}, el('h3', {}, c.nom), el('p', {}, c.metier), el('p', {}, el('strong', {}, D.argent(o.montant)), ` le ${D.jour(o.d)} à ${D.heure(o.m)}`), el('p', {}, `Opération du milieu, sur ses ${autres.length} autres : ${D.argent(autres[autres.length >> 1])}`),
+  return el('div.fiche', {}, el('div', {}, el('h3', {}, c.nom), el('p', {}, c.metier), el('p', {}, el('strong', {}, D.argent(o.montant)), ` le ${D.jour(o.d)} à ${D.heure(o.m)}`), el('p.fois', {}, el('b', {}, `${(o.montant / autres[autres.length >> 1]).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} fois`), ` sa somme habituelle (${D.argent(autres[autres.length >> 1])})`),
     el('button.pin', { type: 'button', 'aria-pressed': String(pris), onclick: epingler }, pris ? 'Retirer l’épingle' : 'Épingler cette opération')),
   el('div', {}, nuage(siennes, { choisie: o, haut: 190, large: 420, reperes: [10000, 50000, 200000, 500000, 1000000] }), el('p', {}, 'Toutes ses opérations. En rouge, celle que tu regardes.')))
 }
@@ -50,14 +53,14 @@ function telecom(zone, { gagner, rater }) {
   const cadre = el('div.croise'), filtre = el('div'), place = el('div'), epingler = (s) => { basculer(pris, s); maj() }
   const colonnes = () => [['Date', (s) => date(s.d), (s) => s.d * 1440 + s.m], ['Heure', (s) => D.heure(s.m), (s) => s.m], croise ? ['Client banque', nom] : ['Numéro', (s) => s.numero], ['Motif', (s) => s.motif, null, 'large'], ['Boutique', (s) => s.boutique, null, 'large'], ['Code', (s) => s.code]]
   let t
-  const refaire = () => { t = tableau(colonnes(), { pris: (s) => pris.has(s), epingler }); place.replaceChildren(t.e) }
+  const refaire = () => { t = tableau(colonnes(), { pris: (s) => pris.has(s), epingler, fichier: croise ? 'sim_et_banque.csv' : 'changements_sim.csv' }); place.replaceChildren(t.e) }
   const lot = panier((s) => `${D.jour(s.d)} ${D.heure(s.m)}`, epingler, () => {
     const faux = [...pris].filter((s) => !s.vol)
     if (faux.length) { const c = D.rapprocher(faux[0].numero, { espaces: true, indicatif: true }), v = vols.find((o) => o.client === c?.id)
       return rater(10, 'ines', !c ? 'Ce numéro n’appartient à aucun client de la banque. Croise d’abord les deux fichiers.' : !v ? `${c.nom} n'a rien perdu. Changer de carte SIM, c'est banal : on ne cherche que les victimes.` : faux[0].d >= v.d ? `Regarde la date. ${c.nom} est venu réparer sa ligne après le vol. Une cause arrive toujours avant son effet.` : `${c.nom} a bien changé de SIM ce jour-là, mais bien avant le vol. On cherche juste avant : la veille au soir.`) }
     if (pris.size < 5) return rater(5, 'ines', `Il y a cinq vols, et tu as ${pris.size} carte${pris.size > 1 ? 's' : ''} SIM. Continue.`)
     gagner()
-  }, 'Montrer à Inès')
+  }, 'Montrer à Inès', 5)
   function peindreCadre(message) {
     const ex = D.CLIENTS[0].tel, ex2 = '+225' + ex.replaceAll(' ', ''), case_ = (cle, texte) => el('label.coche', {}, el('input', { type: 'checkbox', checked: net[cle], onchange: (e) => { net[cle] = e.target.checked; peindreCadre() } }), texte)
     cadre.replaceChildren(el('p', {}, 'Le même numéro, écrit par chacun :'), el('dl', {}, el('dt', {}, 'Banque'), el('dd', {}, el('code', {}, net.espaces ? ex.replaceAll(' ', '') : ex)), el('dt', {}, 'Opérateur'), el('dd', {}, el('code', {}, net.indicatif ? ex2.slice(4) : ex2))),
@@ -65,7 +68,7 @@ function telecom(zone, { gagner, rater }) {
         const n = D.SIM.filter((s) => D.rapprocher(s.numero, net)).length
         if (!n) return peindreCadre('0 ligne en commun. Pour l’ordinateur, deux numéros écrits autrement sont deux numéros différents.')
         croise = true; refaire(); cadre.replaceChildren(el('p', {}, `Fichiers croisés : ${n} changements de SIM concernent des clients de la banque.`)); maj()
-      } }, 'Croiser les fichiers')), message && el('p.note', { role: 'status' }, message))
+      } }, 'Croiser les fichiers')), message ? el('p.note', { role: 'status' }, message) : '')
   }
   function maj() {
     if (croise) filtre.replaceChildren(el('p.note', {}, 'Les cinq vols trouvés à la banque. Touche un nom pour ne voir que lui.'), el('div.seg', {}, vols.map((o) => el('button', { type: 'button', 'aria-pressed': String(seul === o.client), onclick: () => { seul = seul === o.client ? null : o.client; maj() } }, `${D.CLIENTS[o.client].nom}, ${D.jour(o.d)} à ${D.heure(o.m)}`))))
@@ -77,7 +80,7 @@ function telecom(zone, { gagner, rater }) {
 /* ---------- Étape 3 : les badges de la boutique ---------- */
 function badges(zone, { gagner, rater }) {
   const pris = new Set(); let d = 2, tente = false
-  const X = (m) => `${(m - 420) / (1440 - 420) * 100}%`, frise = el('div.listing'), boite = el('div'), infos = el('p.note')
+  const X = (m) => `${(m - 420) / (1440 - 420) * 100}%`, frise = el('div.ecran'), boite = el('div'), infos = el('p.note')
   const ouvrir = () => { boite.replaceChildren(el('p.note', {}, 'Choisis un jour. Les jours marqués d’un point ont un changement de SIM suspect.'), segments(D.JOURS.map((j) => [j, `${j}${D.CHANGEMENTS.some((c) => c.d === j) ? ' ●' : ''}`]), d, (j) => { d = j; maj() }), infos, frise, lot.e); maj() }
   const epingler = (p) => { basculer(pris, p); maj() }
   const lot = panier((p) => p.nom, epingler, () => {
@@ -107,14 +110,14 @@ function antennes(zone, { gagner, rater }) {
     if (choisi === D.PREPAYE) return gagner()
     const v = D.compter('A12', D.NUITS_VOL).find((x) => x.numero === choisi)?.n ?? 0, c = D.compter('A12', D.NUITS_CALMES).find((x) => x.numero === choisi)?.n ?? 0
     rater(10, 'ines', v === 5 ? `Oui, il est là les cinq nuits de vol. Mais aussi ${c} nuits calmes sur neuf : il travaille ou habite au port. Cherche celui qui ne vient que pour voler.` : `Près du port, ce numéro n'est là que ${v} nuit${v > 1 ? 's' : ''} de vol sur cinq. Le voleur, lui, était là à chaque fois.`)
-  }, 'Montrer à Inès')
+  }, 'Montrer à Inès', 1)
   const brut = tableau([['Nuit', (s) => date(s.d), (s) => s.d * 1440 + s.m], ['Heure', (s) => D.heure(s.m), (s) => s.m], ['Antenne', (s) => `${s.antenne} ${D.ANTENNES[s.antenne]}`], ['Numéro', (s) => s.numero]], {}); brut.montrer(D.SIGNAUX)
   zone.append(el('div.outils', {}, menu('Antenne', [['', 'Toutes'], ...Object.entries(D.ANTENNES).map(([k, v]) => [k, `${k}, ${v}`])], antenne, (v) => { antenne = v; maj() }), el('div.champ', {}, 'Compter pendant', segments(Object.entries(LISTES).map(([k, v]) => [k, v[1]]), nuits, (v) => { nuits = v; maj() }))), info, place, lot.e,
     el('details', {}, el('summary', {}, `Voir le registre brut (${D.SIGNAUX.length} lignes)`), brut.e))
   function maj() {
     const [jours, titre] = LISTES[nuits], l = D.compter(antenne, jours)
     info.textContent = `${titre} : ${l.length} numéros vus entre 2 h 30 et 4 h. Barre pleine = présent les ${jours.length} nuits.`
-    place.replaceChildren(el('div.listing', {}, el('div.defile.barres', { tabIndex: 0, 'aria-label': 'Nombre de nuits par numéro' }, l.map(({ numero, n }) => el('div', {}, el('span', {}, numero), el('span.b', {}, el('u', { style: { width: `${n / jours.length * 100}%` } }), el('em', {}, `${n}`)), el('button.pin', { type: 'button', 'aria-pressed': String(choisi === numero), onclick: () => epingler(numero) }, choisi === numero ? 'Épinglé' : 'Épingler'))))))
+    place.replaceChildren(el('div.ecran', {}, el('div.defile.barres', { tabIndex: 0, 'aria-label': 'Nombre de nuits par numéro' }, l.map(({ numero, n }) => el('div', {}, el('span', {}, numero), el('span.b', {}, el('u', { style: { width: `${n / jours.length * 100}%` } }), el('em', {}, `${n}`)), el('button.pin', { type: 'button', 'aria-pressed': String(choisi === numero), onclick: () => epingler(numero) }, choisi === numero ? 'Épinglé' : 'Épingler'))))))
     lot.montrer(choisi ? [choisi] : [])
   }
   maj()
@@ -133,11 +136,11 @@ function trajets(zone, { gagner, rater, dire }) {
   function maj() {
     const L = largeur(), H = 330, g = 78, X = (h) => g + (h - 6) / 18 * (L - g - 16), Y = (q) => 34 + q * 60
     const s = svg('svg', { viewBox: `0 0 ${L} ${H}`, role: 'img', 'aria-label': 'Trajets de la journée par quartier' })
-    D.QUARTIERS.forEach((q, k) => s.append(svg('line', { x1: g, x2: L, y1: Y(k), y2: Y(k), stroke: '#c3d6c8', 'stroke-width': 2 }), svg('text', { x: g - 10, y: Y(k) + 4, 'text-anchor': 'end' }, q)))
+    D.QUARTIERS.forEach((q, k) => s.append(svg('line', { x1: g, x2: L, y1: Y(k), y2: Y(k), stroke: '#23443a', 'stroke-width': 2 }), svg('text', { x: g - 10, y: Y(k) + 4, 'text-anchor': 'end' }, q)))
     for (let h = 6; h <= 24; h += 3) s.append(svg('text', { x: X(h), y: H - 8, 'text-anchor': 'middle' }, `${h} h`))
-    const t = D.TRAJETS[d][qui]; s.append(svg('path', { d: t.map(([h, q], k) => `${k ? 'L' + X(h) + ' ' + Y(t[k - 1][1]) + ' L' : 'M'}${X(h)} ${Y(q)}`).join(' ') + ` L${X(24)} ${Y(t.at(-1)[1])}`, fill: 'none', stroke: '#2f6b55', 'stroke-width': 8, 'stroke-linejoin': 'round' }))
-    for (const h of D.TRACES[d]) s.append(svg('circle', { cx: X(h), cy: Y(D.ou(d, 'herve', h)), r: 10, fill: '#cf2118', stroke: '#fff', 'stroke-width': 3 }))
-    place.replaceChildren(el('div.listing', {}, s))
+    const t = D.TRAJETS[d][qui]; s.append(svg('path', { d: t.map(([h, q], k) => `${k ? 'L' + X(h) + ' ' + Y(t[k - 1][1]) + ' L' : 'M'}${X(h)} ${Y(q)}`).join(' ') + ` L${X(24)} ${Y(t.at(-1)[1])}`, fill: 'none', stroke: '#6fdcb0', 'stroke-width': 7, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', class: 'trace', pathLength: 1 }))
+    for (const h of D.TRACES[d]) s.append(svg('circle', { cx: X(h), cy: Y(D.ou(d, 'herve', h)), r: 10, fill: '#ff6b57', stroke: '#fff', 'stroke-width': 2.5 }))
+    place.replaceChildren(el('div.ecran', {}, s))
   }
   function accuser(id) {
     if (id === 'serge') return rater(20, 'serge', 'Encore moi ? Regardez dimanche : le prépayé est au port, et moi je suis chez moi, à la Gare Nord. Quatre jours, il faut que ça colle les quatre jours !')
