@@ -204,6 +204,33 @@ export const projects = [
     fig: { fr: "", en: "" },
   },
   {
+    id: "affaire-des-donnees", year: "2026", cat: "ml", viz: "graph",
+    images: [asset("projects/affaire-des-donnees.jpg"), asset("projects/affaire-des-donnees-regle.jpg"), asset("projects/affaire-des-donnees-dialogue.jpg"), asset("projects/affaire-des-donnees-banque.jpg"), asset("projects/affaire-des-donnees-nuit.jpg")],
+    demo: "https://deborah-gbane.github.io/portfolio/affaire-des-donnees/",
+    title: { fr: "L'Affaire des Données — jeu d'enquête 3D sur la data", en: "L'Affaire des Données — a 3D detective game about data" },
+    summary: {
+      fr: "Un jeu d'enquête dans le navigateur : on marche dans une rue en 3D, on interroge des personnages qui parlent, puis on fouille les fichiers d'une banque et d'un opérateur télécom.",
+      en: "A detective game in the browser: you walk along a 3D street, question characters who speak, then search the files of a bank and a telecom operator.",
+    },
+    context: {
+      fr: "Faire découvrir les vrais réflexes de la data en jouant : fraude bancaire, décision de prêt et départ de clients. Les personnes, les entreprises et les chiffres sont inventés.",
+      en: "Discovering real data habits by playing: bank fraud, loan decisions and customer churn. People, companies and figures are all invented.",
+    },
+    steps: [
+      { fr: "Affaire 1, la fraude : repérer des virements anormaux, croiser deux fichiers, comparer avec un groupe témoin.", en: "Case 1, fraud: spot unusual transfers, join two files, compare with a control group." },
+      { fr: "Affaire 2, les prêts : choisir les bonnes variables, régler un seuil de décision, puis trouver le biais d'une machine qui refuse un quartier entier.", en: "Case 2, loans: choose the right variables, tune a decision threshold, then find the bias of a machine that rejects a whole neighbourhood." },
+      { fr: "Affaire 3, le télécom : regrouper des appels, repérer les clients qui vont partir, et vérifier si une promotion marche vraiment.", en: "Case 3, telecom: group calls, spot customers about to leave, and check whether a promotion really works." },
+      { fr: "Rue et lieux en 3D avec Three.js, déplacement au clavier ou au doigt, voix françaises de l'appareil et bouches animées.", en: "3D street and places with Three.js, keyboard or touch movement, the device's French voices and animated mouths." },
+      { fr: "Tests automatiques qui prouvent que chaque énigme a une solution juste.", en: "Automated tests proving that every puzzle has a fair solution." },
+    ],
+    results: [
+      { fr: "Trois affaires, onze étapes, jouables sur ordinateur et sur téléphone", en: "Three cases, eleven stages, playable on computer and phone" },
+      { fr: "Chaque étape se termine par l'explication de la méthode utilisée", en: "Each stage ends with an explanation of the method used" },
+    ],
+    stack: ["JavaScript", "Three.js", { fr: "Analyse exploratoire", en: "Exploratory analysis" }],
+    fig: { fr: "", en: "" },
+  },
+  {
     id: "port-lagune", year: "2026", cat: "web", viz: "graph",
     images: [asset("projects/port-lagune.jpg"), asset("projects/port-lagune-ruine.jpg"), asset("projects/port-lagune-memoire.jpg"), asset("projects/port-lagune-pharmacie.jpg")],
     demo: "https://deborah-gbane.github.io/port-lagune-apres/",

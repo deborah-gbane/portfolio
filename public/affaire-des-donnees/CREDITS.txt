@@ -1,0 +1,7 @@
+L'Affaire des Données : jeu créé par Aïcha Déborah Gbane
+
+Personnages et animations : Microsoft Rocketbox Avatar Library, © Microsoft, licence MIT. Textures réduites, écussons remplacés.
+Ciels et matières : Poly Haven, CC0 (https://polyhaven.com).
+Affichage 3D : Three.js r170, licence MIT (dont GLTFLoader, BufferGeometryUtils, SkeletonUtils).
+Polices : Sofia Sans Condensed, Instrument Sans, IBM Plex Mono, licence SIL Open Font.
+Voitures, palmiers, rue et lieux : créations originales. Personnes, entreprises, numéros et montants sont inventés.

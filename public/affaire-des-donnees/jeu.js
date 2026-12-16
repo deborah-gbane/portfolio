@@ -1,0 +1,126 @@
+import { ETAPES as FRAUDE } from './affaire1.js'
+import { ETAPES as PRETS } from './affaire2.js'
+import { ETAPES as DEPARTS } from './affaire3.js'
+import { argent, TOTAL_VOLE } from './donnees.js'
+import { racine, el } from './outils.js'
+import { GENS, parler, taire, sonActif, reglerSon } from './voix.js'
+
+/* ---------- Les trois affaires ---------- */
+const AFFAIRES = [
+  { titre: 'La nuit des gros montants', sujet: 'Fraude à la banque', resume: 'Cinq comptes vidés à trois heures du matin. Le voleur se cache dans les fichiers.', etapes: FRAUDE, bilan: `Les ${argent(TOTAL_VOLE)} sont retrouvés et rendus aux cinq clients.`, mot: ['kacou', 'Du beau travail. Les données ne mentent pas, mais il faut savoir les écouter.'],
+    reflexes: ['Comparer chacun à ses propres habitudes.', 'Nettoyer avant de croiser deux fichiers.', 'Vérifier une source avec une autre.', 'Regarder aussi les jours où il ne se passe rien.', 'Ne garder que les preuves qui tiennent seules.'], vie: 'si ton téléphone perd le réseau sans raison, appelle vite ton opérateur et ta banque.' },
+  { titre: 'À qui prêter ?', sujet: 'Prêts de la banque', resume: 'Huit personnes ont besoin d’argent, et une machine décide à leur place. Mal.', etapes: PRETS, bilan: 'Les clients refusés à cause de leur adresse ont tous été rappelés.', mot: ['mariam', 'Grâce à toi, on prête mieux, et à plus de monde. La machine, elle, retourne à l’école.'],
+    reflexes: ['Comparer ce qui sort à ce qui entre vraiment.', 'Peser le prix de chaque sorte d’erreur.', 'Vérifier une règle sur des données neuves.', 'Comparer des dossiers semblables avant de crier à l’injustice.', 'Se méfier d’une colonne qui en cache une autre.'], vie: 'avant d’emprunter, ajoute toutes tes dettes. Si plus d’un tiers de ton argent part en remboursements, attends.' },
+  { titre: 'Ils vont partir', sujet: 'Clients d’un opérateur télécom', resume: 'Des appels pièges, des clients qui s’éloignent sans rien dire, et un bonus un peu trop magique.', etapes: DEPARTS, bilan: 'Trois numéros coupés, huit clients rattrapés, dix millions économisés.', mot: ['ines', 'Tu poses toujours la bonne question : comparé à quoi ? Garde ce réflexe.'],
+    reflexes: ['Regrouper pour voir un comportement.', 'Chercher deux signes plutôt qu’un.', 'Regarder la tendance, pas la taille.', 'Comparer des groupes qui se ressemblent.', 'Tirer au sort pour savoir si une idée marche.'], vie: 'un numéro inconnu sonne une seule fois ? Ne rappelle pas.' },
+]
+const PORTES = { commissariat: 'le commissariat', banque: 'la Banque du Palmier', boutique: 'la boutique Lagune Télécom', telecom: 'le siège de Lagune Télécom', port: 'la station de taxis' }
+
+/* ---------- État de la partie ---------- */
+const CLE = 'affaire-des-donnees'
+let etat = { affaire: 0, etape: 0, rep: 100, finies: {} }, ETAPES = AFFAIRES[0].etapes
+const lire = () => { try { const e = JSON.parse(localStorage.getItem(CLE)), a = AFFAIRES[e?.affaire ?? 0]; return a && e && a.etapes[e.etape] && Number.isFinite(e.rep) ? { affaire: e.affaire ?? 0, etape: e.etape, rep: e.rep, finies: e.finies ?? {} } : null } catch { return null } }
+const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(etat)) } catch { /* navigation privée */ } }
+const perdre = (n) => { etat.rep = Math.max(0, etat.rep - n); garder(); peindreBarre() }
+
+let barre, temoin, atelier
+function peindreBarre() {
+  barre.replaceChildren(el('h2', {}, "L'Affaire des Données"),
+    el('span.etapes', { role: 'img', 'aria-label': `Étape ${etat.etape + 1} sur ${ETAPES.length}` }, ETAPES.map((_, k) => el('i' + (k < etat.etape ? '.fait' : k === etat.etape ? '.ici' : '')))),
+    el('span.rep', {}, 'Réputation ', el('b', {}, String(etat.rep))),
+    el('button', { type: 'button', 'aria-pressed': String(sonActif()), onclick: () => { reglerSon(!sonActif()); peindreBarre() } }, sonActif() ? 'Voix : oui' : 'Voix : non'))
+}
+/** Un personnage prend la parole. `suite` : boutons affichés dessous. */
+function dire(qui, texte, ...suite) {
+  const [nom, role] = GENS[qui], tete = el('div.tete', { role: 'img', 'aria-label': nom })
+  temoin.replaceChildren(tete, el('h3', {}, nom), el('div', {}, el('p.role', {}, role), el('p.parole', { 'aria-live': 'polite' }, texte)),
+    el('div.rang', {}, suite, el('button', { type: 'button', onclick: () => parler(tete, qui, texte) }, 'Réécouter')))
+  parler(tete, qui, texte)
+}
+/* ---------- Les lieux en 3D ---------- */
+const tactile = matchMedia('(pointer: coarse)').matches, touche = tactile ? '' : ' (E)'
+let monde = null, sans3D = false, bouton3D, dialogue, quete
+const aNom = (id) => (id === 'kacou' ? 'au commandant Kacou' : `à ${GENS[id][0]}`), liste = (l) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' et ' + l.at(-1) : l[0])
+async function visiter(E, apres, dehors = null) {
+  const vus = new Set(), paroles = dehors ? [] : E.intro, libres = (dehors ? E.rue : E.libres) ?? {}, requis = [...new Set(paroles.map(([q]) => q))], ids = [...new Set([...requis, ...Object.keys(libres)])], reste = () => requis.filter((q) => !vus.has(q))
+  const cadre = el('div.monde', { tabIndex: -1 }), attente = el('p.attente', { role: 'status' }, dehors ? 'Tu sors dans la rue…' : 'Tu entres…')
+  const aller = el('div.rang.direct', { role: 'group', 'aria-label': 'Aller vers' }); quete = el('p.quete', { 'aria-live': 'polite' }); bouton3D = el('button.fort.agir', { type: 'button', hidden: true }); dialogue = el('div.dialogue', { hidden: true })
+  racine.replaceChildren(barre, cadre); cadre.append(attente)
+  const { creerMonde, preparer } = await import('./monde.js')
+  monde ??= (() => { const boite = el('div.toile'); const m = creerMonde(boite, { surProche: (p) => montrer(p), surAction: (p) => agir(p) }); m.boite = boite; m.reglerMuet(() => !sonActif()); return m })()
+  cadre.monde = monde; cadre.prepend(monde.boite); cadre.append(el('div.lieu', {}, el('h2', {}, E.titre), quete, aller), bouton3D, dialogue)
+  const vers = (id, texte) => el('button', { type: 'button', onclick: () => monde.allerVers(id) }, texte)
+  const majQuete = () => {
+    const r = reste(); for (const i of ids) monde.marquer(i, vus.has(i) ? 'vu' : 'voir')
+    if (dehors) quete.textContent = dehors.porte === 'port' ? 'Le port est loin : prends le taxi, au bout de la rue.' : `Marche jusqu’à ${PORTES[dehors.porte]}.`
+    else { quete.textContent = r.length ? `Va parler ${liste(r.map(aNom))}.` : 'Va à l’ordinateur pour ouvrir les fichiers.'; monde.marquer('ordi', r.length ? 'attend' : 'voir') }
+    aller.replaceChildren(...ids.filter((i) => !vus.has(i)).map((i) => vers(i, GENS[i][0])), ...(dehors ? [vers('porte', dehors.porte === 'port' ? 'Taxi' : 'La porte'), el('button', { type: 'button', onclick: () => agir({ porte: dehors.porte }) }, 'Passer la rue')] : r.length ? [] : [vers('ordi', 'L’ordinateur')]))
+  }
+  montrer = (p) => { const cache = !p || (p.ordi && reste().length); bouton3D.hidden = !!cache; if (!cache) { bouton3D.textContent = p.porte ? (p.porte === 'port' ? `Prendre le taxi pour le port${touche}` : `Entrer dans ${PORTES[p.porte]}${touche}`) : p.ordi ? `Ouvrir les fichiers${touche}` : `Parler ${aNom(p.id)}${touche}`; bouton3D.onclick = () => agir(p) } }
+  agir = (p) => {
+    if (p.porte) { monde.pause(true); taire(); return apres() }
+    if (p.ordi) { if (reste().length) return; monde.pause(true); taire(); return apres() }
+    const lignes = [...paroles.filter(([q]) => q === p.id).map(([, t]) => t), ...(libres[p.id] ?? [])]; monde.grosPlan(p.id)
+    const suite = (k) => {
+      const [nom, role] = GENS[p.id], redire = () => parler(monde.bouche(p.id), p.id, lignes[k]), fin = k === lignes.length - 1
+      const b = el('button.fort', { type: 'button', onclick: () => { if (!fin) return suite(k + 1); taire(); dialogue.hidden = true; vus.add(p.id); monde.grosPlan(null); majQuete() } }, fin ? 'Merci' : 'Suite')
+      dialogue.hidden = false; dialogue.replaceChildren(el('h3', {}, nom), el('p.role', {}, role), el('p.parole', { 'aria-live': 'polite' }, lignes[k]), el('div.rang', {}, b, el('button', { type: 'button', onclick: redire }, 'Réécouter'))); b.focus({ preventScroll: true }); redire()
+    }
+    suite(0)
+  }
+  if (!(await monde.entrer(dehors ? 'rue' : E.lieu3d, ids, { ...dehors, gens: E.places }))) return
+  attente.remove(); majQuete(); cadre.append(el('p.touches', {}, tactile ? 'Touche le sol pour marcher, ou une personne pour aller lui parler.' : 'Marche avec Z Q S D ou les flèches, ou clique où tu veux aller.'))
+  const suivante = dehors ? E : ETAPES[etat.etape + 1]; if (suivante) preparer([...new Set([...suivante.intro.map(([q]) => q), ...Object.keys(suivante.libres ?? {})])]).catch(() => {}) // le lieu suivant s'ouvrira plus vite
+}
+let montrer = () => {}, agir = () => {}
+
+/** Enchaîne des répliques, puis appelle `apres`. */
+function conversation(repliques, apres) {
+  const [[qui, texte], ...reste] = repliques
+  dire(qui, texte, el('button.fort', { type: 'button', onclick: () => (reste.length ? conversation(reste, apres) : apres()) }, reste.length ? 'Suite' : 'Enquêter'))
+}
+
+function jouer() {
+  taire(); barre = el('header.barre'); temoin = el('aside.temoin'); atelier = el('section.atelier')
+  const scene = el('div.scene', {}, temoin, atelier); peindreBarre(); scrollTo(0, 0)
+  const E = ETAPES[etat.etape]; let aide = 0
+  atelier.replaceChildren(el('h2', {}, E.titre))
+  const indice = () => el('button', { type: 'button', onclick: () => { perdre(5); dire(...E.indices[aide++ % E.indices.length], indice()) } }, 'Indice (−5)')
+  const gagner = (plus = []) => {
+    taire(); const bilan = el('div.bilan', { tabIndex: -1 }, el('h2', {}, E.bravo), [...E.preuve, ...plus].map((t) => el('p', {}, t)), el('p.tech', {}, el('strong', {}, 'Ce que tu viens de faire : '), E.technique),
+      el('button.fort', { type: 'button', onclick: () => { etat.etape++; if (etat.etape < ETAPES.length) { garder(); jouer() } else verdict() } }, etat.etape < ETAPES.length - 1 ? 'Étape suivante' : 'Lire le verdict'))
+    atelier.replaceChildren(bilan); bilan.focus({ preventScroll: true }); if (innerWidth <= 900) scrollTo(0, 0); dire(...E.fin)
+  }
+  const rater = (cout, qui, texte) => { perdre(cout); dire(qui, texte, indice()); if (innerWidth <= 900) scrollTo({ top: 0, behavior: 'smooth' }) }
+  const enqueter = () => {
+    scene.classList.remove('entretien'); racine.replaceChildren(barre, scene); scrollTo(0, 0)
+    atelier.replaceChildren(el('h2', {}, E.titre), el('p.objectif', {}, E.objectif)); dire(E.guide ?? 'kacou', E.consigne, indice())
+    E.monter(atelier, { gagner, rater, dire })
+  }
+  const enPortraits = () => { scene.classList.add('entretien'); racine.replaceChildren(barre, scene); conversation(E.intro, enqueter) }
+  if (sans3D) return enPortraits()
+  // on arrive toujours par la rue, depuis le lieu précédent
+  const avant = ETAPES[etat.etape - 1]?.lieu3d ?? 'commissariat', dehors = { porte: E.lieu3d, de: avant === E.lieu3d || avant === 'port' ? (E.lieu3d === 'commissariat' ? 'boutique' : 'commissariat') : avant, heure: E.heure ?? 'jour' }
+  visiter(E, () => visiter(E, enqueter).catch(secours), dehors).catch(secours)
+  // coupure de réseau : portraits pour cette étape seulement ; appareil sans 3D : portraits partout
+  function secours(e) { console.warn('Lieux 3D indisponibles, dialogues en portraits :', e?.message ?? e); if (/webgl/i.test(e?.message)) { sans3D = true; monde = null } enPortraits() }
+}
+
+function verdict() {
+  const A = AFFAIRES[etat.affaire], r = etat.rep, rang = r >= 90 ? 'détective en chef' : r >= 65 ? 'enquêteur confirmé' : r >= 35 ? 'enquêteur débutant' : 'stagiaire', suite = AFFAIRES[etat.affaire + 1]
+  etat.finies[etat.affaire] = Math.max(r, etat.finies[etat.affaire] ?? 0); etat.etape = 0; etat.rep = 100; garder()
+  atelier.replaceChildren(el('div.bilan', {}, el('h2', {}, `${r} sur 100, ${rang}`), el('p', {}, A.bilan), el('p', {}, el('strong', {}, 'Les cinq réflexes de l’enquête :')), el('ol', {}, A.reflexes.map((t) => el('li', {}, t))), el('p', {}, `Dans la vraie vie : ${A.vie}`),
+    el('div.rang', {}, suite && el('button.fort', { type: 'button', onclick: () => ouvrir(etat.affaire + 1) }, `Affaire suivante : ${suite.titre}`), el('button', { type: 'button', onclick: accueil }, 'Revenir au début'))))
+  scrollTo(0, 0); dire(...A.mot)
+}
+function ouvrir(k, reprise) { etat = reprise ?? { affaire: k, etape: 0, rep: 100, finies: etat.finies }; ETAPES = AFFAIRES[etat.affaire].etapes; garder(); jouer() }
+
+function accueil() {
+  taire(); scrollTo(0, 0); const garde = lire(); if (garde) etat = garde
+  const voix = el('button', { type: 'button', onclick: () => { reglerSon(!sonActif()); voix.textContent = sonActif() ? 'Voix : oui' : 'Voix : non' } }, sonActif() ? 'Voix : oui' : 'Voix : non')
+  racine.replaceChildren(el('div.titre', {}, el('div', {}, el('h1', {}, "L'Affaire des Données"), el('p.accroche', {}, 'Une rue, une banque, un opérateur télécom. Marche, interroge, puis fouille leurs fichiers pour trouver la vérité.'),
+    garde?.etape ? el('div.rang', {}, el('button.fort', { type: 'button', onclick: () => ouvrir(garde.affaire, garde) }, `Reprendre « ${AFFAIRES[garde.affaire].titre} », étape ${garde.etape + 1}`)) : null,
+    el('div.affaires', {}, AFFAIRES.map((A, k) => el('button', { type: 'button', onclick: () => ouvrir(k) }, el('span.sujet', {}, A.sujet), el('strong', {}, A.titre), el('span', {}, A.resume), el('span.etat', {}, etat.finies[k] == null ? `${A.etapes.length} étapes` : `Résolue, ${etat.finies[k]} sur 100`)))),
+    el('div.rang', {}, voix), el('p.petit', {}, 'Un jeu créé par ', el('strong', {}, 'Aïcha Déborah Gbane'), '. Personnes, entreprises, numéros et montants sont inventés. Personnages : Microsoft Rocketbox (MIT). Ciels et matières : Poly Haven. 3D : Three.js.'))))
+}
+accueil()

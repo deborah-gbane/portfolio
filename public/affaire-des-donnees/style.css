@@ -1,0 +1,122 @@
+@font-face { font-family: Sofia; src: url(polices/SofiaSansCondensed.woff2); font-weight: 800; font-display: swap }
+@font-face { font-family: Instrument; src: url(polices/InstrumentSans.woff2); font-weight: 400 700; font-display: swap }
+@font-face { font-family: Plex; src: url(polices/IBMPlexMono.woff2); font-display: swap }
+:root { color-scheme: dark; --mur: #12251f; --mur2: #1c3a30; --trait: #35584b; --craie: #eaf3ec; --pale: #a9c4b6; --papier: #f4f8f2; --bande: #dcebdf; --encre: #14231d; --rouge: #cf2118; --lampe: #ffd6a0 }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+html, body { margin: 0; min-height: 100% }
+body { background: var(--mur); color: var(--craie); font: 16px/1.5 Instrument, "Helvetica Neue", Arial, sans-serif; overflow-x: clip }
+h1, h2, h3 { font-family: Sofia, "Arial Narrow", Impact, sans-serif; font-weight: 800; line-height: 1; margin: 0; text-wrap: balance }
+p { margin: 0 }
+button, select, input { font: inherit; color: inherit }
+button { cursor: pointer; min-height: 44px; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--trait); background: var(--mur2) }
+button:hover { border-color: var(--pale) }
+button:disabled { opacity: .45; cursor: default }
+button.fort { background: var(--rouge); border-color: var(--rouge); color: #fff; font-weight: 700 }
+button.fort:hover { background: #e5342a }
+:focus-visible { outline: 3px solid var(--lampe); outline-offset: 2px }
+
+/* écran titre */
+.titre { min-height: 100svh; display: flex; align-items: flex-end; background: linear-gradient(0deg, #07100c 4%, #07100cd9 40%, #07100c8c 62%, #07100c00 88%), url(img/bureau.webp) 72% 30% / cover }
+.titre > div { width: min(1180px, 100% - 40px); margin: 0 auto; padding: 0 0 clamp(28px, 6vh, 64px) }
+.titre h1 { font-size: clamp(52px, 10vw, 128px); letter-spacing: -.01em }
+.titre .sous { font-size: clamp(19px, 2.4vw, 26px); color: var(--lampe); margin: 10px 0 14px }
+.titre .accroche { max-width: 56ch; margin-bottom: 22px }
+.titre .petit { color: var(--pale); font-size: 14px; margin-top: 22px }
+.rang { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+
+/* barre du haut */
+.barre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px max(16px, 2.5vw); background: #0c1a15; border-bottom: 1px solid var(--trait) }
+.barre h2 { font-size: 24px; margin-right: auto }
+.etapes { display: flex; gap: 5px } .etapes i { width: 26px; height: 8px; border-radius: 2px; background: var(--mur2) } .etapes i.fait { background: var(--pale) } .etapes i.ici { background: var(--rouge) }
+.barre .rep { font-variant-numeric: tabular-nums } .barre .rep b { font-size: 20px }
+.barre button { min-height: 44px; padding: 6px 12px }
+
+/* scène : témoin à gauche, données à droite */
+.scene { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; max-width: 1360px; margin: 0 auto; padding: 22px max(16px, 2.5vw) 40px }
+.temoin { align-self: start; position: sticky; top: 16px }
+.tete { width: 100%; aspect-ratio: 1 / 1; background-size: 400% auto; background-position: 0 14%; border-radius: 8px; border: 6px solid var(--papier); border-bottom-width: 6px; background-color: var(--mur2) }
+.temoin h3 { font-size: 25px; margin-top: 12px } .temoin .role { color: var(--pale); font-size: 14px; margin-bottom: 10px }
+.parole { font-size: 17px; min-height: 8.5em }
+.temoin .rang { margin-top: 14px }
+.atelier h2 { font-size: clamp(34px, 4.6vw, 52px) }
+.objectif { font-size: 17px; color: var(--lampe); margin: 8px 0 18px; max-width: 70ch }
+.outils { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-bottom: 14px }
+.outils label, .champ { display: grid; gap: 4px; font-size: 14px; color: var(--pale) }
+.outils select { min-height: 44px; padding: 6px 10px; font-size: 16px; color: var(--craie); background: var(--mur2); border: 1px solid var(--trait); border-radius: 6px }
+.outils input[type=range] { width: 210px; min-height: 44px; accent-color: var(--rouge) }
+.coche { display: flex !important; align-items: center; gap: 8px !important; min-height: 44px; font-size: 16px !important; color: var(--craie) !important } .coche input { width: 22px; height: 22px; accent-color: var(--rouge) }
+.seg { display: flex; flex-wrap: wrap; gap: 4px } .seg button[aria-pressed=true] { background: var(--papier); color: var(--encre); border-color: var(--papier); font-weight: 600 }
+.note { color: var(--pale); font-size: 15px; margin: 10px 0 }
+
+/* entretien : le témoin occupe l'écran avant l'enquête */
+.entretien { grid-template-columns: minmax(0, 1fr); max-width: none; min-height: calc(100svh - 66px); align-content: center; background: linear-gradient(#12251fd9, #12251ff2), url(img/bureau.webp) center / cover }
+.entretien > * { width: min(1080px, 100%); margin-inline: auto } .entretien .atelier { grid-row: 1 } .entretien .objectif { margin-bottom: 0 }
+.entretien .temoin { position: static; display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); grid-template-rows: auto 1fr auto; column-gap: 40px } .entretien .tete { grid-row: 1 / 4 }
+.entretien .temoin h3 { font-size: 40px } .entretien .parole { font-size: clamp(20px, 2vw, 25px); line-height: 1.45; min-height: 7em; margin-top: 12px }
+
+/* les lieux en 3D */
+.monde { position: relative; height: calc(100svh - 66px); min-height: 420px; overflow: hidden; background: #07100c } .toile, .toile canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none }
+.attente { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; color: var(--lampe) }
+.lieu { position: absolute; left: 0; right: 0; top: 0; padding: 18px max(16px, 2.5vw) 46px; background: linear-gradient(#07100cdd, #07100c00); pointer-events: none } .lieu h2 { font-size: clamp(28px, 4vw, 46px) } .quete { color: var(--lampe); font-size: 18px; margin-top: 4px }
+.agir { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); font-size: 18px; padding: 12px 22px; max-width: calc(100% - 32px) }
+.touches { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; padding: 34px 16px 14px; pointer-events: none; background: linear-gradient(#07100c00, #07100cd9); font-size: 15px } .dialogue:not([hidden]) ~ .touches { display: none }
+.dialogue { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 110px max(16px, 7vw) 26px; background: linear-gradient(#07100c00, #07100c2e 10%, #07100c94 26%, #07100cd6 42%, #07100cf0 60%) } .dialogue h3 { font-size: 34px } .dialogue .role { color: var(--pale) } .dialogue .parole { font-size: clamp(19px, 2vw, 24px); line-height: 1.4; min-height: 0; max-width: 62ch; margin: 8px 0 14px }
+
+/* papier listing à bandes vertes */
+.listing { background: var(--papier); color: var(--encre); border-radius: 4px; padding: 0 26px; position: relative; box-shadow: 0 14px 30px -12px #0009 }
+.listing::before, .listing::after { content: ""; position: absolute; top: 0; bottom: 0; width: 26px; background: radial-gradient(circle at 50% 50%, var(--mur) 0 4.5px, transparent 5px) 0 4px / 26px 24px }
+.listing::before { left: 0 } .listing::after { right: 0 }
+.listing { margin-top: 14px } .apres { margin-top: 18px }
+.defile { overflow: auto; max-height: 440px }
+table { border-collapse: collapse; width: 100%; font: 14px/1.35 Plex, Menlo, monospace; font-variant-numeric: tabular-nums }
+th { position: sticky; top: 0; z-index: 1; background: var(--encre); color: var(--papier); text-align: left; padding: 0; font: 600 14px Instrument, sans-serif; white-space: nowrap }
+th button { width: 100%; text-align: inherit; background: none; border: 0; border-radius: 0; padding: 8px 10px; color: inherit } th.n button, td.n { text-align: right }
+td { padding: 5px 10px; white-space: nowrap } tbody tr:nth-child(4n+1), tbody tr:nth-child(4n+2) { background: var(--bande) }
+tbody tr { cursor: pointer } tbody tr:hover { box-shadow: inset 0 0 0 2px var(--mur2) } tr.vu { box-shadow: inset 0 0 0 3px var(--encre) } tr.pris { background: #ffd9cf !important }
+.pin { min-height: 34px; min-width: 92px; padding: 4px 10px; font: 600 13px Instrument, sans-serif; background: #fff; color: var(--encre); border-color: #8fa79b } .pin[aria-pressed=true] { background: var(--rouge); border-color: var(--rouge); color: #fff }
+.listing svg { display: block; width: 100% } .listing text { font: 13px Instrument, sans-serif; fill: #40564c }
+.fiche { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px; margin-top: 16px; background: #c99f63; color: #2a1a08; border-radius: 4px 14px 4px 4px; padding: 16px 18px }
+.fiche h3 { font-size: 26px } .fiche p { margin: 6px 0 } .fiche svg { background: var(--papier); border-radius: 3px; width: 100%; display: block } .fiche text { font: 12px Instrument, sans-serif; fill: #40564c } .fiche .pin { min-height: 44px; margin-top: 8px }
+.croise { background: var(--mur2); border: 1px solid var(--trait); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px } .croise code { font: 17px Plex, monospace; color: var(--lampe) } .croise dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 6px 0 } .croise dd { margin: 0; overflow-wrap: anywhere } .croise dt { color: var(--pale) }
+.epingles { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 14px; min-height: 40px; align-items: center } .epingles button { background: #ffd9cf; color: var(--encre); border: 0; font-size: 14px; padding: 6px 12px }
+.frise { display: grid; grid-template-columns: 150px minmax(0, 1fr); row-gap: 6px; padding: 14px 0 10px } .frise > button { text-align: left; background: none; border: 0; padding: 4px 8px 4px 0; color: var(--encre); line-height: 1.2 } .frise > button small { display: block; color: #40564c } .frise > button[aria-pressed=true] { color: var(--rouge); font-weight: 700 }
+.voie { position: relative; background: var(--bande); border-radius: 3px } .voie b { position: absolute; top: 9px; bottom: 9px; background: #2f6b55; border-radius: 3px } .voie i { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--rouge) }
+.axe { position: relative; height: 22px; font-size: 13px } .axe span { position: absolute; white-space: nowrap; transform: translateX(-50%) }
+.barres { padding: 12px 0; display: grid; gap: 4px } .barres div { display: grid; grid-template-columns: 136px minmax(0, 1fr) 96px; gap: 10px; align-items: center; font: 14px Plex, monospace } .barres .b { position: relative; height: 26px; background: var(--bande) } .barres .b u { position: absolute; inset: 0 auto 0 0; background: #2f6b55 } .barres .b em { position: absolute; left: 8px; top: 3px; color: #fff; font-style: normal }
+.cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 14px 0 } .cartes button { text-align: left; background: var(--papier); color: var(--encre); padding: 14px; display: block; border: 3px solid transparent } .cartes button[aria-pressed=true] { border-color: var(--rouge) }
+details { margin-top: 16px } summary { cursor: pointer; min-height: 44px; padding: 10px 0 }
+
+/* affaires 2 et 3 */
+.affaires { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 18px 0 } .affaires button { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 16px 18px; background: #0c1a15e6; align-items: flex-start } .affaires strong { font: 800 30px/1 Sofia, sans-serif } .affaires .sujet { color: var(--lampe); font-size: 15px } .affaires .etat { margin-top: auto; padding-top: 8px; color: var(--pale); font-size: 15px }
+.dossiers { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px } .dossier { display: flex; flex-direction: column; gap: 6px; background: var(--papier); color: var(--encre); border-radius: 4px; padding: 14px 16px; font-size: 15px } .dossier h3 { font-size: 25px } .dossier .demande { font-weight: 700 } .dossier dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; border-block: 1px solid #c3d6c8; padding: 6px 0 } .dossier dt { color: #40564c } .dossier dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums } .dossier .part b { font: 800 30px/1 Sofia, sans-serif; color: #23674f } .dossier .part.trop b { color: var(--rouge) } .dossier .seg { margin-top: auto } .dossier .seg button { flex: 1; background: #fff; color: var(--encre); border-color: #8fa79b } .dossier .seg button[aria-pressed=true] { background: var(--encre); color: #fff; border-color: var(--encre) }
+.chiffres { display: grid; grid-template-columns: 1.7fr 1fr 1fr 1fr; gap: 12px; color: var(--pale); font-size: 15px } .chiffres b { display: block; font: 800 34px/1 Sofia, sans-serif; color: var(--craie); font-variant-numeric: tabular-nums } .chiffres .bon b { color: #7fe0ae } .chiffres .mal b { color: #ff8d7d }
+.barres.deux div { grid-template-columns: 136px minmax(0, 1fr) } .barres.deux h3 { font-size: 21px; margin-top: 8px } .barres .gris { background: #6f7d76 !important } .barres .b em.dehors { color: var(--encre) } .colonne { padding-bottom: 14px } .colonne .pin { min-height: 44px } .courbe { width: 98px !important; height: 34px }
+.direct { margin-top: 10px; gap: 8px } .direct button { pointer-events: auto; background: #0c1a15cc } .dialogue:not([hidden]) ~ .touches, .monde:has(.dialogue:not([hidden])) .direct { display: none }
+
+/* fin d'étape et verdict */
+.bilan { background: var(--papier); color: var(--encre); border-radius: 4px; padding: clamp(18px, 3vw, 32px); max-width: 760px } .bilan h2 { font-size: 40px; margin-bottom: 10px } .bilan p { margin: 0 0 12px } .bilan .tech { border-top: 2px solid var(--encre); padding-top: 12px } .bilan button { margin-top: 6px } .bilan button:not(.fort) { color: var(--craie) }
+.bilan ol { padding-left: 1.2em } .bilan li { margin-bottom: 8px }
+
+@media (max-width: 900px) {
+  .scene { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-top: 14px }
+  .temoin { position: static; display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 14px }
+  .tete { grid-row: 1 / 4; border-width: 4px } .temoin h3 { margin-top: 0 } .parole { min-height: 0; font-size: 16px } .temoin .rang { grid-column: 1 / -1 }
+  .temoin .role { margin-bottom: 4px }
+  .titre { background-image: linear-gradient(0deg, #07100c 10%, #07100cc4 70%, #07100c99), url(img/bureau.webp) }
+  .affaires { grid-template-columns: minmax(0, 1fr) } .chiffres { grid-template-columns: repeat(3, minmax(0, 1fr)) } .chiffres > :first-child { grid-column: 1 / -1 }
+  .entretien { align-content: start } .entretien .temoin { grid-template-columns: minmax(0, 1fr); row-gap: 8px } .entretien .tete { grid-row: auto; max-width: 420px } .entretien .temoin h3 { font-size: 30px; margin-top: 6px } .entretien .parole { font-size: 19px; min-height: 7em }
+}
+@media (max-width: 600px) {
+  .monde { height: calc(100svh - 93px) } td { padding: 5px 4px } .listing { padding: 0 14px } .listing::before, .listing::after { width: 14px; background-size: 14px 24px; background-image: radial-gradient(circle, var(--mur) 0 3px, transparent 3.5px) }
+  .large { display: none } td, td:last-child { padding: 5px 4px } th button { padding: 8px 4px } table { font-size: 13px } .fiche { grid-template-columns: minmax(0, 1fr) } .pin { min-width: 0 }
+  .frise { grid-template-columns: 104px minmax(0, 1fr) } .barres.deux div { grid-template-columns: 104px minmax(0, 1fr) } .barres:not(.deux) div { grid-template-columns: 118px minmax(0, 1fr) 84px; font-size: 13px; gap: 6px } .barre h2 { width: 100%; font-size: 20px } .barre .rep { margin-right: auto } .barre .etapes i { width: 13px } .barre { gap: 8px 12px } .outils input[type=range] { width: 100% }
+}
+@media (max-width: 600px) { table { font-size: 12px } td, td:last-child { padding: 4px 3px } th button { padding: 8px 3px; font-size: 13px } .defile .pin { min-width: 34px; padding: 4px } .courbe { width: 64px !important; height: 24px } .listing { padding: 0 11px } .listing::before, .listing::after { width: 11px; background-size: 11px 24px } .outils label:has([type=range]) { width: 100% } }
+/* téléphone couché : tout l'écran pour le lieu, textes compacts */
+@media (max-height: 500px) and (orientation: landscape) {
+  .barre { padding-block: 3px } .monde { height: calc(100svh - 51px); min-height: 250px } .lieu { padding-top: 8px } .lieu h2 { font-size: 24px } .quete { font-size: 16px; margin-top: 0 } .direct { margin-top: 6px } .agir { bottom: 34px; padding: 8px 18px } .touches { padding: 14px 16px 6px; font-size: 14px }
+  .dialogue { padding: 46px max(16px, 7vw) 12px } .dialogue h3 { font-size: 24px } .dialogue .parole { font-size: 17px; margin: 4px 0 8px } .titre h1 { font-size: 52px } .titre > div { padding-top: 20px }
+}
+@supports (padding: max(0px, env(safe-area-inset-left))) { .barre, .lieu, .dialogue, .scene { padding-left: max(16px, 2.5vw, env(safe-area-inset-left)); padding-right: max(16px, 2.5vw, env(safe-area-inset-right)) } .dialogue { padding-bottom: max(26px, env(safe-area-inset-bottom)) } }
+@media (prefers-reduced-motion: no-preference) { .bilan, .atelier > * { animation: pose .35s ease-out } @keyframes pose { from { opacity: 0; transform: translateY(8px) } } }
