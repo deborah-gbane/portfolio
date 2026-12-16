@@ -181,3 +181,16 @@ dialog.mission { display: block; width: min(760px, 100% - 24px); max-height: cal
 }
 
 .retour { margin-bottom: 14px }
+
+/* la course-poursuite */
+.course { touch-action: none; user-select: none; -webkit-user-select: none } .course .attente { display: none } .course[data-charge] .attente { display: grid }
+.ecart { position: absolute; z-index: 2; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: min(560px, 100% - 28px); padding: 9px 18px; background: #07100cd9; border-radius: 99px; pointer-events: none }
+.ecart span { white-space: nowrap; font-weight: 700 } .ecart div { flex: 1; height: 10px; background: #23443a; border-radius: 9px; overflow: hidden } .ecart i { display: block; height: 100%; background: linear-gradient(90deg, #6fdcb0, #ffd6a0 60%, #ff6b57); border-radius: 9px; transition: width .2s linear } .ecart b { font: 800 26px/1 Sofia, sans-serif; min-width: 2.6em; text-align: right; font-variant-numeric: tabular-nums }
+.radio { position: absolute; z-index: 2; top: 80px; left: 50%; transform: translateX(-50%); margin: 0; width: max-content; max-width: min(640px, 100% - 28px); padding: 12px 22px; border-radius: 10px; background: #f5f7f1; color: #16241e; font-size: 21px; font-weight: 700; text-align: center; box-shadow: 0 16px 34px -14px #000; pointer-events: none } .radio.question { background: var(--lampe) } .radio.faux { background: #cf2118; color: #fff } .radio.juste { background: #1f7a55; color: #fff }
+.manettes { position: absolute; z-index: 2; left: 0; right: 0; bottom: 22px; display: none; justify-content: center; gap: 14px } .manettes button { min-width: 84px; min-height: 64px; font-size: 19px; background: #07100cb8; border-color: #ffffff55; touch-action: none } .course:has(.depart:not([hidden])) .manettes { display: none }
+@media (pointer: coarse), (max-width: 600px) { .manettes { display: flex } }
+.passer { position: absolute; z-index: 2; right: 18px; bottom: 20px } .passer button { background: #07100cb8; font-size: 14px }
+.depart { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 100% - 28px); max-height: calc(100% - 20px); overflow: auto; padding: 26px 30px; background: #f5f7f1; color: #16241e; border-radius: 8px; border-left: 8px solid #cf2118; box-shadow: 0 30px 60px -20px #000 } .depart h2 { font-size: 40px; color: #16241e; margin: 0 0 12px } .depart p { margin: 0 0 10px } .depart .rang { margin-top: 18px } .depart[hidden] { display: none } .depart button:not(.fort) { color: #16241e; background: none; border-color: #16241e66 }
+@media (max-width: 600px) { .passer { left: 0; right: 0; bottom: 96px; text-align: center } .depart { padding: 20px 20px } .depart h2 { font-size: 32px } .radio { font-size: 18px; padding: 10px 16px; top: 72px } .ecart span { font-size: 14px; white-space: normal; line-height: 1.1; max-width: 8em } }
+@media (max-height: 500px) and (orientation: landscape) { .radio { top: 62px; font-size: 17px; padding: 8px 14px } .manettes { justify-content: space-between; padding: 0 16px; bottom: 12px } .passer { left: 50%; right: auto; bottom: 14px; transform: translateX(-50%); display: none } .depart p { font-size: 15px; margin-bottom: 6px } .depart { padding: 12px 20px } }
+@media (max-width: 600px) { .course.libre { height: calc(100svh - 66px) } }

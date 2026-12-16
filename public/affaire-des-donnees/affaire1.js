@@ -78,7 +78,7 @@ function telecom(zone, { gagner, rater }) {
 }
 
 /* ---------- Étape 3 : les badges de la boutique ---------- */
-function badges(zone, { gagner, rater }) {
+function badges(zone, { gagner, rater, noter }) {
   const pris = new Set(); let d = 2, tente = false
   const X = (m) => `${(m - 420) / (1440 - 420) * 100}%`, frise = el('div.ecran'), boite = el('div'), infos = el('p.note')
   const ouvrir = () => { boite.replaceChildren(el('p.note', {}, 'Choisis un jour. Les jours marqués d’un point ont un changement de SIM suspect.'), segments(D.JOURS.map((j) => [j, `${j}${D.CHANGEMENTS.some((c) => c.d === j) ? ' ●' : ''}`]), d, (j) => { d = j; maj() }), infos, frise, lot.e); maj() }
@@ -97,7 +97,7 @@ function badges(zone, { gagner, rater }) {
     el('span'), el('div.axe', {}, [8, 12, 16, 20, 23].map((k) => el('span', { style: { left: X(k * 60) } }, `${k} h`)))))
     lot.montrer([...pris])
   }
-  boite.append(el('div.rang', {}, el('button.fort', { type: 'button', onclick: (e) => { if (tente) return; tente = true; e.target.disabled = true; rater(15, 'serge', 'Moi ? Mais je pars à cinq heures et demie ! Le soir, je suis déjà dans le bus. Regardez les badges, au moins !') } }, 'Arrêter Serge tout de suite'), el('button', { type: 'button', onclick: ouvrir }, 'Vérifier d’abord les badges')))
+  boite.append(el('div.rang', {}, el('button.fort', { type: 'button', onclick: (e) => { if (tente) return; tente = true; e.target.disabled = true; noter('serge'); rater(20, 'serge', 'Moi ? Mais je pars à cinq heures et demie ! Le soir, je suis déjà dans le bus. Regardez les badges, au moins ! Vous me mettez en cellule pour un code écrit sur un papier ?') } }, 'Arrêter Serge tout de suite'), el('button', { type: 'button', onclick: ouvrir }, 'Vérifier d’abord les badges')))
   zone.append(boite)
 }
 

@@ -18,8 +18,8 @@ export const DEMANDES = [
 export const part = (d, { dettes, recu }) => Math.round((d.mensualite + (dettes ? d.encours : 0)) / (recu ? d.recu : d.declare) * 100)
 
 /* ---------- Étape 2 : 200 anciens prêts, puis 100 nouveaux ---------- */
-const prets = (n, graine) => { const { h, entre } = outils(graine); return Array.from({ length: n }, () => { const taux = entre(6, 64), retards = Math.min(5, Math.floor(h() * h() * 7)), risque = 0.03 + (taux > 34 ? 0.3 + (taux - 34) * 0.015 : 0) + (retards > 1 ? 0.28 + retards * 0.07 : retards * 0.02); return { taux, retards, jeu: h(), rembourse: h() > risque } }) }
-export const ANCIENS = prets(200, 4242), NOUVEAUX = prets(100, 977)
+const prets = (n, graine) => { const { h, entre } = outils(graine); return Array.from({ length: n }, () => { const taux = entre(6, 64), retards = Math.min(5, Math.floor(h() * h() * 7)), risque = 0.02 + (taux > 34 ? 0.16 + (taux - 34) * 0.008 : 0) + (retards > 1 ? 0.14 + retards * 0.04 : retards * 0.02); return { taux, retards, jeu: h(), rembourse: h() > risque } }) }
+export const ANCIENS = prets(200, 4286), NOUVEAUX = prets(100, 977)
 export const GAIN = 60000, PERTE = 300000
 export function bilan(l, tauxMax, retardsMax) {
   const r = { oui: 0, perdus: 0, rates: 0 }; for (const p of l) if (p.taux <= tauxMax && p.retards <= retardsMax) p.rembourse ? r.oui++ : r.perdus++; else if (p.rembourse) r.rates++

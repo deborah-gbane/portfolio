@@ -5,7 +5,7 @@ import { clone } from './vendor/SkeletonUtils.js'
 import { LIEUX } from './lieux.js'
 import { rue } from './rue.js'
 
-const CORPS = { moi: 'Male_Adult_18', kacou: 'Police_Male_01', mariam: 'Business_Female_01', ines: 'Female_Party_02', serge: 'Male_Adult_12', herve: 'Male_Adult_04', issa: 'Construction_Male_03', grace: 'Female_Adult_03', awa: 'Female_Party_02' }, HABITS = { awa: '#eab088' }
+const CORPS = { moi: 'Male_Adult_18', kacou: 'Police_Male_01', mariam: 'Business_Female_01', ines: 'Female_Party_02', serge: 'Male_Adult_12', herve: 'Male_Adult_04', issa: 'Construction_Male_03', grace: 'Female_Adult_03', awa: 'Female_Party_02', fuyard: 'Male_Adult_12', patron: 'Male_Adult_04' }, HABITS = { awa: '#eab088', fuyard: '#c46a55', patron: '#8f9bb5' }
 const PORTEUR = (nom) => (nom.includes('Female') ? 'Female_Adult_03' : 'Male_Adult_12') // ces deux fichiers contiennent les mouvements
 const gl = new GLTFLoader(), tl = new THREE.TextureLoader(), fichiers = {}
 const charger = (nom) => (fichiers[nom] ??= gl.loadAsync(`persos/${nom}.glb`).then(async (g) => {
@@ -23,11 +23,11 @@ const charger = (nom) => (fichiers[nom] ??= gl.loadAsync(`persos/${nom}.glb`).th
 export const preparer = (ids) => Promise.all([...new Set(['moi', ...ids].flatMap((i) => [CORPS[i], PORTEUR(CORPS[i])]))].map(charger))
 
 /** teinte : couleur des habits d'un passant (les personnages de l'histoire gardent les leurs). */
-async function personnage(id, teinte = HABITS[id]) {
+async function personnage(id, teinte = HABITS[id], plus = []) {
   const nom = CORPS[id], [g, p] = await Promise.all([charger(nom), charger(PORTEUR(nom))]), corps = clone(g.scene), groupe = new THREE.Group(), os = {}; corps.rotation.y = Math.PI; groupe.add(corps)
   corps.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; if (teinte && /body/.test(o.material.name)) { o.material = o.material.clone(); o.material.color.set(teinte) } } if (o.isBone) os[o.name.replace(/^Bip01_?/, '')] = o })
   const mixer = new THREE.AnimationMixer(corps), actions = {}; let courant = ''
-  const anime = (etat, vitesse = 1) => { const a = (actions[etat] ??= mixer.clipAction(p.animations.find((x) => x.name === etat))); a.timeScale = vitesse; if (courant === etat) return; a.reset().play(); if (courant) actions[courant].crossFadeTo(a, 0.25); courant = etat }
+  const anime = (etat, vitesse = 1) => { const a = (actions[etat] ??= mixer.clipAction([...p.animations, ...plus].find((x) => x.name === etat))); a.timeScale = vitesse; if (courant === etat) return; a.reset().play(); if (courant) actions[courant].crossFadeTo(a, 0.25); courant = etat }
   anime('attente'); mixer.update(Math.random() * 8)
   const machoire = os.MJaw, j0 = machoire?.rotation.z, paupieres = [os.LEyeBlinkTop, os.REyeBlinkTop].filter(Boolean), p0 = paupieres.map((o) => o.position.x); let ouverture = 0, cible = 0, cligne = 2 + Math.random() * 3
   return { id, g: groupe, anime, tete: os.Head, cap: 0, parle(n) { cible = [0, 0.06, 0.13, 0][n] }, maj(dt) {
@@ -44,7 +44,7 @@ export function creerMonde(cadre, { surProche, surAction }) {
   const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 120), pm = new THREE.PMREMGenerator(r), studio = new THREE.Scene(); studio.background = new THREE.Color('#2b3532')
   for (const [c, x, y, z, w] of [['#fff4dd', 0, 6, 0, 7], ['#bfe0dc', -7, 2, 2, 4], ['#ffcf9a', 7, 2, -2, 3]]) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3 + Math.abs(x) / 3, w), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(3) })); o.position.set(x, y, z); studio.add(o) }
   const reflets = pm.fromScene(studio, 0.03).texture
-  let scene = null, lieu = null, moi = null, gens = [], passants = [], points = [], proche = null, gros = null, but = null, vers = null, route = [], visage = null, actif = false, dernier = 0, lent = 0, numero = 0, pas = 0
+  let objet = null, scene = null, lieu = null, moi = null, gens = [], passants = [], points = [], proche = null, gros = null, but = null, vers = null, route = [], visage = null, actif = false, dernier = 0, lent = 0, numero = 0, pas = 0
   const touches = new Set(), regard = V(), pos = V(), anneaux = {}
   const taille = () => { const w = cadre.clientWidth, h = cadre.clientHeight; if (!w || !h) return; r.setSize(w, h); cam.aspect = w / h; cam.fov = Math.min(66, Math.max(42, 2 * Math.atan(Math.tan(0.36) / cam.aspect) * 180 / Math.PI)); cam.updateProjectionMatrix() }
   new ResizeObserver(taille).observe(cadre)
@@ -122,6 +122,7 @@ export function creerMonde(cadre, { surProche, surAction }) {
       ;[moi, ...gens] = tous; gros = proche = but = vers = null; touches.clear(); scene.add(moi.g); const dep = lieu.departs?.[dehors.de] ?? lieu.depart; moi.g.position.set(dep[0], 0, dep[1]); moi.cap = dansRue ? 0 : 2.6
       for (const p of gens) { const [x, z, c] = { ...lieu.gens, ...dehors.gens }[p.id]; p.g.position.set(x, 0, z); p.cap = p.cap0 = c; scene.add(p.g) }
       points = [...gens.map((p) => ({ id: p.id, x: p.g.position.x, z: p.g.position.z })), dansRue ? { id: 'porte', porte: dehors.porte, x: lieu.portes[dehors.porte][0], z: lieu.portes[dehors.porte][1] } : { id: 'ordi', ordi: true, x: lieu.ordi[0], z: lieu.ordi[1] }]
+      if (dehors.objet) { const [x, z] = dehors.objet; points.push({ id: 'objet', objet: true, x, z }); objet = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.21), new THREE.MeshStandardMaterial({ color: '#f7f1dc', side: THREE.DoubleSide, emissive: '#f7f1dc', emissiveIntensity: 0.25 })); objet.rotation.set(-Math.PI / 2, 0, 0.5); objet.position.set(x, 0.03, z); scene.add(objet) }
       for (const k of Object.keys(anneaux)) delete anneaux[k]
       for (const p of points) { const a = (anneaux[p.id] = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.43, 40), new THREE.MeshBasicMaterial({ color: '#ff5a48', transparent: true, depthWrite: false }))); a.rotation.x = -Math.PI / 2; a.position.set(p.x, 0.015, p.z); scene.add(a) }
       passants = []; if (dansRue) Promise.all([['ines', '#f0c27a', -9, 1, -1.35], ['issa', '#e4d3b4', 17, -1, -1.25], ['mariam', '#e0bfae', 4, -1, -1.9], ['grace', '#e6c3a0', -2, 1, -2.2]].filter(([i]) => !ids.some((j) => CORPS[j] === CORPS[i])).slice(0, petit ? 2 : 3).map(async ([i, c, x, sens, z]) => { const p = await personnage(i, c); if (n !== numero) return; p.sens = sens; p.g.position.set(x, 0, z); p.g.rotation.y = sens * Math.PI / 2; p.g.scale.setScalar(0.96 + Math.random() * 0.06); scene.add(p.g); passants.push(p) })).catch(() => {})
@@ -133,6 +134,10 @@ export function creerMonde(cadre, { surProche, surAction }) {
     marquer(id, etat) { const a = anneaux[id]; if (a) { a.material.color.set(etat === 'vu' ? '#9fc4b3' : '#ff5a48'); a.scale.setScalar(etat === 'attend' ? 0.001 : 1) } },
     grosPlan(id) { const p = gens.find((g) => g.id === id) ?? null; if (gros && gros !== p) gros.anime('attente'); gros = p; but = vers = null; touches.clear(); if (p) { p.cap = p.g.rotation.y = Math.atan2(moi.g.position.x - p.g.position.x, moi.g.position.z - p.g.position.z); p.anime('parle'); surProche(null) } else surProche(proche) },
     bouche(id) { const p = gens.find((g) => g.id === id); return (n) => p?.parle(n) },
+    /** Prête l'écran 3D à la poursuite : le lieu en cours s'arrête. */
+    preter() { numero++; actif = false; r.setAnimationLoop(null); taille(); return { r, cam, reflets, personnage } },
+    /** Retire l'objet ramassé dans la rue. */
+    oter() { points = points.filter((p) => p.id !== 'objet'); if (anneaux.objet) anneaux.objet.visible = false; objet?.removeFromParent(); delete anneaux.objet; proche = null },
     pause(v) { actif = !v; touches.clear(); r.setAnimationLoop(v ? null : image); dernier = 0 },
     get etat() { return { lieu, moi, points, proche, cam, gros } },
   }

@@ -52,7 +52,7 @@ export const jourSemaine = (j) => ['dimanche', 'lundi', 'mardi', 'mercredi', 'je
 
 /* ---------- Étape 2 : vrai lien, ou hasard ? 60 jours ---------- */
 export const CAUSES = { pluie: ['Pluie', 'mm'], parapluies: ['Parapluies vendus', ''], chaleur: ['Température', '°C'], matchs: ['Spectateurs au stade', ''] }
-export const JOURNEES = (() => { const { h, entre } = outils(5162); return Array.from({ length: 60 }, (_, k) => { const pluie = k % 5 < 2 ? 0 : entre(4, 60), parapluies = Math.round((pluie ? 14 + pluie * 1.5 : 4) + h() * 34); return { pluie, parapluies, chaleur: Math.round(260 + h() * 80) / 10, matchs: entre(2, 40) * 100, coupures: Math.round(3 + pluie * 0.9 + h() * 9) } }) })()
+export const JOURNEES = (() => { const { h, entre } = outils(5367); return Array.from({ length: 60 }, (_, k) => { const pluie = k % 5 < 2 ? 0 : entre(4, 60), parapluies = Math.round((pluie ? 14 + pluie * 1.5 : 4) + h() * 34); return { pluie, parapluies, chaleur: Math.round(260 + h() * 80) / 10, matchs: entre(2, 40) * 100, coupures: Math.round(2 + pluie * 0.62 + (h() + h()) * 13) } }) })()
 export function lien(l, x, y = 'coupures') { const n = l.length, mx = l.reduce((s, d) => s + d[x], 0) / n, my = l.reduce((s, d) => s + d[y], 0) / n; let a = 0, b = 0, c = 0; for (const d of l) { a += (d[x] - mx) * (d[y] - my); b += (d[x] - mx) ** 2; c += (d[y] - my) ** 2 } return b && c ? a / Math.sqrt(b * c) : 0 }
 export const SECS = JOURNEES.filter((d) => d.pluie === 0)
 

@@ -21,7 +21,7 @@ function fusionner(scene, gardes) {
 
 const PEINTURES = ['#b8bec2', '#f0efe9', '#27313a', '#7d1f1b', '#2e4a66', '#d8731f']
 /** Une voiture prête à rouler. Avant = +x après rotation. */
-async function voiture(type, couleur) {
+export async function voiture(type, couleur) {
   const { scene } = await fichier(type), g = new THREE.Group(), lots = new Map(), roues = []; scene.updateMatrixWorld(true)
   const peint = new THREE.MeshPhysicalMaterial({ color: couleur, metalness: 0.35, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.04 }), verre = new THREE.MeshStandardMaterial({ color: '#0d1416', roughness: 0.08, metalness: 0.6 })
   scene.traverse((o) => {
@@ -52,7 +52,8 @@ const vitrine = (teinte, nuit) => toile(112, 56, (g, w, h) => {
 })
 const crepi = (c) => toile(512, 512, (g, w, h) => { g.fillStyle = c; g.fillRect(0, 0, w, h); for (let k = 0; k < 5200; k++) { g.fillStyle = `rgba(${alea() < 0.5 ? '255,255,255' : '60,45,30'},${alea() * 0.07})`; g.fillRect(alea() * w, alea() * h, 3, 3) } for (let k = 0; k < 14; k++) { const x = alea() * w, l = 60 + alea() * 160, d = g.createLinearGradient(0, 0, 0, l); d.addColorStop(0, 'rgba(70,55,40,.16)'); d.addColorStop(1, 'rgba(70,55,40,0)'); g.fillStyle = d; g.fillRect(x, 0, 5 + alea() * 14, l) } })
 
-export async function rue(scene, { heure = 'jour' } = {}) {
+/** vide : la rue de la poursuite, sans circulation, d'une longueur qui se répète bout à bout (83 m). */
+export async function rue(scene, { heure = 'jour', vide = false } = {}) {
   const nuit = heure === 'nuit', soir = heure === 'soir', a = atelier(scene), gardes = new Set(), V = (x, y, z) => new THREE.Vector3(x, y, z)
   /* le ciel et la lumière */
   const photoCiel = nuit ? null : await ciel(heure).catch(() => null)
@@ -65,8 +66,8 @@ export async function rue(scene, { heure = 'jour' } = {}) {
   /* le sol */
   const beton = mat('#c2bbae', { map: photo('concrete_pavement', 26, 2.6), roughness: 0.9 }), bitume = mat('#8d8d8d', { map: photo('asphalt_04', 22, 4), roughness: 0.95 }), bordure = mat('#cfcabd'), blanc = mat('#e9e7df'), rouge = mat('#b3382a')
   const plan = (w, d, m, x, y, z) => a.poser(new THREE.PlaneGeometry(w, d), m, x, y, z, { rx: -Math.PI / 2, ombre: false })
-  plan(L + 60, 5, beton, 0, 0, -3); plan(L + 60, 24, mat('#8f8778', { roughness: 1 }), 0, -0.01, -17); plan(L + 60, 13, bitume, 0, -0.13, 5.9)
-  for (let x = -L / 2 - 20; x < L / 2 + 22; x += 1) a.boite(0.98, 0.16, 0.18, Math.round(x) % 2 && Math.abs(x - 19.5) > 4 ? rouge : bordure, x, -0.07, -0.55, { ombre: false })
+  const long = vide ? 83 : L + 60, milieu = vide ? 2.2 : 0; plan(long, 5, beton, milieu, 0, -3); plan(long, 24, mat('#8f8778', { roughness: 1 }), milieu, -0.01, -17); plan(long, 13, bitume, milieu, -0.13, 5.9)
+  for (let x = vide ? -39 : -L / 2 - 20; x < (vide ? 44 : L / 2 + 22); x += 1) a.boite(0.98, 0.16, 0.18, Math.round(x) % 2 && Math.abs(x - 19.5) > 4 ? rouge : bordure, x, -0.07, -0.55, { ombre: false })
   for (let x = -33; x < 34; x += 3.4) plan(1.7, 0.13, blanc, x, -0.122, 4.6)
   for (let k = 0; k < 8; k++) plan(0.45, 3.4, blanc, -2.6 + k * 0.85, -0.121, 2.4) // passage piéton
   const fer = mat('#4a4a46', { metalness: 0.5, roughness: 0.6 }); for (const x of [-12, 8.6]) a.poser(new THREE.CylinderGeometry(0.36, 0.36, 0.02, 28), fer, x, 0.005, -1.6, { ombre: false })
@@ -136,18 +137,18 @@ export async function rue(scene, { heure = 'jour' } = {}) {
 
   /* palmiers et voitures : arrivent quand ils sont chargés, la rue n'attend pas */
   const autos = [], palmes = [], oiseaux = []; let fini = false, temps = 0
-  fichier('palmiers').then(({ scene: pal }) => {
+  const suite = fichier('palmiers').then(({ scene: pal }) => {
     const m = { tronc: mat('#6d563f'), palme: new THREE.MeshStandardMaterial({ color: nuit ? '#3c5526' : '#5f7d33', side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 }) }; if (fini) return
     for (const [k, x, z, e] of [[0, -22.5, -5, 1], [1, -12.05, -5.4, 1], [2, -3.1, -0.95, 0.9], [0, 8.45, -5.6, 1.05], [1, 19.6, -5.4, 0.95], [2, -14.6, -0.95, 0.92], [1, 27, -0.95, 1], [2, 17.1, -0.95, 0.92]]) { const o = pal.getObjectByName(`palmier${k}`).clone(); o.traverse((q) => { if (q.isMesh) { q.material = m[q.material.name.replace(/\d+$/, '')] ?? m.palme; q.castShadow = q.receiveShadow = true } }); o.position.set(x, 0, z); o.rotation.y = x; o.scale.setScalar(e); scene.add(o); palmes.push(o) }
   }).catch(() => {})
   a.murs.push([-3.25, -2.95, -1.1, -0.8], [-14.75, -14.45, -1.1, -0.8], [16.95, 17.25, -1.1, -0.8])
   const lampes = (v) => { if (!nuit && !soir) return; for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), v.phare); p.position.set(v.long / 2 - 0.05, 0.62, s * 0.6); const q = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), v.stop); q.position.set(-v.long / 2 + 0.05, 0.75, s * 0.6); v.g.add(p, q) } }
   const ajouter = (v, o) => { if (fini) return; lampes(v); v.g.position.set(o.x, -0.13, o.z); if (o.s < 0) v.g.rotation.y = Math.PI; scene.add(v.g); autos.push({ ...v, ...o }) }
-  voiture('berline', '#d8731f').then((v) => { const t = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.56), lumineux('#fff2c4', 1.1)); t.position.set(-0.1, new THREE.Box3().setFromObject(v.g).max.y + 0.07, 0); v.g.add(t); ajouter(v, { x: 19.6, z: 0.55, s: 1, vit: 0 }) }).catch(() => {})
-  ;[['berline', 0, -16, 1, 7.5], ['minibus', 5, 14, 1, 6.4], ['suv', 2, 4, -1, 8.2], ['berline', 1, 27, -1, 7.2], ['suv', 3, -34, 1, 7]].forEach(([t, c, x, s, vit]) => voiture(t, PEINTURES[c]).then((v) => ajouter(v, { x, z: s > 0 ? 3 : 6.2, s, vit })).catch(() => {}))
+  if (!vide) voiture('berline', '#d8731f').then((v) => { const t = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.56), lumineux('#fff2c4', 1.1)); t.position.set(-0.1, new THREE.Box3().setFromObject(v.g).max.y + 0.07, 0); v.g.add(t); ajouter(v, { x: 19.6, z: 0.55, s: 1, vit: 0 }) }).catch(() => {})
+  ;(vide ? [] : [['berline', 0, -16, 1, 7.5], ['minibus', 5, 14, 1, 6.4], ['suv', 2, 4, -1, 8.2], ['berline', 1, 27, -1, 7.2], ['suv', 3, -34, 1, 7]]).forEach(([t, c, x, s, vit]) => voiture(t, PEINTURES[c]).then((v) => ajouter(v, { x, z: s > 0 ? 3 : 6.2, s, vit })).catch(() => {}))
 
   // quelques oiseaux traversent la rue, le jour
-  if (!nuit) {
+  if (!nuit && !vide) {
     const aile = new THREE.BufferGeometry(); aile.setAttribute('position', new THREE.Float32BufferAttribute([0.09, 0, 0, -0.09, 0, 0, -0.07, 0, 0.36], 3))
     const plume = new THREE.MeshBasicMaterial({ color: '#f3f1ea', side: THREE.DoubleSide })
     for (let k = 0; k < 5; k++) { const g = new THREE.Group(), ailes = [1, -1].map((c) => { const m = new THREE.Mesh(aile, plume); m.scale.z = c; g.add(m); return m }); g.position.set(-26 - Math.abs(k - 2) * 0.9, 5.1 + (k % 3) * 0.28, -2.4 + k * 0.55); scene.add(g); oiseaux.push({ g, ailes, y: g.position.y, k }) }
@@ -156,7 +157,7 @@ export async function rue(scene, { heure = 'jour' } = {}) {
   const P = PORTES, depart = {}; for (const [id, x] of Object.entries(P)) depart[id] = [x + 0.7, -2.6]
   return {
     large: L, murs: a.murs, depart: depart.commissariat, departs: depart, zmin: -4.1, zmax: -0.75, vitesse: 3.1, camera: { y: 3.3, d: 11.5, regard: 1.9, cote: 5.5 }, portes: Object.fromEntries(Object.entries(P).map(([id, x]) => [id, [x, id === 'port' ? -1.1 : -3.75]])),
-    gens: {}, finir() { fini = true },
+    gens: {}, finir() { fini = true }, suite, bitume, blanc, cible: soleil.target,
     anime(dt, moi) {
       temps += dt; palmes.forEach((o, k) => { o.rotation.z = Math.sin(temps * 0.9 + k * 1.7) * 0.014 + Math.sin(temps * 2.3 + k) * 0.005 })
       for (const { g, ailes, y, k } of oiseaux) { g.position.x += 3.4 * dt; if (g.position.x > 34) g.position.x -= 68; g.position.y = y + Math.sin(temps * 1.1 + k) * 0.2; ailes.forEach((m, i) => { m.rotation.x = (i ? 1 : -1) * Math.sin(temps * 11 + k) * 0.65 }) }

@@ -1,4 +1,4 @@
-// La formation : cinq petits exercices pour apprendre à lire un tableau. Aucune erreur ne coûte de points.
+// La formation : six petits exercices pour apprendre à lire un tableau. Aucune erreur ne coûte de points.
 import { argent } from './donnees.js'
 import { VENTES, moyenne, milieu } from './donnees3.js'
 import { el, segments, tableau } from './outils.js'
@@ -15,6 +15,7 @@ function exercices(zone, { gagner, rater }) {
     { mot: 'Filtrer', quoi: 'Filtrer, c’est cacher ce qui ne t’intéresse pas. Garde seulement l’après-midi, et compte les lignes. Combien de ventes après midi ?', outil: () => segments([['tout', 'Toute la journée'], ['matin', 'Le matin'], ['soir', 'Après midi']], vue, (v) => { vue = v; lignes() }), reponses: [['3', 'Choisis « Après midi », puis regarde le nombre de lignes, en haut du tableau.'], ['4', true], ['9', 'Neuf, c’est toute la journée. Choisis « Après midi » pour cacher les ventes du matin.']] },
     { mot: 'Regrouper', quoi: 'Regrouper, c’est additionner toutes les lignes d’une même personne. Regroupe par vendeuse. Combien Awa a-t-elle vendu en tout ?', outil: () => segments([['ligne', 'Vente par vente'], ['qui', 'Par vendeuse']], groupe, (v) => { groupe = v; lignes() }), reponses: [[argent(6000), 'Ça, c’est une seule de ses ventes. Choisis « Par vendeuse » pour les additionner toutes.'], [argent(par('Awa')), true], [argent(90000), 'Ça, c’est la vente de Rokia. Choisis « Par vendeuse » et lis la ligne d’Awa.']] },
     { mot: 'Se méfier', quoi: `La moyenne des ventes est de ${argent(moyenne(VENTES.map((v) => v.montant)))}. La vente du milieu est de ${argent(milieu(VENTES.map((v) => v.montant)))}. Au marché, à quoi ressemble une vente normale ?`, reponses: [[`Environ ${argent(13000)}`, 'Regarde : aucune vente n’est proche de 13 000 F. Un seul pagne à 90 000 F a tiré la moyenne vers le haut.'], [`Environ ${argent(3500)}`, true]] },
+    { mot: 'Douter', quoi: 'Rokia n’a qu’une seule vente dans ce tableau : 90 000 F. Peut-on dire que Rokia gagne plus que les autres, tous les jours ?', reponses: [['Oui, c’est écrit', 'C’est écrit pour un seul jour, et une seule vente. Demain, peut-être qu’il n’y en aura aucune.'], ['Non, elle gagne moins', 'On n’en sait rien non plus. Une seule ligne ne permet pas de conclure, ni dans un sens, ni dans l’autre.'], ['On ne peut pas savoir', true]] },
   ]
   const brut = tableau([['Heure', (v) => `${v.h} h`, (v) => v.h], ['Vendeuse', (v) => v.qui], ['Produit', (v) => v.produit], ['Montant', (v) => argent(v.montant), (v) => v.montant, 'n']], { voir: (v) => EX[n]?.ligne?.(v), fichier: 'marche_du_jour.csv' })
   const groupes = tableau([['Vendeuse', (g) => g.qui], ['Ventes', (g) => g.n, (g) => g.n, 'n'], ['Total', (g) => argent(g.t), (g) => g.t, 'n']], { fichier: 'par_vendeuse.csv' })
@@ -27,7 +28,7 @@ function exercices(zone, { gagner, rater }) {
 }
 
 export const ETAPES = [
-  { lieu3d: 'commissariat', heure: 'jour', guide: 'kacou', titre: 'Ton premier jour', objectif: 'Apprends les cinq gestes de base avec un petit tableau de neuf lignes.', monter: exercices, places: { kacou: [-0.8, -1, -0.1], awa: [-12.4, -2.6, 0.3] },
+  { lieu3d: 'commissariat', heure: 'jour', guide: 'kacou', titre: 'Ton premier jour', objectif: 'Apprends les gestes de base avec un petit tableau de neuf lignes.', monter: exercices, places: { kacou: [-0.8, -1, -0.1], awa: [-12.4, -2.6, 0.3] },
     rue: { awa: ['C’est ton premier jour ? Moi, je vends du poisson. Le commandant t’attend, au commissariat, juste à côté.'] },
     intro: [['kacou', 'Bienvenue. Ici, on ne court pas après les voleurs : on les trouve dans les fichiers. Je t’ai préparé un petit tableau, les ventes d’un jour de marché. Va à l’ordinateur.']],
     consigne: 'Prends ton temps. Ici, une erreur ne coûte rien.',
