@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { septJours } from '../public/concentration/progres.js'
 import { RAPPEL, Suivi } from '../public/concentration/attention.js'
 
 const FACE = [0.3, 0.5, 0.55], FERMES = [0.1, 0.5, 0.55], COTE = [0.3, 0.8, 0.55]
@@ -19,3 +20,14 @@ test('concentration : le score baisse pendant une distraction, et le réglage se
   const s = pret(); jouer(s, 10, FACE); jouer(s, 13, COTE); assert.ok(s.score > 50 && s.score < 65); s.recalibrer(); jouer(s, 4, COTE); assert.equal(jouer(s, 1, COTE).etat, 'concentre')
 })
 test('concentration : pas de réglage sans visage', () => { assert.equal(jouer(new Suivi(), 10, null).etat, 'calibrage') })
+test('concentration : en mode « J’écris », baisser la tête ne déclenche rien, mais partir si', () => {
+  const s = new Suivi(), face = [...FACE, 200], bas = [0.1, 0.5, 0.72, 190]; jouer(s, 4, face); s.cahier = true
+  assert.equal(jouer(s, 10, bas).dits.length, 0); assert.equal(jouer(s, 30, null).dits.length, 0); jouer(s, 2, face); assert.deepEqual(jouer(s, 6, null).dits, ['Reviens à ton bureau.'])
+  s.cahier = false; jouer(s, 2, face); assert.equal(jouer(s, 4, bas).etat, 'ailleurs')
+})
+test('concentration : trop près prévient sans baisser le score', () => { const s = new Suivi(); jouer(s, 4, [...FACE, 200]); assert.equal(jouer(s, 6, [...FACE, 300]).etat, 'proche'); assert.equal(s.score, 100); assert.equal(s.alertes.proche, 1) })
+test('concentration : la pause ne compte pas et le journal garde l’ordre', () => {
+  const s = pret(); jouer(s, 5, FACE); const avant = s.total; s.pause(300); t += 300; jouer(s, 5, FACE); jouer(s, 6, COTE)
+  assert.ok(s.total - avant < 12); assert.deepEqual(s.journal.map((j) => j.etat), ['concentre', 'pause', 'concentre', 'ailleurs'])
+})
+test('concentration : les 7 derniers jours passent bien d’un mois à l’autre', () => { const j = septJours({ '2026-11-30': 600, '2026-12-03': 1500, '2026-11-01': 9999 }, new Date(2026, 11, 3)); assert.equal(j.length, 7); assert.deepEqual(j.map((x) => x.minutes), [0, 0, 0, 10, 0, 0, 25]); assert.equal(j[6].nom, 'auj.') })

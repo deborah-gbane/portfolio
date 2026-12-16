@@ -191,8 +191,8 @@ export const projects = [
     steps: [
       { fr: "Yeux et position de la tête mesurés sur les 478 points du visage de MediaPipe, puis comparés à un réglage personnel de 3 secondes.", en: "Eyes and head position measured on MediaPipe's 478 face landmarks, then compared with a personal 3-second calibration." },
       { fr: "Détection du téléphone par un modèle d'objets : YOLOv8 nano dans la version Python, EfficientDet-Lite0 dans la version web.", en: "Phone detection with an object model: YOLOv8 nano in the Python version, EfficientDet-Lite0 in the web version." },
-      { fr: "Un délai par distraction, pour ignorer les clignements et les erreurs isolées du détecteur ; règles testées automatiquement.", en: "One delay per distraction, to ignore blinks and isolated detector errors; automatically tested rules." },
-      { fr: "Le suivi continue quand la page est dans un onglet caché, avec alertes vocales en français.", en: "Tracking keeps running when the page is in a hidden tab, with spoken alerts in French." },
+      { fr: "Un délai par distraction, pour ignorer les clignements et les erreurs isolées du détecteur ; un mode « J’écris » pour travailler sur un cahier ; règles testées automatiquement.", en: "One delay per distraction, to ignore blinks and isolated detector errors; a writing mode for working on paper; automatically tested rules." },
+      { fr: "Suivi actif même dans un onglet caché, alertes vocales en français, pauses régulières, conseil de posture, chronologie de la séance et bilan de la semaine.", en: "Tracking active even in a hidden tab, spoken alerts in French, regular breaks, posture advice, session timeline and weekly summary." },
     ],
     results: [
       { fr: "Téléphone trouvé sur 42 photos sur 54 dans la version web, 37 sur 54 avec YOLOv8 nano (photos COCO)", en: "Phone found in 42 of 54 photos in the web version, 37 of 54 with YOLOv8 nano (COCO photos)" },

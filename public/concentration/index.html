@@ -23,10 +23,14 @@
       <div><dt>Yeux fermés</dt><dd>alerte après 1,5 s</dd></div>
       <div><dt>Tête tournée ou baissée</dt><dd>alerte après 3 s</dd></div>
       <div><dt>Bureau vide</dt><dd>alerte après 5 s</dd></div>
+      <div><dt>Visage trop près de l'écran</dt><dd>alerte après 5 s</dd></div>
     </dl>
+    <figure id="film" hidden><figcaption>Ta séance, du début à la fin</figcaption><div id="bande" aria-hidden="true"></div><p id="lecture" class="petit">Passe la souris ou le doigt sur la bande pour voir le détail.</p><p class="legende petit"><span class="concentre">Concentration</span><span class="distrait">Distraction</span><span class="pause">Pause</span></p></figure>
+    <fieldset><legend>Faire une pause de 5 minutes</legend><label><input type="radio" name="rythme" value="25" checked> toutes les 25 min</label><label><input type="radio" name="rythme" value="50"> toutes les 50 min</label><label><input type="radio" name="rythme" value="0"> jamais</label></fieldset>
     <p id="erreur" role="alert" hidden></p>
     <button id="commencer" type="button">Commencer</button>
-    <p class="petit">Le navigateur va demander la caméra. Tout se passe sur ton appareil : aucune image n'est enregistrée ni envoyée.</p>
+    <figure id="semaine" hidden><figcaption>Minutes de concentration, 7 derniers jours</figcaption><ol id="jours"></ol></figure>
+    <p class="petit">Le navigateur va demander la caméra. Tout se passe sur ton appareil : aucune image n'est enregistrée ni envoyée. Seules tes minutes sont gardées, dans ce navigateur.</p>
     <p class="petit">Créé par <a href="../">Aïcha Déborah Gbane</a>. Visage et téléphone détectés avec MediaPipe.</p>
   </main>
 
@@ -38,13 +42,15 @@
     <section aria-label="Ta séance">
       <p class="grand"><strong id="score">100</strong> sur 100</p>
       <p>Concentration : <strong id="temps"></strong></p>
+      <p id="prochaine" class="petit"></p>
       <dl>
         <div><dt>Téléphone</dt><dd id="n-telephone">0</dd></div>
         <div><dt>Yeux fermés</dt><dd id="n-yeux">0</dd></div>
         <div><dt>Regard ailleurs</dt><dd id="n-ailleurs">0</dd></div>
         <div><dt>Absence</dt><dd id="n-absent">0</dd></div>
+        <div><dt>Trop près</dt><dd id="n-proche">0</dd></div>
       </dl>
-      <div class="boutons"><button id="arreter" type="button">Terminer</button><button id="regler" type="button" class="calme">Refaire le réglage</button><button id="voix" type="button" class="calme">Voix : oui</button></div>
+      <div class="boutons"><button id="arreter" type="button">Terminer</button><button id="pause" type="button" class="calme">Pause</button><button id="cahier" type="button" class="calme" aria-pressed="false">J’écris : non</button><button id="regler" type="button" class="calme">Refaire le réglage</button><button id="voix" type="button" class="calme">Voix : oui</button></div>
     </section>
   </main>
   <script type="module" src="app.js"></script>
