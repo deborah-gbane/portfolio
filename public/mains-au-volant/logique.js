@@ -435,7 +435,7 @@ export class Depasseur {
     this.v = vitesse + 6
   }
   position() { return Taxi.prototype.position.call(this) }
-  maj({ x, z, i, lat, vitesse, calme = false }, dt) {
+  maj({ x, z, i, lat, vitesse, calme = false, libre = Infinity }, dt) {
     const n = this.piste.n, prec = this.precedent ?? i
     this.precedent = i
     if (!this.actif) {
@@ -450,7 +450,7 @@ export class Depasseur {
       this.tempsGene += dt
       if (this.tempsGene > 4 && !this.fauteFaite) { this.fauteFaite = true; evt = 'gene' }
     }
-    this.v += Math.max(-8 * dt, Math.min(5 * dt, vCible - this.v))
+    this.v = versVitesse(this.v, Math.min(vCible, vitessePourArret(libre)), libre < Infinity ? 14 : 8, 5, dt)
     this.s = (this.s + (this.v * dt) / this.ecart) % n
     if (!estDerriere && -dist > 70) { this.actif = false; return null } // partie loin devant
     const [ax, az] = this.position()
@@ -458,6 +458,44 @@ export class Depasseur {
     return evt
   }
 }
+
+/* ---------- Les personnes sur la route : personne ne traverse une voiture, aucune voiture ne traverse quelqu'un ---------- */
+const MARGE_PIETON = 2 // mètres laissés entre le pare-chocs et la personne
+/** Distance (m) entre le pare-chocs et la personne la plus proche dans le couloir du véhicule `ia`, en suivant la route ; Infinity si la voie est libre. gens : { i, lat }. */
+export function devantPersonne(gens, ia, demiLong, demiLarge) {
+  const { points, n } = ia.piste, sens = ia instanceof Chauffard ? -1 : 1, k = Math.floor(ia.s) % n, a = points[k], b = points[(k + 1) % n], pas = Math.hypot(a[0] - b[0], a[1] - b[1]) // les points sont plus serrés dans les virages
+  let d = Infinity
+  for (const g of gens) {
+    const u = (((g.i - ia.s) * sens) % n + n) % n
+    if (u < n / 2 && Math.abs(g.lat - ia.lat) < demiLarge + 0.7) d = Math.min(d, Math.max(0, u * pas - demiLong))
+  }
+  return d
+}
+/** Vitesse maximale (m/s) pour pouvoir s'arrêter avant la personne. */
+export const vitessePourArret = (libre) => Math.sqrt(2 * 7 * Math.max(0, libre - MARGE_PIETON))
+const versVitesse = (v, cible, freine, accelere, dt) => v + Math.max(-freine * dt, Math.min(accelere * dt, cible - v))
+/** Place que prend un véhicule pour un piéton : sa caisse, plus la distance qu'il lui faut pour s'arrêter. */
+export function emprise([x, z, cap], demiLong, demiLarge, v = 0) {
+  const a = v > 0.3 ? (v * v) / 14 + MARGE_PIETON : 0
+  return { x: x + Math.sin(cap) * a / 2, z: z + Math.cos(cap) * a / 2, dl: demiLong + a / 2, dp: demiLarge, angle: cap }
+}
+
+/* ---------- Passagers ---------- */
+const NOMS_ARRETS = ['La gare routière', 'Le maquis', 'La pharmacie', 'Le stade', 'La lagune', 'Le lycée']
+/** Arrêts pour prendre des passagers : bien répartis sur le tour, loin des feux, des passages, des chantiers et du pont. `libre(i)` : le bas-côté est dégagé. */
+export function choisirArrets(piste, parcours, nombre = 5, libre = () => true) {
+  const n = piste.n, ecart = (a, b) => Math.min((a - b + n) % n, (b - a + n) % n), pp = parcours.pont ?? pontPeage(piste), arrets = []
+  const convient = (i) => !(i > pp.peage - 12 && i < pp.fin + 5) && Math.abs(courbure(piste, i)) < 0.3
+    && parcours.panneaux.every((p) => ecart(p.i, i) >= (['feu', 'stop', 'pieton', 'cedez', 'ralentisseur', 'bus_scolaire', 'police'].includes(p.type) ? 9 : 2))
+    && parcours.obstacles.every((o) => ecart(o.i, i) >= 7) && arrets.every((a) => ecart(a.i, i) >= n * 0.09) && libre(i)
+  for (let k = 0; k < nombre; k++) {
+    const vise = Math.round(n * (0.05 + k / nombre)), pas = Array.from({ length: n }, (_, q) => (q % 2 ? -1 : 1) * Math.ceil(q / 2))
+    const d = pas.find((q) => convient((vise + q + n) % n)); if (d !== undefined) arrets.push({ i: (vise + d + n) % n, nom: NOMS_ARRETS[k % NOMS_ARRETS.length] })
+  }
+  return arrets
+}
+/** Prix d'une course en francs CFA : prise en charge + distance, pourboire si le trajet s'est fait sans faute. */
+export const prixCourse = (metres, sansFaute) => 500 + Math.round(metres / 100) * 100 + (sansFaute ? 500 : 0)
 
 /** Chauffard au choix sur l'accueil (null = pas de chauffard). */
 export const CHAUFFARDS = {
@@ -620,7 +658,7 @@ export class Chauffard {
   apparaitre(iJoueur) {
     this.s = (iJoueur + 110 + this.hasard() * 60) % this.piste.n
     this.lat = (this.hasard() < 0.5 ? -1 : 1) * DEMI_LARGEUR * 0.5
-    this.actif = true; this.distMin = Infinity
+    this.actif = true; this.distMin = Infinity; this.v = this.vitesse
   }
 
   /** Position [x, z] et cap (il roule dans le sens inverse de la piste). */
@@ -633,10 +671,11 @@ export class Chauffard {
   }
 
   /** joueur : { x, z, i }. calme : contrôle de police en cours, il reste dans sa voie. Renvoie 'choc', 'esquive' ou null. */
-  maj({ x, z, i, calme = false }, dt) {
+  maj({ x, z, i, calme = false, libre = Infinity }, dt) { // libre : mètres avant la personne la plus proche devant lui
     const n = this.piste.n
     if (!this.actif) { this.attente -= dt; if (this.attente <= 0) this.apparaitre(i); return null }
-    this.s = (this.s - (this.vitesse * dt) / this.ecart + n) % n
+    this.v = versVitesse(this.v ?? this.vitesse, Math.min(this.vitesse, vitessePourArret(libre)), 14, 4, dt)
+    this.s = (this.s - (this.v * dt) / this.ecart + n) % n
     const devant = (this.s - i + n) % n // en points, devant le joueur
     if (devant > 10 && devant < 45) { // il vise ta trajectoire, puis ne corrige plus
       const cible = calme ? -DEMI_LARGEUR * 0.5 : decalageLateral(this.piste, i, x, z)
@@ -740,14 +779,14 @@ export class Taxi {
     return [cx + normales[k][0] * this.lat, cz + normales[k][1] * this.lat, Math.atan2(points[k2][0] - points[k][0], points[k2][1] - points[k][1])]
   }
   /** joueur : { x, z, i, vitesse (m/s) }. Renvoie 'choc', 'trop_pres', 'freine' (il pile devant toi) ou null. */
-  maj({ x, z, i, vitesse, t = 0 }, dt) {
+  maj({ x, z, i, vitesse, t = 0, libre = Infinity }, dt) {
     const n = this.piste.n
     if (!this.actif) { this.attente -= dt; if (this.attente <= 0) this.apparaitre(i); return null }
     this.minuteur -= dt
     if (this.etat === 'roule' && this.minuteur <= 0) { this.etat = 'arret'; this.minuteur = 4 } // un client lui fait signe
     else if (this.etat === 'arret' && this.minuteur <= 0) { this.etat = 'roule'; this.minuteur = 6 + this.hasard() * 6 }
-    const cible = this.etat === 'arret' ? 0 : Math.min(this.vCroisiere, (this.vArret = this.vitesseArret(t, dt)))
-    this.v += Math.max(-9 * dt, Math.min(3 * dt, cible - this.v)) // freinage brutal, redémarrage doux
+    const cible = this.etat === 'arret' ? 0 : Math.min(this.vCroisiere, (this.vArret = Math.min(this.vitesseArret(t, dt), vitessePourArret(libre))))
+    this.v += Math.max(-(libre < Infinity ? 14 : 9) * dt, Math.min(3 * dt, cible - this.v)) // freinage brutal, redémarrage doux
     this.s = (this.s + (this.v * dt) / this.ecart) % n
     const devant = (this.s - i + n) % n // en points devant le joueur
     if (devant > n / 2 && n - devant > 20) { this.actif = false; this.attente = 3; return null } // doublé et loin derrière

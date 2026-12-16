@@ -267,7 +267,7 @@ export function personnage(nom) {
     if (/R_UpperArm$/.test(o.name)) epaule = o; if (/R_Forearm$/.test(o.name)) coude = o; if (/R_Hand$/.test(o.name)) poignet = o
     if (o.isBone) { os.push(o); parNom[o.name.replace(/^Bip01_?/, '')] = o }
   })
-  const p = { g, os, parNom, hanche: parNom.Pelvis, tete: parNom.Head, fige: false, bras: null, courant: '', peaux, mixer, epaule, coude, poignet,
+  const p = { g, os, parNom, parle: false, machoire: parNom.MJaw, hanche: parNom.Pelvis, tete: parNom.Head, fige: false, bras: null, courant: '', peaux, mixer, epaule, coude, poignet,
     anime(etat, vitesse = 1) {
       const a = (actions[etat] ??= mixer.clipAction(jeu[etat])); a.timeScale = vitesse
       if (p.courant === etat) return
@@ -286,22 +286,34 @@ export function pointer(os, enfant, dir) { // oriente un os pour que son enfant 
 const POSITIONS = {
   moto: { dos: [0.42, 0.5, 0.5, 0.25], cuisse: [0.28, -0.3, 0.9], mollet: [0.02, -0.86, -0.52], pied: [0, -0.25, 1], bras: [0.42, -0.62, 0.72], avantBras: [-0.12, -0.28, 0.95] },
   volant: { dos: [-0.3, -0.28, -0.2, 0.05], cuisse: [0.16, 0.16, 0.98], mollet: [0.02, -0.72, 0.7], pied: [0.05, 0.35, 0.95], bras: [0.22, -0.72, 0.66], avantBras: [-0.14, 0.3, 0.94] },
+  passager: { dos: [-0.3, -0.28, -0.2, 0.05], cuisse: [0.14, 0.12, 0.98], mollet: [0.02, -0.85, 0.5], pied: [0.05, -0.05, 0.98], bras: [0.16, -0.9, 0.36], avantBras: [-0.22, -0.2, 0.95] },
+  motoP: { dos: [0.15, 0.2, 0.25, 0.15], cuisse: [0.42, -0.1, 0.9], mollet: [0.02, -0.9, -0.3], pied: [0, -0.2, 1], bras: [0.3, -0.75, 0.6], avantBras: [-0.35, -0.2, 0.9] },
   bord: { dos: [0.3, 0.3, 0.25, 0.1], cuisse: [0.14, -0.08, 1], mollet: [0.02, -0.98, 0.15], pied: [0.05, -0.3, 0.95], bras: [0.35, -0.9, 0.2], avantBras: [0.1, -0.75, 0.65] },
   enjambe: { dos: [0.55, 0.6, 0.6, 0.3], cuisse: [0.1, -1, 0.1], mollet: [0, -1, -0.05], pied: [0.05, -0.3, 0.95], bras: [0.3, -0.7, 0.7], avantBras: [-0.1, -0.4, 0.9], R: { cuisse: [0.8, -0.1, -0.6], mollet: [0.45, -0.35, -0.8], pied: [0.2, -0.5, -0.3] } },
+  enjambeP: { dos: [0.55, 0.6, 0.6, 0.3], cuisse: [0.1, -1, 0.1], mollet: [0, -1, -0.05], pied: [0.05, -0.3, 0.95], bras: [0.3, -0.7, 0.7], avantBras: [-0.1, -0.4, 0.9], L: { cuisse: [0.8, -0.1, -0.6], mollet: [0.45, -0.35, -0.8], pied: [0.2, -0.5, -0.3] } }, // le passager monte par la droite
 }
+for (const n of ['volant', 'passager']) POSITIONS[`${n}Bas`] = { ...POSITIONS[n], cuisse: [0.14, 0.42, 0.9], mollet: [0.02, -0.66, 0.75] } // coupé : assis bas, genoux hauts, au-dessus du bord du siège
 /** Met le corps dans une position (il doit être sans rotation dans son parent direct pour le calcul). `recul` couche le dossier. */
 export function positions(p, nom, recul = 0.3) {
   const P = POSITIONS[nom], o = p.parNom, parent = p.g.parent, pos = p.g.position.clone(), rot = p.g.rotation.y
   p.g.removeFromParent(); p.g.position.set(0, 0, 0); p.g.rotation.y = 0; p.g.updateMatrixWorld(true)
-  const tete = o.Head.getWorldQuaternion(new THREE.Quaternion()), d = ([x, y, z]) => new THREE.Vector3(x, y, z).normalize(), plier = (a, b, v) => o[a] && o[b] && pointer(o[a], o[b], d(v)), k = nom === 'volant' ? recul / 0.3 : 1
+  const tete = o.Head.getWorldQuaternion(new THREE.Quaternion()), d = ([x, y, z]) => new THREE.Vector3(x, y, z).normalize(), plier = (a, b, v) => o[a] && o[b] && pointer(o[a], o[b], d(v)), couche = /^(volant|passager)/.test(nom), k = couche ? recul / 0.3 : 1
   const cou = ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head']; P.dos.forEach((z, i) => plier(cou[i], cou[i + 1], [0, 1, z * (i < 3 ? k : 1)]))
-  if (nom === 'volant') { o.Neck.updateWorldMatrix(true, false); o.Head.quaternion.copy(o.Neck.getWorldQuaternion(qc).invert().multiply(tete)) } // dos couché, mais la tête reste droite
+  if (couche) { o.Neck.updateWorldMatrix(true, false); o.Head.quaternion.copy(o.Neck.getWorldQuaternion(qc).invert().multiply(tete)) } // dos couché, mais la tête reste droite
   for (const c of ['L', 'R']) {
     const x = Math.sign(o[`${c}_Thigh`].getWorldPosition(new THREE.Vector3()).x), q = { ...P, ...P[c] }, v = (n) => [x * q[n][0], q[n][1], q[n][2]]
     plier(`${c}_Thigh`, `${c}_Calf`, v('cuisse')); plier(`${c}_Calf`, `${c}_Foot`, v('mollet')); plier(`${c}_Foot`, `${c}_Toe0`, v('pied'))
     plier(`${c}_UpperArm`, `${c}_Forearm`, v('bras')); plier(`${c}_Forearm`, `${c}_Hand`, v('avantBras'))
   }
   parent?.add(p.g); p.g.position.copy(pos); p.g.rotation.y = rot; p.g.updateMatrixWorld(true)
+}
+/** Quand la personne parle, sa mâchoire s'ouvre et se ferme. */
+const ouvre = new THREE.Quaternion(), axeBouche = new THREE.Vector3(0, 0, 1)
+function bouche(p) {
+  const m = p.machoire; if (!m || !(p.parle || p.parlait)) return
+  if (!p.parlait) p.machoire0 = m.quaternion.clone()
+  const t = performance.now() / 1000, a = p.parle ? 0.16 * Math.max(0, Math.sin(t * 17) * 0.6 + Math.sin(t * 10.3) * 0.5) : 0
+  m.quaternion.copy(p.machoire0).multiply(ouvre.setFromAxisAngle(axeBouche, a)); p.parlait = p.parle
 }
 const visible = (o) => { while (o) { if (!o.visible) return false; o = o.parent } return true }
 /** À chaque image : anime les personnages proches, fait tourner les roues selon la distance parcourue. */
@@ -311,9 +323,9 @@ export function majRealisme(dt, cam) {
     p.g.getWorldPosition(va); const d = va.distanceTo(cam.position), loin = d > 170
     for (const o of p.peaux) { o.visible = !loin && !o.userData.cache; o.castShadow = d < 45 }
     if (loin || d > 90 || !visible(p.g)) continue
-    if (p.fige) continue // assis au volant
-    p.mixer.update(dt)
-    if (p.bras) { const dir = p.bras.clone(); pointer(p.epaule, p.coude, dir); pointer(p.coude, p.poignet, dir) }
+    if (!p.fige) p.mixer.update(dt) // figé : assis au volant ou passager
+    bouche(p)
+    if (p.bras && !p.fige) { const dir = p.bras.clone(); pointer(p.epaule, p.coude, dir); pointer(p.coude, p.poignet, dir) }
   }
   for (const v of vehicules) {
     const { x, z } = v.g.position, dx = x - v.x, dz = z - v.z; v.x = x; v.z = z

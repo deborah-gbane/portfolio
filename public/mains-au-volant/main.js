@@ -1,11 +1,11 @@
 // Mains au Volant, version navigateur : Three.js (3D) + MediaPipe (mains). Logique dans logique.js.
 import * as THREE from 'three'
 import {
-  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
+  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, devantPersonne, emprise, choisirArrets, prixCourse, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
-import { son, demarrerSon, basculerSon, majMoteur, majFreinSon, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
+import { son, demarrerSon, basculerSon, pauseSon, majRoute, portiere, dire, majMoteur, majFreinSon, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
 import { typeFaute, ajouterExamen, lireHistorique, resumer, svgBarres, svgCourbe, tableau, TYPES_FAUTES } from './bilan.js'
 import { tirerQuiz, noterQuiz, lireQuiz, REUSSITE_QUIZ, QUESTIONS_PAR_QUIZ } from './quiz.js'
 import { monter, PILOTES, VOITURES } from './montee.js'
@@ -604,7 +604,7 @@ function garerPolice(i, s, type = 'berline', lat = W + 3.4) {
 const postes = []
 function posterPolicier(i, s, lat, geste, cote = 0) {
   const perso = personnage('Police_Male_01'); if (!perso) return
-  const r = repere(i, s, lat); perso.g.position.copy(V3(r.x, 0, r.z)); perso.g.rotation.y = -(r.cap + Math.PI) + (geste === 'parle' ? 0.9 : 0); scene.add(perso.g)
+  const r = repere(i, s, lat); perso.g.position.copy(V3(r.x, 0, r.z)); perso.g.rotation.y = -(r.cap + Math.PI) + (geste === 'parle' ? 0.9 : 0); scene.add(perso.g); solides.push({ x: r.x, z: r.z, r: 0.3 })
   perso.anime(geste === 'parle' ? 'parle' : 'attente'); if (geste === 'circulation') postes.push({ perso, libre: V3(N[i][0] * cote, 0, N[i][1] * cote).normalize() })
 }
 function majPostes(t) { // grand geste du bras vers la voie libre
@@ -658,7 +658,7 @@ function majAgent(agent, dt, cible, signe) {
   const [cx, cz] = cible ?? agent.base, dx = cx - agent.x, dz = cz - agent.z, d = Math.hypot(dx, dz)
   const marche = d > 0.15
   if (!marche && !cible) agent.cap = agent.guet
-  if (marche) { const pasM = Math.min(d, 2.2 * dt); agent.x += (dx / d) * pasM; agent.z += (dz / d) * pasM; agent.cap = Math.atan2(dx, dz) }
+  if (marche) { const pasM = Math.min(d, 2.2 * dt); agent.x += (dx / d) * pasM; agent.z += (dz / d) * pasM; agent.cap = Math.atan2(dx, dz); const c = collisionDecor(voituresEnJeu(), agent.x, agent.z, 0.35); if (c) { agent.x += c.nx * c.enfoncement; agent.z += c.nz * c.enfoncement } } // il contourne les voitures
   agent.g.position.copy(V3(agent.x, 0, agent.z)); agent.g.rotation.y = -agent.cap
   agent.jambes.forEach((l, k) => { l.rotation.x = marche ? Math.sin(tempsJeu * 7 + k * Math.PI) * 0.5 : 0 })
   agent.bras.rotation.z = signe ? 0.2 + Math.sin(tempsJeu * 5) * 0.15 : marche ? Math.PI - 0.1 : Math.PI / 2 // signe « stop », bras le long du corps, ou main tendue (papiers)
@@ -701,17 +701,28 @@ function construirePietonsFeu(i, decalage) {
   const habits = [['#2b6fd6', '#f2c14e', '#d9482b'], ['#ffffff', '#8a3fb8', '#1fbf4a'], ['#d9482b', '#14324f', '#ffd400']]
   habits.forEach((h, k) => pietons.push({ i, lat: (t) => latPietonFeu(t + decalage - k * 0.15, k === 1 ? -1 : 1), avance: (k - 1) * 0.9, ...modelePieton(...h) }))
 }
-const positionPieton = (p, t) => {
-  const lat = p.lat(t), s2 = P[(p.i + 1) % piste.n], tx = s2[0] - P[p.i][0], tz = s2[1] - P[p.i][1], l = Math.hypot(tx, tz)
+/** Véhicules qui roulent : { x, z, dl, dp, angle }. `arret` : avec la distance qu'il leur faut pour s'arrêter. */
+let enJeu = [] // joueurs de la partie en cours
+function voituresEnJeu(arret = false) {
+  return enJeu.flatMap((j) => [emprise([j.v.x, j.v.z, j.v.cap], LONGUEUR[categorie] / 2, LARGEUR[categorie]),
+    ...[...j.taxis, ...j.chauffards, ...j.depasseurs].filter((o) => o.ia.actif).map(({ ia }) => emprise(ia.position(), ...(TAILLE_IA[ia.type] ?? TAILLE_IA.voiture), arret ? ia.v : 0))])
+}
+const positionPieton = (p, lat) => {
+  const s2 = P[(p.i + 1) % piste.n], tx = s2[0] - P[p.i][0], tz = s2[1] - P[p.i][1], l = Math.hypot(tx, tz)
   return [P[p.i][0] + N[p.i][0] * lat + (tx / l) * p.avance, P[p.i][1] + N[p.i][1] * lat + (tz / l) * p.avance]
 }
-function majPieton(t) {
+function majPieton(t, dt) {
+  const caisses = voituresEnJeu(), elans = voituresEnJeu(true), gene = (liste, p, lat) => collisionDecor(liste, ...positionPieton(p, lat), 0.45)
+  const bloque = (liste, p, a, b) => { const ici = gene(liste, p, a), la = gene(liste, p, b); return la && (!ici || (ici.enfoncement <= 0.45 && la.enfoncement > ici.enfoncement)) } // collé à la voiture : il peut s'écarter, pas s'enfoncer (vraiment dedans : on le laisse sortir)
   for (const p of pietons) {
-    const [x, z] = positionPieton(p, t), v = (p.lat(t + 0.1) - p.lat(t)) * 10, bouge = Math.abs(v) > 0.1
+    // Il suit son horaire, mais attend si une voiture occupe la place ou arrive trop vite ; ensuite il rattrape son retard en marchant
+    const avant = (p.l ??= p.lat(t)), pasMax = 4.2 * dt, suivant = avant + Math.max(-pasMax, Math.min(pasMax, p.lat(t) - avant))
+    if (!bloque(caisses, p, avant, suivant) && !bloque(elans, p, avant, suivant)) p.l = suivant
+    const [x, z] = positionPieton(p, p.l), v = dt ? (p.l - avant) / dt : 0, bouge = Math.abs(v) > 0.1
     p.g.position.copy(V3(x, bouge && !p.perso ? Math.abs(Math.sin(t * 8)) * 0.06 : 0, z)) // petits pas
     if (p.perso) {
       p.perso.anime(bouge ? 'marche' : 'attente', bouge ? Math.max(0.6, Math.min(1.9, Math.abs(v) / 1.4)) : 1)
-      if (bouge || !p.oriente) { const n = N[p.i], s = v || -p.lat(t); p.g.rotation.y = -Math.atan2(n[0] * s, n[1] * s); p.oriente = true } // il regarde où il va
+      if (bouge || !p.oriente) { const n = N[p.i], s = v || -p.l; p.g.rotation.y = -Math.atan2(n[0] * s, n[1] * s); p.oriente = true } // il regarde où il va
     }
     p.jambes.forEach((jb, k) => { jb.rotation.x = bouge ? Math.sin(t * 8 + k * Math.PI) * 0.5 : 0 })
   }
@@ -935,6 +946,7 @@ function construireBus(i) {
   }
 }
 
+const vendeuses = [], CRIS = ['Attiéké ! Attiéké bien chaud !', 'Bananes, mangues, venez goûter !', 'Approchez, c’est frais et pas cher !', 'Alloco ! Qui veut de l’alloco ?']; let prochainCri = 0
 /** Marché au bord de la route : étals avec parasols, fruits, et des piétons qui traversent. */
 function construireMarche(debut, longueur = 26) {
   const toiles = ['#e0662b', '#1f8a5a', '#f5c400', '#2b6fd6', '#d9482b', '#8a3fb8']
@@ -949,7 +961,7 @@ function construireMarche(debut, longueur = 26) {
     poserBord(etal, debut + k, 0, cote * (W + 2.8), { dl: 1.2, dp: 0.8 })
     const vendeuse = modelePieton(['#e0662b', '#8a3fb8', '#1f8a5a'][k % 3], '#f5c400', '#d9482b', PASSANTS[(k / 3) % 2 ? 4 : 0]), r = repere(debut + k, 1.4, cote * (W + 3.9))
     vendeuse.perso?.anime(k % 2 ? 'parle' : 'attente'); vendeuse.g.rotation.y = -r.cap + (cote > 0 ? 1 : -1) * Math.PI / 2 // elle regarde la route
-    vendeuse.g.position.copy(V3(r.x, 0, r.z)); solides.push({ x: r.x, z: r.z, r: 0.4 })
+    vendeuse.g.position.copy(V3(r.x, 0, r.z)); vendeuses.push({ nom: 'Vendeuse', femme: true, rang: k / 3, perso: vendeuse.perso, x: r.x, z: r.z }); solides.push({ x: r.x, z: r.z, r: 0.4 })
   }
   // Piétons qui traversent de temps en temps (chacun à son rythme)
   ;[[5, 0, 1], [11, 9, -1], [17, 17, 1], [22, 25, -1]].forEach(([k, debutT, sens], q) => {
@@ -984,6 +996,7 @@ function construireVille(debut, longueur) {
   // Véhicules garés le long du trottoir : gbaka (minibus vert et jaune), taxis orange et vieux coupés
   const anciennes = ['#efe6cf', '#8f1f1f', '#2a3f6b', '#1b1b1d', '#c9b48a', '#5b6f4a']
   for (let k = 3, q = 0; k < longueur - 3; k += 7, q++) {
+    if (pietons.some((p) => Math.abs(p.i - debut - k) < 4)) continue // les piétons y attendent pour traverser
     const sorte = q % 3
     const gbaka = sorte === 0 && voiture('minibus', '#1f7a4c', { bande: '#f5c400' })
     const v = gbaka || (sorte === 0 ? vehicule3d('D', '#1f8a5a') : sorte === 1 ? modeleTaxi() : voiture(['berline', 'suv', 'compacte'][q % 3 === 2 ? (q >> 1) % 3 : 0], anciennes[q % anciennes.length]) ?? voitureClassique(anciennes[q % anciennes.length], { bandes: q % 2 === 0 })); scene.remove(v)
@@ -1284,9 +1297,9 @@ function modeleTaxi() {
   const tete = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), m('#4a2e1e')); tete.position.y = 1.75
   const bras = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.6, 0.1), m('#4a2e1e')); bras.position.set(0.32, 1.85, 0)
   const perso = personnage(PASSANTS[numPassant++ % PASSANTS.length])
-  if (perso) { client.add(perso.g); perso.g.rotation.y = -Math.PI / 2; perso.bras = new THREE.Vector3(0.25, 1, 0).normalize() } else client.add(corps, tete, bras)
-  client.position.set(2.2, 0, 1.0); client.visible = false
-  g.add(client); g.userData.client = client
+  if (perso) { client.add(perso.g); perso.g.rotation.y = Math.PI / 2; perso.bras = new THREE.Vector3(0.25, 1, 0).normalize() } else client.add(corps, tete, bras)
+  client.position.set(-2.2, 0, 1.0) // à droite du taxi, côté trottoir; client.visible = false
+  g.add(client); g.userData.client = client; g.userData.persoClient = perso
   return g
 }
 
@@ -1386,7 +1399,7 @@ function creerHud(gauche, largeur, couleur, deux) {
   el.style.left = `${gauche * 100}%`
   el.style.width = `${largeur * 100}%`
   el.innerHTML = `<div class="progres-examen"><span class="etiquette"></span><div class="barre-fond"><div class="barre-plein"></div></div></div><div class="tour"></div><div class="score"></div>${deux ? `<div class="place" style="color:${couleur}"></div>` : ''}
-    <div class="alerte"></div><div class="conseil"></div>${VOLANT_SVG}
+    <div class="alerte"></div><div class="conseil"></div><div class="course"></div>${VOLANT_SVG}
     <button type="button" class="ceinture" aria-pressed="false"></button>
     <button type="button" class="frein-btn" aria-label="Freiner (maintenir appuyé)">🛑<br>FREIN</button>
     <div class="regul" role="group" aria-label="Régulateur de vitesse">
@@ -1404,7 +1417,7 @@ function creerHud(gauche, largeur, couleur, deux) {
   const [bv, bg, bf] = el.querySelectorAll('.barre .plein')
   return { tour: q('.tour'), score: q('.score'), place: q('.place'), alerte: q('.alerte'), rapport: q('.rapport'), kmh: q('.kmh'),
     volantSvg: q('.volant'), regul: q('.regul'), regulTexte: q('.regul .bascule'), freinBouton: q('.frein-btn'), ceinture: q('.ceinture'),
-    progresTexte: q('.progres-examen .etiquette'), progresBarre: q('.progres-examen .barre-plein'), conseil: q('.conseil'), limite: q('.panneau-limite'),
+    progresTexte: q('.progres-examen .etiquette'), progresBarre: q('.progres-examen .barre-plein'), conseil: q('.conseil'), course: q('.course'), limite: q('.panneau-limite'),
     nitro: q('.nitro .plein'), volant: bv, gaz: bg, frein: bf, cligno: q('.cligno') }
 }
 
@@ -1446,7 +1459,7 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
   j.modele.position.copy(V3(j.v.x, 0, j.v.z)); j.modele.rotation.y = -j.v.cap
   j.montee = monter(j.modele, categorie === 'B' ? garage.voiture : categorie, pilote(), num === 0 ? garage.couleur : couleur)
   j.regard = 'poursuite' // poursuite | cockpit (touche C) | interieur (2,5 s quand on attache la ceinture)
-  if (POSTE[categorie]) { j.habitacle = habitacle3d(categorie, num === 0 ? garage.couleur : couleur); j.modele.add(j.habitacle) }
+  if (POSTE[categorie]) { j.habitacle = habitacle3d(categorie, num === 0 ? garage.couleur : couleur); j.habitacle.userData.fixe = true; j.modele.add(j.habitacle) } // fixe : la portière du passager ne l'emporte pas
   if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis, ...j.depasseurs]) ajouterLueur(ch.modele) }
   for (const d of j.depasseurs) d.modele.visible = false
   // Bouton FREIN à l'écran : on appuie (souris ou doigt) tant qu'on veut freiner.
@@ -1540,11 +1553,113 @@ const niveauDebloque = (cat = categorie) => Math.min(NIVEAUX.length - 1, Number(
 
 /** Le véhicule n'est pas un simple rond : on teste l'avant, le milieu et l'arrière (sinon le capot entre dans les arbres et les gens). */
 const LONGUEUR = { A: 2.2, B: 4.6, C: 8.8, D: 10.8 }
+const LARGEUR = { A: 0.4, B: 0.95, C: 1.25, D: 1.28 } // demi-largeur
 const TAILLE_IA = { voiture: [2.25, 0.95], ambulance: [2.7, 1.1], moto: [1.1, 0.45] } // demi-longueur, demi-largeur des autres véhicules
 function collisionVehicule(liste, v) {
   const [ax, az] = avant(v), d = Math.max(0, LONGUEUR[categorie] / 2 - veh.rayon)
   for (const k of d ? [1, -1, 0] : [0]) { const c = collisionDecor(liste, v.x + ax * d * k, v.z + az * d * k, veh.rayon); if (c) return c }
   return null
+}
+
+/* ---------- Passagers : ils attendent aux arrêts, montent à droite, parlent en route et paient à l'arrivée ---------- */
+const CLIENTS = [['Business_Female_01', 'Mariam', 1], ['Male_Adult_18', 'Ibrahim'], ['Female_Adult_03', 'Adjoua', 1], ['Male_Adult_04', 'Serge'], ['Female_Party_02', 'Fatou', 1], ['Male_Adult_12', 'Koffi']]
+const MONITEUR = { nom: 'Moniteur', rang: 1 }, policier = (agent) => ({ nom: 'Policier', perso: agent.perso, rang: 2 })
+const conducteur = (j) => { const k = PILOTES.findIndex(([n]) => n === pilote()); return { nom: PILOTES[k][1], femme: /Female/.test(PILOTES[k][0]), perso: j.montee?.pilote, rang: 3 + k } }
+const BAVARDAGES = ['Il fait chaud aujourd’hui, hein !', 'La route est bonne ici. Merci de conduire doucement.', 'Vous avez votre permis depuis longtemps ?', 'Attention aux nids-de-poule, il y en a partout !', 'Au marché, l’attiéké est très bon.', 'J’aime bien quand on respecte les feux.']
+const LAT_ARRET = W + 1.3
+const arrets = [] // { i, nom, client } ; client : { perso, nom, femme, rang, x, z, trajet, dest, etat }
+const unSur = (l) => l[Math.floor(Math.random() * l.length)]
+function construireArrets() {
+  const libre = (i) => { const r = repere(i, 0, LAT_ARRET); return !solides.some((s) => Math.hypot(s.x - r.x, s.z - r.z) < 1.8 + (s.r ?? Math.max(s.dl, s.dp))) }
+  const gensPossibles = CLIENTS.filter(([n]) => disponible(n) && n !== pilote() && !(categorie === 'A' && n === 'Female_Party_02')) // en jupe, pas sur la moto
+  choisirArrets(piste, parcours, Math.min(5, gensPossibles.length), libre).forEach((a, k) => {
+    const [modele, nom, femme] = gensPossibles[k], perso = personnage(modele), r = repere(a.i, 0, LAT_ARRET)
+    scene.add(perso.g); perso.g.position.copy(V3(r.x, 0, r.z)); perso.g.rotation.y = -r.cap + Math.PI / 2 // face à la route
+    const p = new THREE.Group(), plaque = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.5, 0.06), [0, 0, 0, 0, 1, 1].map((f) => (f ? enseigne(`🚏 ${a.nom.replace(/^L[ea] /, '')}`, '#14324f') : poteauMat))), mat = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.6), poteauMat)
+    plaque.position.y = 2.45; mat.position.y = 1.3; p.add(plaque, mat)
+    const q = repere(a.i, 1.6, W + 2.4); p.position.copy(V3(q.x, 0, q.z)); p.rotation.y = -q.cap + Math.PI; scene.add(p); solides.push({ x: q.x, z: q.z, r: 0.15 })
+    arrets.push({ ...a, client: { perso, modele, nom, femme: !!femme, rang: k, x: r.x, z: r.z } })
+  })
+}
+/** Personnes qui ne sont plus sur le trottoir : les autres voitures freinent pour elles. */
+function gensSurRoute() {
+  const ici = (x, z) => { const [i] = piste.plusProche(x, z); return { i, lat: decalageLateral(piste, i, x, z), x, z } }
+  const monde = [...pietons.map((p) => { const [x, z] = positionPieton(p, p.l ?? 99); return { i: p.i, lat: p.l ?? 99, x, z } }), ...agents.filter((a) => Math.hypot(a.x - a.base[0], a.z - a.base[1]) > 1).map((a) => ici(a.x, a.z))]
+  for (const { client: c } of arrets) if (c?.etat === 'marche') monde.push(ici(c.x, c.z))
+  return monde.filter((g) => Math.abs(g.lat) < W + 0.5)
+}
+/** Point de ton véhicule le plus proche de l'autre, sur sa longueur : le choc a lieu au pare-chocs, pas au milieu du camion. */
+function pointProche(v, ia) {
+  const [ax, az] = avant(v), [x, z] = ia.position(), m = Math.max(0, LONGUEUR[categorie] / 2 - 1.5), u = Math.max(-m, Math.min(m, (x - v.x) * ax + (z - v.z) * az))
+  return { x: v.x + ax * u, z: v.z + az * u }
+}
+/** Fait avancer un véhicule de l'ordinateur : il freine pour les gens et, quoi qu'il arrive, sa caisse n'entre jamais dans quelqu'un. */
+function avancerIA(ia, gens, joueur, dt) {
+  const taille = TAILLE_IA[ia.type] ?? TAILLE_IA.voiture, touche = () => { const c = [emprise(ia.position(), ...taille)]; return gens.some((g) => collisionDecor(c, g.x, g.z, 0.3)) }
+  const { s, lat, actif } = ia, deja = actif && touche(), r = ia.maj({ ...joueur, libre: devantPersonne(gens, ia, ...taille) }, dt)
+  if (!ia.actif || deja || !touche()) return r
+  if (!actif) { ia.actif = false; ia.attente = 1; return null } // il allait apparaître sur quelqu'un : un peu plus tard
+  ia.lat = lat; if (touche()) { ia.s = s; ia.v = 0 } // d'abord sans le pas de côté, sinon il s'arrête
+  return r
+}
+/** Après être descendu, il rejoint le trottoir en contournant la voiture. */
+function rejoindreTrottoir(c, dt) {
+  const dx = c.but.x - c.x, dz = c.but.z - c.z, d = Math.hypot(dx, dz)
+  if (d < 0.15) { c.etat = null; c.perso.anime('attente'); c.perso.g.rotation.y = -c.but.cap + Math.PI / 2; return }
+  const pasM = Math.min(d, 1.4 * dt); c.x += (dx / d) * pasM; c.z += (dz / d) * pasM
+  const h = collisionDecor(voituresEnJeu(), c.x, c.z, 0.35); if (h) { c.x += h.nx * h.enfoncement; c.z += h.nz * h.enfoncement }
+  c.perso.anime('marche', 1); c.perso.g.position.copy(V3(c.x, 0, c.z)); c.perso.g.rotation.y = -Math.atan2(dx, dz)
+}
+const local = new THREE.Vector3()
+function majPassagers(j, kmh, latJ, dt) {
+  const n = piste.n, i = j.indice, devant = (a) => (a.i - i + n) % n, metres = (a) => Math.round((devant(a) * ECART) / 10) * 10
+  const h = j.hud.course, calme = !j.controle && ['poursuite', 'cockpit'].includes(j.regard), recompense = stats.passagers ? `\n💰 ${stats.gains.toLocaleString('fr-FR')} F · ${stats.passagers} passager${stats.passagers > 1 ? 's' : ''}` : ''
+  for (const { client: c } of arrets) if (c?.etat === 'marche') rejoindreTrottoir(c, dt)
+  const a = j.passager // l'arrêt où la personne est montée
+  if (a && j.embarque) { // montée ou descente en cours, filmée du côté droit
+    const c = a.client; j.modele.updateMatrixWorld(true); c.trajet.maj(dt, j.regard === 'passager' ? j.cam : null)
+    h.textContent = j.embarque === 'monte' ? `🚪 ${c.nom} monte… reste à l’arrêt.` : `🚪 ${c.nom} descend… reste à l’arrêt.`
+    const monte = j.embarque === 'monte' && c.trajet.fini, descendu = j.embarque === 'descend' && c.trajet.dehors
+    if (!monte && !descendu) return
+    portiere(); j.embarque = null; if (j.regard === 'passager') j.regard = 'poursuite'
+    if (monte) { c.fautes = j.moniteur.fautes.length; c.depart = i; c.bavarde = 12; dire(c, `Merci ! Je vais ici : ${c.dest.nom}.`); dire(conducteur(j), 'Très bien, c’est parti !'); return }
+    // descendu : il paie, et prendra sa place au bord de la route
+    scene.attach(c.perso.g); c.trajet = null; c.x = -c.perso.g.position.x; c.z = c.perso.g.position.z; c.etat = 'marche'; c.but = repere(c.dest.i, -1.6, LAT_ARRET); j.passager = null
+    const sansFaute = j.moniteur.fautes.length === c.fautes, prix = prixCourse(((c.dest.i - c.depart + n) % n) * ECART, sansFaute)
+    stats.passagers = (stats.passagers ?? 0) + 1; stats.gains = (stats.gains ?? 0) + prix; sauverStats()
+    dire(c, `Voici ${prix} francs. ${sansFaute ? 'Vous conduisez très bien, merci !' : 'Merci, au revoir !'}`)
+    j.hud.alerte.textContent = `💰 ${c.nom} te paie ${prix.toLocaleString('fr-FR')} F CFA${sansFaute ? ' (pourboire : aucune faute !)' : ''}`; j.messageJusqua = performance.now() + 3500
+    c.repos = performance.now() + 20000; j.repart = true; return
+  }
+  if (kmh > 15) j.repart = false // il faut avoir roulé avant de prendre quelqu'un d'autre
+  if (a) a.client.perso.g.visible = j.regard !== 'equiper' // pas d'épaule du passager devant le gros plan de la ceinture
+  if (!a) { // personne à bord : le prochain arrêt où quelqu'un attend
+    const p = arrets.filter((x) => x.client && !x.client.etat && !(x.client.repos > performance.now())).sort((x, y) => (devant(x.client.ou ?? x) + 5) % n - (devant(y.client.ou ?? y) + 5) % n)[0]; if (!p) { h.textContent = recompense.trim(); return }
+    const c = p.client, ou = c.ou ?? p, proche = devant(ou) < 22 || devant(ou) > n - 5
+    c.perso.bras = proche ? BRAS_HAUT : null
+    for (const x of arrets) if (x !== p && x.client && !x.client.trajet) x.client.perso.bras = null
+    if (devant(ou) < 20 && !c.appele) { c.appele = true; dire(c, unSur(['Hé ! S’il vous plaît, vous m’emmenez ?', 'Bonjour ! Vous pouvez me déposer ?', 'Arrêtez-vous, s’il vous plaît !'])) }
+    if (!proche) c.appele = false
+    h.textContent = `🙋🏾 ${c.nom} attend : ${ou.nom}\n${proche ? 'Serre à droite et arrête-toi à côté' : `dans ${metres(ou)} m`}${recompense}`
+    local.copy(V3(c.x, 0, c.z)); j.modele.updateMatrixWorld(); j.modele.worldToLocal(local) // la personne vue du véhicule : droite = -x
+    if (kmh < 3 && calme && !j.repart && latJ > 0 && local.x < -LARGEUR[categorie] - 0.4 && local.x > -8 && Math.abs(local.z) < LONGUEUR[categorie] / 2 + 5) {
+      const autresArrets = arrets.filter((x) => x !== ou).sort((x, y) => devant(x) - devant(y))
+      c.dest = autresArrets[Math.min(autresArrets.length - 1, 1 + Math.floor(Math.random() * 2))]; c.perso.bras = null
+      c.trajet = monter(j.modele, categorie === 'B' ? garage.voiture : categorie, c.modele, '#e3b505', c.perso)
+      if (c.trajet) { j.passager = p; j.embarque = 'monte'; j.regard = 'passager'; dire(conducteur(j), `Bonjour ! Montez, et mettez ${veh.equipement === 'casque' ? 'le casque' : 'la ceinture'}.`) }
+    }
+    return
+  }
+  const c = a.client, d = devant(c.dest) // en route
+  h.textContent = `🧍🏾 ${c.nom} → ${c.dest.nom}\n${d < 12 || d > n - 5 ? 'C’est ici : serre à droite et arrête-toi' : `encore ${metres(c.dest)} m`}${recompense}`
+  if (kmh > j.moniteur.limiteA(i) + 8) { if (!c.peur) { c.peur = true; dire(c, 'Doucement, s’il vous plaît ! Vous roulez trop vite.') } } else if (kmh < j.moniteur.limiteA(i)) c.peur = false
+  if (d < 30 && d > 20 && !c.prevenu) { c.prevenu = true; dire(c, 'C’est juste devant, à droite, s’il vous plaît.') }
+  else if ((c.bavarde -= dt) < 0) { c.bavarde = 22 + Math.random() * 15; dire(c, unSur(BAVARDAGES)) }
+  if (d > n - 14 && d < n - 7) { // arrêt dépassé : on le dépose au suivant
+    c.dest = arrets.filter((x) => x !== c.dest).sort((x, y) => devant(x) - devant(y))[0]; c.prevenu = false
+    dire(c, `Vous avez dépassé mon arrêt ! Déposez-moi au prochain : ${c.dest.nom}.`)
+  }
+  if (kmh < 3 && calme && latJ > 1 && latJ < W && (d <= 5 || d >= n - 4)) { c.ou = c.dest; c.prevenu = false; j.embarque = 'descend'; j.regard = 'passager'; c.trajet.sortir(); dire(c, 'C’est ici. Merci beaucoup !') }
 }
 
 function majJoueur(j, cv, dt) {
@@ -1595,7 +1710,7 @@ function majJoueur(j, cv, dt) {
     if (j.policeVue !== police) { j.policeVue = police; j.controle = null; j.controleFait = false } // contrôle suivant
     for (const a of agents) if (a !== agent) majAgent(a, dt, null, false)
     if (d > piste.n / 2) { j.controle = null; j.controleFait = false } // police derrière nous : prochain contrôle au tour suivant
-    if (!j.controle && !j.controleFait && d <= 15 && d > 2) { j.controle = { depuis: 0, amende: false }; sifflet() }
+    if (!j.controle && !j.controleFait && d <= 15 && d > 2) { j.controle = { depuis: 0, amende: false }; sifflet(); dire(policier(agent), 'Police ! Arrêtez-vous, s’il vous plaît.', { presse: true }) }
     let cibleAgent = null
     if (j.controle) {
       const ct = j.controle
@@ -1608,12 +1723,12 @@ function majJoueur(j, cv, dt) {
       if (kmhAvant < 3 && reste <= 6) {
         cibleAgent = [v.x + N[i][0] * 1.9, v.z + N[i][1] * 1.9] // il vient à la portière
         if (!majAgent(agent, dt, cibleAgent, false)) cibleAgent = 'en route'
-        else ct.depuis += dt
+        else { if (!ct.bonjour) { ct.bonjour = true; dire(policier(agent), `Bonjour. Contrôle : votre ${equip().nom} et vos papiers, s’il vous plaît.`) } ct.depuis += dt }
         if (cibleAgent !== 'en route' && !j.ceinture && !ct.amende) {
-          ct.amende = true
+          ct.amende = true; dire(policier(agent), `Vous roulez sans ${equip().nom} ! C’est dangereux. ${equip().mettre} tout de suite.`)
           j.moniteur.faute(`Contrôle de police : ${equip().nom} absent${veh.equipement === 'ceinture' ? 'e' : ''} !`, 3)
         }
-        if (j.ceinture && ct.depuis > 2) { j.controle = null; j.controleFait = true } // ceinture OK : on repart
+        if (j.ceinture && ct.depuis > 4) { j.controle = null; j.controleFait = true; dire(policier(agent), 'Tout est en règle. Bonne route, et prudence !') } // ceinture OK : on repart
       }
       if (j.controle) {
         j.hud.alerte.textContent = kmhAvant >= 3 || reste > 6 ? '👮🏾 POLICE ! Arrêtez-vous à hauteur de l’agent !'
@@ -1632,6 +1747,7 @@ function majJoueur(j, cv, dt) {
   j.surDos = dos
   // Auto-école : voiture bridée selon le niveau, avec limiteur (au-dessus de 90 possible : le moniteur sanctionne).
   const bride = autoEcole ? (Math.abs(vLong(v) * 3.6) > niveau.limiteur ? 0 : niveau.puissance) : 1
+  if (j.embarque) { c.gaz = c.frein = 0; v.vx = v.vz = 0; v.rapport = 'D'; j.regulActif = false; j.reculDepuis = null } // quelqu'un monte ou descend
   pas(v, c.volant, c.gaz * bride, c.frein, c.freinMain, c.nitro, surPiste, dt, meteo.pluie ? 0.55 : 1, veh)
   j.indice = i
   if (j.num === 0) { stats.km += (vitesse(v) * dt) / 1000; stats.minutes += dt / 60 } // sauvés à chaque examen et toutes les 10 s
@@ -1659,13 +1775,17 @@ function majJoueur(j, cv, dt) {
 
   // Taxis : ils pilent devant toi pour prendre un client. Freine à temps et garde 2 secondes d'écart.
   let chocTaxi = false, tropPres = false
+  const gens = gensSurRoute()
   for (const tx of j.taxis) {
-    const r = tx.ia.maj({ x: v.x, z: v.z, i, vitesse: Math.abs(vLong(v)), t: tempsJeu }, dt)
+    const r = avancerIA(tx.ia, gens, { x: v.x, z: v.z, i, vitesse: Math.abs(vLong(v)), t: tempsJeu }, dt)
     const [px2, pz2, pcap] = tx.ia.position()
     tx.modele.visible = tx.ia.actif
     tx.modele.position.copy(V3(px2, 0, pz2)); tx.modele.rotation.y = -pcap
     const arret = tx.ia.etat === 'arret'
-    tx.modele.userData.client.visible = arret && tx.ia.v < 2
+    const client = tx.modele.userData.client, [ca, sa] = [Math.cos(pcap), Math.sin(pcap)] // il attend 2,2 m à droite du taxi, sauf si ta voiture est à cette place
+    const fait = arret && tx.ia.v < 2 && !collisionDecor([emprise([v.x, v.z, v.cap], LONGUEUR[categorie] / 2, LARGEUR[categorie])], px2 + ca * 2.2 + sa, pz2 - sa * 2.2 + ca, 0.4)
+    if (fait && !client.visible && Math.hypot(px2 - v.x, pz2 - v.z) < 35) dire({ nom: 'Client du taxi', perso: tx.modele.userData.persoClient, rang: 4 }, 'Taxi ! Taxi ! Au Plateau, s’il vous plaît.')
+    client.visible = fait
     for (const l of tx.modele.userData.detresse) l.material.color.set(arret && Math.floor(tempsJeu * 3) % 2 ? '#ffb000' : '#5a3a00')
     for (const mat of tx.modele.userData.feuxStop) mat.emissiveIntensity = arret || tx.ia.vArret < 3 ? 4 : 0.8
     if (r === 'choc') {
@@ -1683,7 +1803,7 @@ function majJoueur(j, cv, dt) {
   let sirene = null, moto = null
   const latJ = decalageLateral(piste, i, v.x, v.z)
   for (const d of j.depasseurs) {
-    const r = d.ia.maj({ x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)), calme: !!j.controle }, dt)
+    const r = avancerIA(d.ia, gens, { x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)), calme: !!j.controle || !!j.embarque }, dt)
     d.modele.visible = d.ia.actif
     if (!d.ia.actif) continue
     const [dx, dz, dcap] = d.ia.position()
@@ -1704,14 +1824,14 @@ function majJoueur(j, cv, dt) {
 
   // Piétons : on ne passe pas au travers ; les toucher arrête la voiture net (faute du moniteur).
   let pietonTouche = false
-  const contact = collisionVehicule(pietons.map((p) => { const [x, z] = positionPieton(p, tempsJeu); return { x, z, r: 0.4 } }), v)
+  const contact = collisionVehicule(pietons.map((p) => { const [x, z] = positionPieton(p, p.l ?? p.lat(tempsJeu)); return { x, z, r: 0.4 } }).concat(arrets.filter((a) => a.client && !a.client.trajet).map((a) => ({ x: a.client.x, z: a.client.z, r: 0.3 }))), v)
   // Faute seulement si la voiture roulait : un piéton qui marche contre une voiture arrêtée n'est pas une faute du conducteur.
   if (contact) { pietonTouche = Math.abs(vLong(v)) * 3.6 > 5; v.x += contact.nx * contact.enfoncement; v.z += contact.nz * contact.enfoncement; v.vx = 0; v.vz = 0; j.secousse = 0.6 }
 
   // Chauffard à contresens : il fonce sur toi, à toi de l'esquiver.
   let attaque = null, procheEnFace = false
   for (const ch of j.chauffards) {
-    const r = ch.ia.maj({ x: v.x, z: v.z, i, calme: !!j.controle }, dt) // au contrôle de police, personne ne te fonce dessus
+    const r = avancerIA(ch.ia, gens, { ...pointProche(v, ch.ia), i, calme: !!j.controle || !!j.embarque }, dt) // au contrôle de police, personne ne te fonce dessus
     if (r === 'choc' || (r === 'esquive' && attaque !== 'choc')) attaque = r
     const [cx, cz, ccap] = ch.ia.position()
     ch.modele.visible = ch.ia.actif
@@ -1724,6 +1844,7 @@ function majJoueur(j, cv, dt) {
     const [x, z, cap] = o.ia.position(), [dl, dp] = TAILLE_IA[o.ia.type] ?? TAILLE_IA.voiture
     return { x, z, angle: cap, dl, dp }
   })
+  const autresV = [...j.taxis, ...j.chauffards, ...j.depasseurs].filter((o) => o.ia.actif).map((o) => o.ia.v)
   const heurt = collisionVehicule(autres, v)
   if (heurt) {
     v.x += heurt.nx * heurt.enfoncement; v.z += heurt.nz * heurt.enfoncement
@@ -1748,6 +1869,7 @@ function majJoueur(j, cv, dt) {
       j.hud.alerte.textContent = `✗ ${fautes.at(-1).texte}  (−${fautes.at(-1).retrait} pt)`
       j.messageJusqua = performance.now() + 3500
       if (fautes.some((f) => f.texte.includes('radar'))) declic()
+      dire(MONITEUR, fautes.at(-1).texte.replace(/[^\p{L}\p{N}\p{P} ]/gu, ''), { presse: true })
     } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? 'Permis perdu ! Touche N pour recommencer.' : ''
     if (m.controle === 'ok') {
       m.controle = null
@@ -1796,6 +1918,11 @@ function majJoueur(j, cv, dt) {
   j.modele.rotation.y = -v.cap // x inversé → rotation inversée
   for (const r of j.modele.userData.avant) r.rotation.y = -c.volant * 0.5 // les roues avant braquent avec le volant
   if (j.modele.userData.corps) j.modele.userData.corps.rotation.z = c.volant * 0.35 * Math.min(1, vitesse(v) / 8) // la moto se penche
+  if (arrets.length) majPassagers(j, kmh, latJ, dt)
+  if (j.num === 0 && tempsJeu > prochainCri) { // au marché, une vendeuse proche appelle les clients
+    const d = (q) => Math.hypot(q.x - v.x, q.z - v.z), q = vendeuses.reduce((m, o) => (!m || d(o) < d(m) ? o : m), null)
+    if (q && d(q) < 14) { prochainCri = tempsJeu + 9 + Math.random() * 8; dire(q, unSur(CRIS)) }
+  }
   const [ax, az] = avant(v)
   // Les changements de vue se décident avant de placer la caméra : sinon une image est rendue depuis l'intérieur de la carrosserie
   if (j.regard === 'equiper' && j.tEquip >= j.montee.equipement.duree) { grosPlan(false); j.montee.finEquiper(true); if (j.habitacle) { j.regard = 'interieur'; j.resteInterieur = 1.6 } else j.regard = j.regardAvant }
@@ -1810,6 +1937,7 @@ function majJoueur(j, cv, dt) {
     const avantGeste = j.tEquip, duree = j.montee.equipement.duree; j.tEquip += dt
     if (avantGeste < duree * 0.71 && j.tEquip >= duree * 0.71) declic()
     j.montee.equiper(Math.min(j.tEquip, duree), j.cam)
+  } else if (j.regard === 'passager') { // la caméra est placée par la montée du passager
   } else if (j.regard === 'interieur') { // assis au volant : la caméra suit l'œil du conducteur
     const h = j.habitacle
     h.userData.volant.rotation.z = -c.volant * 1.6
@@ -1835,6 +1963,8 @@ function majJoueur(j, cv, dt) {
   if (j.num === 0) {
     majMoteur(kmh, c.gaz, categorie)
     majFreinSon(c.frein, kmh)
+    const loinDe = (k) => Math.min((k - i + piste.n) % piste.n, (i - k + piste.n) % piste.n), foule = pietons.reduce((m, p) => Math.min(m, loinDe(p.i)), 99)
+    majRoute({ kmh, surPiste: dist < W + 0.3, ville: Math.max(0, 1 - foule / 16), trafic: autres.map((o, k) => ({ d: Math.hypot(o.x - v.x, o.z - v.z), v: autresV[k] })) })
     j.tCligno += dt
     if (clignote && j.tCligno > 0.4) { j.tCligno = 0; clignotant() }
   }
@@ -2022,7 +2152,7 @@ function dessinerPip(video, dessin, joueurs, groupes) {
 let enPause = false
 let tempsJeu = 0 // horloge du jeu (feux, piéton, moniteur) : s'arrête pendant la pause
 function basculerPause() {
-  enPause = !enPause
+  enPause = !enPause; pauseSon(enPause)
   $('#pause').hidden = !enPause
   $('#bouton-pause').textContent = enPause ? '▶ Reprendre' : '⏸ Pause'
   if (enPause) $('#reprendre').focus()
@@ -2396,6 +2526,8 @@ function lancer(nbJoueurs, salle, voie) {
   const joueurs = deux
     ? [creerJoueur(0, '#ff4a1c', -3.5, TOUCHES.j1, [0, 0.5], true), creerJoueur(1, '#2f7dff', 3.5, TOUCHES.j2, [0.5, 0.5], true)]
     : [creerJoueur(0, '#ff4a1c', voie, TOUCHES.solo, [0, 1], false)]
+  enJeu = joueurs
+  if (autoEcole && !modeCreneau && !deux && !salle) construireArrets()
   if (modeCreneau) {
     preparerCreneau(joueurs[0])
     consigne = () => message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\nG = marche avant / arrière (ou les deux pouces 👍 / 👎). Chaque contact coûte 2 points.', 7000)
@@ -2466,7 +2598,7 @@ function lancer(nbJoueurs, salle, voie) {
     if (!enPause) tempsJeu += dt
     if (Math.floor(tempsJeu / 10) !== Math.floor((tempsJeu - dt) / 10)) sauverStats()
     majFeux(tempsJeu)
-    majPieton(tempsJeu)
+    majPieton(tempsJeu, enPause ? 0 : dt)
     majGyrophares(tempsJeu); majPostes(tempsJeu)
     majClignotantsDecor(tempsJeu)
     if (!enPause) {

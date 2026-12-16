@@ -22,6 +22,7 @@ export function basculerSon() {
   son.actif = !son.actif
   localStorage.setItem('mains-au-volant-son', son.actif ? 'on' : 'off')
   if (sortie) sortie.gain.setTargetAtTime(son.actif ? 0.6 : 0, ac.currentTime, 0.05)
+  if (!son.actif) taire()
   return son.actif
 }
 
@@ -111,4 +112,62 @@ export function majMotoSon(distance) {
   const t = ac.currentTime
   motoSon.o.frequency.setTargetAtTime(140 + Math.max(0, 40 - Math.abs(distance)) * 3, t, 0.05)
   motoSon.g.gain.setTargetAtTime(Math.max(0, 0.07 - Math.abs(distance) / 700), t, 0.05)
+}
+
+/** Pause : tout se tait, voix comprises. */
+export function pauseSon(on) { if (on) taire(); if (ac) on ? ac.suspend() : ac.resume() }
+
+/* ---------- Bruits de la route : pneus sur le bitume, vent, voitures croisées, ville ---------- */
+let route = null
+function souffle(tampon, type, freq, q = 0.7) {
+  const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = tampon; src.loop = true
+  f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0
+  src.connect(f); f.connect(g); g.connect(sortie); src.start(0, Math.random() * 2); return { f, g }
+}
+/** kmh ; surPiste : bitume ou terre ; trafic : [{ d (m), v (m/s) }] des voitures proches ; ville : 0 à 1 (gens, marché). */
+export function majRoute({ kmh, surPiste, trafic, ville }) {
+  if (!ac) return
+  if (!route) {
+    const b = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = b.getChannelData(0); for (let k = 0; k < d.length; k++) d[k] = Math.random() * 2 - 1
+    route = { pneus: souffle(b, 'lowpass', 300), graviers: souffle(b, 'bandpass', 700, 1.2), vent: souffle(b, 'bandpass', 1600, 0.4), croise: souffle(b, 'bandpass', 480, 0.6), foule: souffle(b, 'bandpass', 420, 2.5), klaxon: ac.currentTime + 6 }
+  }
+  const t = ac.currentTime, r = Math.min(kmh / 90, 1.3), regler = (s, v, f) => { s.g.gain.setTargetAtTime(v, t, 0.12); if (f) s.f.frequency.setTargetAtTime(f, t, 0.12) }
+  regler(route.pneus, 0.34 * Math.sqrt(r) * (surPiste ? 1 : 0.6), 160 + r * 420)
+  regler(route.graviers, surPiste ? 0 : Math.min(0.3, r * 0.8) * (0.6 + Math.random() * 0.8)) // terre et cailloux : irrégulier
+  regler(route.vent, 0.07 * r * r, 900 + r * 900)
+  const pres = trafic.reduce((m, o) => { const f = Math.max(0, 1 - o.d / 35) ** 2 * Math.min(1, 0.25 + o.v / 14); return f > m.f ? { f, v: o.v } : m }, { f: 0, v: 0 })
+  regler(route.croise, 0.4 * pres.f, 320 + pres.v * 25)
+  regler(route.foule, ville * (0.07 + 0.04 * Math.sin(t * 2.3) * Math.sin(t * 5.1)), 380 + 90 * Math.sin(t * 3.7))
+  if (t > route.klaxon) { // au loin, quelqu'un klaxonne
+    route.klaxon = t + 8 + Math.random() * 14; const f = 340 + Math.random() * 160, volume = 0.012 + ville * 0.02
+    for (let k = 0; k < 1 + Math.floor(Math.random() * 2); k++) { bip(f, 0.22, { type: 'sawtooth', volume, debut: k * 0.32 }); bip(f * 1.26, 0.22, { type: 'sawtooth', volume, debut: k * 0.32 }) }
+  }
+}
+/** Portière qui claque. */
+export const portiere = () => { bip(95, 0.16, { type: 'triangle', volume: 0.4, glisse: 45 }); bip(1500, 0.03, { volume: 0.04 }) }
+
+/* ---------- Voix : synthèse vocale du navigateur, en français, avec sous-titre ---------- */
+const FEMININES = /am[ée]lie|audrey|aur[ée]lie|marie|virginie|flo|sandy|shelley|grandma|hortense|julie|denise|caroline|google/i, MASCULINES = /thomas|jacques|eddy|reed|rocko|grandpa|paul|henri|nicolas|claude|daniel/i
+let file = [], enCours = null
+function choisirVoix(femme, rang) {
+  const fr = (globalThis.speechSynthesis?.getVoices() ?? []).filter((v) => v.lang.startsWith('fr')), bonnes = fr.filter((v) => (femme ? FEMININES : MASCULINES).test(v.name))
+  return bonnes.length ? bonnes[rang % bonnes.length] : fr[0]
+}
+/** `qui` : { nom, femme, rang (voix différente par personne), perso (sa bouche bouge) }. `presse` : coupe la parole aux autres. */
+export function dire(qui, texte, { presse = false } = {}) {
+  if (presse) taire(); else if (file.length > 2) return // trop de monde parle : on laisse passer
+  file.push({ qui, texte }); if (!enCours) suivante()
+}
+export function taire() { file = []; const e = enCours; enCours = null; if (e) { clearTimeout(e.fin); if (e.qui.perso) e.qui.perso.parle = false } globalThis.speechSynthesis?.cancel(); sousTitre('') }
+const sousTitre = (t) => { const el = document.querySelector('#dialogue'); if (el) { el.textContent = t; el.hidden = !t } }
+function suivante() {
+  const e = (enCours = file.shift() ?? null); if (!e) return sousTitre('')
+  const { qui, texte } = e, duree = 900 + texte.length * 68, finir = () => { if (enCours !== e) return; clearTimeout(e.fin); if (qui.perso) qui.perso.parle = false; suivante() }
+  sousTitre(`${qui.nom} : ${texte}`); if (qui.perso) qui.perso.parle = true
+  const voix = son.actif && choisirVoix(qui.femme, qui.rang ?? 0)
+  e.fin = setTimeout(finir, voix ? duree * 2 : duree) // sans voix, ou si le navigateur oublie de dire qu'il a fini
+  if (!voix) return
+  const u = (e.u = new SpeechSynthesisUtterance(texte)) // gardé dans `e` : sinon Chrome peut l'oublier avant la fin
+  u.voice = voix; u.lang = voix.lang; u.rate = 1.08; u.pitch = qui.femme && !FEMININES.test(voix.name) ? 1.5 : !qui.femme && !MASCULINES.test(voix.name) ? 0.7 : 0.92 + ((qui.rang ?? 0) % 3) * 0.08
+  u.onend = u.onerror = finir; speechSynthesis.speak(u)
 }

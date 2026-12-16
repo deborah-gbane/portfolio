@@ -7,26 +7,26 @@
   <meta name="author" content="Aïcha Déborah Gbane" />
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js",
-      "./logique.js": "./logique.js?v=15fe44c6",
-      "./sons.js": "./sons.js?v=15fe44c6",
-      "./bilan.js": "./bilan.js?v=15fe44c6",
-      "./quiz.js": "./quiz.js?v=15fe44c6",
-      "./montee.js": "./montee.js?v=15fe44c6",
-      "./realisme.js": "./realisme.js?v=15fe44c6",
-      "./vehicules.js": "./vehicules.js?v=15fe44c6",
-      "./reseau.js": "./reseau.js?v=15fe44c6" } }
+      "./logique.js": "./logique.js?v=a5901fcf",
+      "./sons.js": "./sons.js?v=a5901fcf",
+      "./bilan.js": "./bilan.js?v=a5901fcf",
+      "./quiz.js": "./quiz.js?v=a5901fcf",
+      "./montee.js": "./montee.js?v=a5901fcf",
+      "./realisme.js": "./realisme.js?v=a5901fcf",
+      "./vehicules.js": "./vehicules.js?v=a5901fcf",
+      "./reseau.js": "./reseau.js?v=a5901fcf" } }
   </script>
   <!-- ?v= : numéro changé par ../publier.sh, pour que le navigateur ne mélange jamais anciens et nouveaux fichiers -->
   <link rel="modulepreload" href="./vendor/three.module.js" />
-  <link rel="modulepreload" href="./main.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./logique.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./sons.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./bilan.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./quiz.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./montee.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./realisme.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./vehicules.js?v=15fe44c6" />
-  <link rel="modulepreload" href="./reseau.js?v=15fe44c6" />
+  <link rel="modulepreload" href="./main.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./logique.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./sons.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./bilan.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./quiz.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./montee.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./realisme.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./vehicules.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./reseau.js?v=a5901fcf" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
@@ -49,6 +49,10 @@
     .hud .conseil { position: absolute; left: 50%; top: 90px; transform: translateX(-50%); max-width: 90%; text-align: center;
       background: #1f5fd3dd; border-radius: 10px; padding: 6px 12px; font-size: 16px; }
     .hud .conseil:empty { display: none; }
+    .hud .course { position: absolute; left: 12px; top: 92px; max-width: 250px; font-size: 15px; font-weight: 700; line-height: 1.35; background: #0b0f17d0; border-left: 4px solid #ffd84a; border-radius: 8px; padding: 6px 10px; white-space: pre-line; }
+    .hud .course:empty { display: none; }
+    #dialogue { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); max-width: min(640px, 70vw); background: #000b; border-radius: 12px; padding: 8px 16px; font-size: 19px; text-align: center; pointer-events: none; z-index: 2; }
+    #dialogue[hidden] { display: none; }
     .hud .panneau-limite { display: none; }
     body.auto-ecole .hud .panneau-limite { display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 50%;
       background: #fff; border: 7px solid #d31f1f; color: #111; font-size: 22px; font-weight: 700; text-shadow: none; margin-right: 12px; vertical-align: middle; }
@@ -247,6 +251,7 @@
   <div id="vision" class="ombre"></div>
   <canvas id="pip" width="320" height="240" hidden></canvas>
   <div id="retro" aria-hidden="true"></div>
+  <div id="dialogue" class="ombre" aria-live="polite" hidden></div>
   <div id="message"></div>
   <div id="tuto" hidden role="dialog" aria-live="polite" aria-label="Tutoriel des gestes">
     <p class="petit">Tutoriel des gestes · <span id="tuto-etape"></span></p>
@@ -408,6 +413,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=15fe44c6"></script>
+  <script type="module" src="./main.js?v=a5901fcf"></script>
 </body>
 </html>
