@@ -737,12 +737,12 @@ function majAgent(agent, dt, cible, signe) {
   const [cx, cz] = cible ?? agent.base, dx = cx - agent.x, dz = cz - agent.z, d = Math.hypot(dx, dz)
   const marche = d > 0.15
   if (!marche && !cible) agent.cap = agent.guet
-  if (marche) { const pasM = Math.min(d, 2.2 * dt); agent.x += (dx / d) * pasM; agent.z += (dz / d) * pasM; agent.cap = Math.atan2(dx, dz); const c = collisionDecor(voituresEnJeu(), agent.x, agent.z, 0.35); if (c) { agent.x += c.nx * c.enfoncement; agent.z += c.nz * c.enfoncement } } // il contourne les voitures
+  if (marche) { const pasM = Math.min(d, (d > 6 ? 4 : 2.2) * dt); agent.x += (dx / d) * pasM; agent.z += (dz / d) * pasM; agent.cap = Math.atan2(dx, dz); const c = collisionDecor(voituresEnJeu(), agent.x, agent.z, 0.35); if (c) { agent.x += c.nx * c.enfoncement; agent.z += c.nz * c.enfoncement } } // il contourne les voitures
   agent.g.position.copy(V3(agent.x, 0, agent.z)); agent.g.rotation.y = -agent.cap
   agent.jambes.forEach((l, k) => { l.rotation.x = marche ? Math.sin(tempsJeu * 7 + k * Math.PI) * 0.5 : 0 })
   agent.bras.rotation.z = signe ? 0.2 + Math.sin(tempsJeu * 5) * 0.15 : marche ? Math.PI - 0.1 : Math.PI / 2 // signe « stop », bras le long du corps, ou main tendue (papiers)
   if (agent.perso) {
-    agent.perso.anime(marche ? 'marche' : cible ? 'parle' : 'attente', marche ? 1.55 : 1)
+    agent.perso.anime(marche ? 'marche' : cible ? 'parle' : 'attente', marche ? (d > 6 ? 2.4 : 1.55) : 1)
     agent.perso.bras = signe && !marche ? BRAS_HAUT : null // « stop » : bras levé
   }
   return !marche
@@ -1660,8 +1660,8 @@ function construireArrets() {
     arrets.push({ ...a, client: { perso, modele, nom, femme: !!femme, rang: k, x: r.x, z: r.z } })
   })
 }
-/* ---------- Poursuite : sans ceinture ou trop vite, une voiture de police te suit jusqu'à ce que tu t'arrêtes ---------- */
-const AMENDES = { ceinture: 10000, vitesse: 20000 }, VITE_COURSE = 110 // F CFA ; km/h toléré en course devant un poste de police
+/* ---------- Poursuite : sans ceinture, trop vite ou contrôle évité, une voiture de police te suit jusqu'à ce que tu t'arrêtes ---------- */
+const AMENDES = { ceinture: 10000, vitesse: 20000, refus: 10000 }, VITE_COURSE = 110 // F CFA ; km/h toléré en course devant un poste de police
 const enChasse = (j) => j.chasse?.ia.actif && j.chasse.ia.phase === 'chasse'
 /** Voiture et agent de la poursuite, cachés jusqu'à la première infraction. */
 function preparerChasse(j) {
@@ -1675,9 +1675,15 @@ function finirChasse(j, fin) {
   const h = j.chasse; h.arret = null; h.repos = 20; h.ia.finir()
   if (fin === 'seme') { j.hud.alerte.textContent = '🚓 La police a perdu ta trace…'; j.messageJusqua = performance.now() + 2500 }
 }
+const sansEquipement = () => (veh.equipement === 'casque' ? 'sans casque' : 'sans ceinture')
+function lancerChasse(j, i, kmh, motif) {
+  const h = j.chasse; if (!h || enChasse(j)) return
+  Object.assign(h, { motif, arret: null, refus: motif === 'refus', kmh: Math.round(kmh) }); h.agent.g.visible = false; h.ia.lancer(i, Math.abs(vLong(j.v))) // refus : déjà compté par le moniteur, l'amende est majorée
+  sifflet(); dire(policier(h.agent), { vitesse: 'Police ! Vous roulez trop vite. Arrêtez-vous !', ceinture: `Police ! Vous roulez ${sansEquipement()}. Arrêtez-vous !`, refus: 'Hé ! Il ne s’est pas arrêté au contrôle ! Suivez cette voiture !' }[motif], { presse: true })
+}
 function majChasse(j, i, kmh, c, dt) {
   const h = j.chasse; if (!h) return
-  const { ia, agent } = h, v = j.v, occupe = j.controle || j.embarque, qui = policier(agent), absent = veh.equipement === 'casque' ? 'sans casque' : 'sans ceinture'
+  const { ia, agent } = h, v = j.v, occupe = j.controle || j.embarque, qui = policier(agent), absent = sansEquipement()
   h.repos -= dt
   if (!enChasse(j)) {
     if (agent.g.visible && majAgent(agent, dt, null, false)) agent.g.visible = false // il est remonté dans sa voiture
@@ -1686,8 +1692,7 @@ function majChasse(j, i, kmh, c, dt) {
     h.sansCeinture = !j.ceinture && kmh > 20 ? h.sansCeinture + dt : 0
     const motif = j.moniteur ? (j.moniteur.enExces ? 'vitesse' : h.sansCeinture > 8 ? 'ceinture' : null) : devantPoste ? (kmh > VITE_COURSE ? 'vitesse' : !j.ceinture ? 'ceinture' : null) : null
     if (!motif || h.repos > 0 || occupe || ia.actif || agent.g.visible) return
-    Object.assign(h, { motif, arret: null, refus: false, kmh: Math.round(kmh) }); ia.lancer(i, Math.abs(vLong(v)))
-    sifflet(); dire(qui, motif === 'vitesse' ? 'Police ! Vous roulez trop vite. Arrêtez-vous !' : `Police ! Vous roulez ${absent}. Arrêtez-vous !`, { presse: true }); return
+    lancerChasse(j, i, kmh, motif); return
   }
   if (occupe) return
   if (!h.arret) {
@@ -1696,7 +1701,7 @@ function majChasse(j, i, kmh, c, dt) {
       h.arret = { t: 0 }; agent.base = [x + N[k][0] * 1.7, z + N[k][1] * 1.7]; Object.assign(agent, { x: agent.base[0], z: agent.base[1], cap, guet: cap }); agent.g.visible = true; return
     }
     if (ia.duree > 25 && !h.refus) { h.refus = true; j.moniteur?.faute('Refus de s’arrêter : la police te poursuit', 4); if (!j.moniteur) j.score = Math.max(0, j.score - 500) }
-    j.hud.alerte.textContent = `🚨 LA POLICE TE POURSUIT (${h.motif === 'vitesse' ? `${h.kmh} km/h, trop vite` : absent}) : freine et arrête-toi !`; j.messageJusqua = performance.now() + 300; return
+    j.hud.alerte.textContent = `🚨 LA POLICE TE POURSUIT (${{ vitesse: `${h.kmh} km/h, trop vite`, ceinture: absent, refus: 'tu as évité le contrôle' }[h.motif]}) : freine et arrête-toi !`; j.messageJusqua = performance.now() + 300; return
   }
   // Arrêté : on ne repart qu'après l'amende, ceinture attachée
   const a = h.arret; j.regulActif = false; c.gaz = 0; c.frein = 0; v.vx = v.vz = 0; v.rapport = 'D'; j.reculDepuis = null
@@ -1705,7 +1710,7 @@ function majChasse(j, i, kmh, c, dt) {
     if (!a.amende) {
       a.amende = AMENDES[h.motif] + (h.refus ? 20000 : 0); stats.gains = Math.max(0, (stats.gains ?? 0) - a.amende); sauverStats()
       if (h.motif === 'ceinture') j.moniteur?.faute(`Arrêté par la police : tu roulais ${absent}`, 2) // l'excès de vitesse est déjà compté par le moniteur
-      dire(qui, `Bonjour. ${h.motif === 'vitesse' ? `Vous rouliez à ${h.kmh} kilomètres heure, c’est trop vite` : `Vous roulez ${absent}, c’est dangereux`}. Amende : ${a.amende.toLocaleString('fr-FR')} francs.`, { presse: true })
+      dire(qui, `Bonjour. ${{ vitesse: `Vous rouliez à ${h.kmh} kilomètres heure, c’est trop vite`, ceinture: `Vous roulez ${absent}, c’est dangereux`, refus: `Vous avez refusé de vous arrêter au contrôle${j.ceinture ? '' : `, et vous roulez ${absent}`}` }[h.motif]}. Amende : ${a.amende.toLocaleString('fr-FR')} francs.`, { presse: true })
     }
     a.t += dt
     j.hud.alerte.textContent = j.ceinture ? `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. Attends la fin du contrôle…` : `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. ${veh.equipement === 'casque' ? 'Mets ton casque' : 'Attache ta ceinture'} pour repartir (bouton ou touche B) !`
@@ -1835,25 +1840,21 @@ function majJoueur(j, cv, dt) {
   j.hud.regul.classList.toggle('actif', j.regulActif)
   j.hud.regulTexte.setAttribute('aria-pressed', j.regulActif)
 
-  // Contrôle de police : l'agent fait signe de s'arrêter, la voiture est arrêtée sur le bas-côté.
-  // Sans ceinture : −3 points, et on ne repart qu'une fois la ceinture attachée.
+  // Contrôle de police : l'agent fait signe de s'arrêter, à toi de freiner. Sans ceinture : −3 points.
+  // Passer sans s'arrêter, ou repartir avant la fin : refus, et la police te poursuit.
   const police = j.moniteur && prochainePolice(i)
   if (police) {
     const d = (police.i - i + piste.n) % piste.n, agent = agents.find((a) => a.i === police.i)
-    if (j.policeVue !== police) { j.policeVue = police; j.controle = null; j.controleFait = false } // contrôle suivant
+    if (j.policeVue !== police) { if (j.controle && j.policeVue) lancerChasse(j, i, kmhAvant, 'refus'); j.policeVue = police; j.controle = null; j.controleFait = false } // contrôle suivant
     for (const a of agents) if (a !== agent) majAgent(a, dt, null, false)
     if (d > piste.n / 2) { j.controle = null; j.controleFait = false } // police derrière nous : prochain contrôle au tour suivant
-    if (!j.controle && !j.controleFait && d <= 15 && d > 2) { j.controle = { depuis: 0, amende: false }; sifflet(); dire(policier(agent), 'Police ! Arrêtez-vous, s’il vous plaît.', { presse: true }) }
+    if (!j.controle && !j.controleFait && d <= 15 && d > 2) { j.controle = { depuis: 0, amende: false }; j.regulActif = false; sifflet(); dire(policier(agent), 'Police ! Arrêtez-vous, s’il vous plaît.', { presse: true }) }
     let cibleAgent = null
     if (j.controle) {
       const ct = j.controle
-      // Le policier fait signe : on freine pour s'arrêter à sa hauteur (≈ 3 points avant lui), puis on avance au pas si on est trop loin.
-      const reste = Math.max(0, (d - 3) * ECART), vm = Math.abs(vLong(v))
-      j.regulActif = false; c.gaz = 0
-      const vCible = reste < 1 ? 0 : Math.min(8, Math.sqrt(2 * 2.5 * reste)) // vitesse qui baisse en douceur jusqu'à l'agent
-      if (vm > vCible) c.frein = reste < 1 ? 1 : Math.min(1, (vm - vCible) / 3 + 0.2)
-      else { c.frein = 0; c.gaz = 1 } // la voiture est bridée au niveau débutant : plein gaz = avancer doucement
-      if (kmhAvant < 3 && reste <= 6) {
+      // Personne ne freine à ta place : tu t'arrêtes devant l'agent, ou tu passes et la police te prend en chasse.
+      j.moniteur.arretePolice = false // tant que le contrôle n'est pas fini, passer l'agent compte comme un refus
+      if (kmhAvant < 3) {
         cibleAgent = [v.x + N[i][0] * 1.9, v.z + N[i][1] * 1.9] // il vient à la portière
         if (!majAgent(agent, dt, cibleAgent, false)) cibleAgent = 'en route'
         else { if (!ct.bonjour) { ct.bonjour = true; dire(policier(agent), `Bonjour. Contrôle : votre ${equip().nom} et vos papiers, s’il vous plaît.`) } ct.depuis += dt }
@@ -1864,7 +1865,7 @@ function majJoueur(j, cv, dt) {
         if (j.ceinture && ct.depuis > 4) { j.controle = null; j.controleFait = true; dire(policier(agent), 'Tout est en règle. Bonne route, et prudence !') } // ceinture OK : on repart
       }
       if (j.controle) {
-        j.hud.alerte.textContent = kmhAvant >= 3 || reste > 6 ? '👮🏾 POLICE ! Arrêtez-vous à hauteur de l’agent !'
+        j.hud.alerte.textContent = kmhAvant >= 3 ? `👮🏾 CONTRÔLE DE POLICE : freine et arrête-toi !${j.chasse ? ' Sinon la police te poursuit.' : ''}`
           : cibleAgent === 'en route' ? '👮🏾 L’agent s’approche de ta portière… reste arrêté·e.'
           : j.ceinture ? `👮🏾 Contrôle : ${equip().nom} OK, permis ${veh.lettre} en règle… Vous pouvez repartir.`
           : `👮🏾 Vous roulez ${equip().sans} : −3 points. ${equip().mettre} (bouton ou touche B) pour repartir.`
@@ -2243,6 +2244,7 @@ function majTuto(dt, possible) {
   if (tuto.etape < 0) {
     if (!possible || !vision.pret || tempsJeu < 4 || localStorage.getItem(CLE_TUTO) || tuto.vu) return // après l'arrivée de la caméra
     tuto.vu = true; tuto.etape = 0; tuto.tenu = 0; enPause = true; $('#tuto').hidden = false
+    $('#tuto-passer').hidden = true; setTimeout(() => { $('#tuto-passer').hidden = false }, 20000) // on essaie vraiment ; la sortie reste là si la caméra ne voit pas les mains
   }
   const [texte, ok] = TUTO[tuto.etape], c = vision.commandes[0] ?? commandesVides()
   if ($('#tuto-texte').textContent !== texte) { $('#tuto-texte').textContent = texte; $('#tuto-etape').textContent = `geste ${tuto.etape + 1}/${TUTO.length}` }
@@ -2677,6 +2679,7 @@ function lancer(nbJoueurs, salle, voie) {
     for (const j of joueurs) { j.montee?.passer(); j.debutTour = performance.now() }
     if (document.body.classList.contains('en-montee')) autres.forEach((m, k) => { m.visible = vus[k] })
     eclairer(0); document.body.classList.remove('en-montee'); $('#passer').hidden = true; consigne?.(); consigne = null
+    if (autoEcole) dire(MONITEUR, `Bonjour ${nomJoueur()} ! ${equip().mettre === 'Attachez-la' ? 'Attache ta ceinture' : 'Mets ton casque'}, et en route.`)
     $('#aide').hidden = true; setTimeout(() => ($('#aide').hidden = joueurs.some((j) => vitesse(j.v) > 2.8)), 6500); setTimeout(() => ($('#aide').hidden = true), 14000) // après le message de départ, puis place au moniteur ; H pour la revoir
   }
   const autres = joueurs.flatMap((j) => [...j.chauffards, ...j.taxis, ...j.depasseurs].map((x) => x.modele)), vus = autres.map((m) => m.visible) // personne devant la caméra pendant la scène
@@ -3085,7 +3088,45 @@ const majBoutonSon = () => { $('#bouton-son').textContent = son.actif ? '🔊' :
 $('#bouton-son').onclick = (e) => { demarrerSon(); basculerSon(); majBoutonSon(); e.currentTarget.blur() }
 majBoutonSon()
 
-$('#solo').onclick = () => demarrer(1)
+/* Avant la première partie de chaque personne : son prénom, puis les gestes un par un (obligatoires), puis l'entraînement devant la caméra (TUTO). */
+const CLE_GUIDE = 'mains-au-volant-guide' // prénom de la dernière personne qui a lu les gestes
+const GESTES_DEPART = [ // [titre, mains, texte mains, touches, texte clavier]
+  ['Tourner', '✊✊', 'Tiens tes deux mains devant toi comme sur un volant. Penche-les à gauche ou à droite.', ['←', '→'], 'Les flèches gauche et droite tournent le volant.'],
+  ['Accélérer', '✊', 'Ferme la main : un poing pour avancer doucement, deux poings pour aller plus vite.', ['↑'], 'Garde la flèche du haut appuyée.'],
+  ['Freiner', '✋✋', 'Ouvre les deux mains. Garde-les ouvertes jusqu’à l’arrêt.', ['↓'], 'Garde la flèche du bas appuyée jusqu’à l’arrêt.'],
+  ['Ralentir', '✋✊', 'Une main ouverte et l’autre fermée : la voiture ralentit doucement.', ['↑'], 'Lâche la flèche du haut : la voiture ralentit toute seule.'],
+  ['Reculer', '✋✋', 'À l’arrêt, garde les deux mains ouvertes 1 seconde. Ferme le poing pour repartir en avant.', ['↓'], 'À l’arrêt, garde la flèche du bas 1 seconde. La flèche du haut repart en avant.'],
+  ['Mettre ta ceinture', '🤟', 'Lève 3 doigts une demi-seconde. Sans ceinture, la police te poursuit !', ['B'], 'Appuie sur B. Sans ceinture, la police te poursuit !'],
+]
+function avantDepart(suite) {
+  const nom = () => $('#prenom').value.trim(), boite = $('#avant'), clavierSeul = !$('#webcam').checked
+  if (nom() && localStorage.getItem(CLE_GUIDE) === nom()) { suite(); return }
+  let k = 0, attente
+  const montrer = () => {
+    const [titre, mains, texte, touches, texteClavier] = GESTES_DEPART[k], dernier = k === GESTES_DEPART.length - 1, b = $('#avant-suivant')
+    $('#avant-pas').textContent = `${nom()}, voici comment conduire (${k + 1} sur ${GESTES_DEPART.length})`
+    $('#avant-geste').textContent = veh.equipement === 'casque' && dernier ? 'Mettre ton casque' : titre; $('#avant-texte').textContent = clavierSeul ? texteClavier : texte
+    $('#avant-mains').replaceChildren(...(clavierSeul ? touches : [...new Intl.Segmenter('fr').segment(mains)].map((x) => x.segment)).map((t) => Object.assign(document.createElement(clavierSeul ? 'kbd' : 'span'), { textContent: t })))
+    $('#avant-mains').classList.toggle('volant', !k && !clavierSeul)
+    $('#avant-points').innerHTML = GESTES_DEPART.map((_, q) => `<i${q <= k ? ' class="vu"' : ''}></i>`).join('')
+    $('#avant-retour').hidden = !k; b.textContent = dernier ? '▶ Démarrer' : 'J’ai compris'
+    b.disabled = true; clearTimeout(attente); attente = setTimeout(() => { b.disabled = false; b.focus() }, 1200) // le temps de lire
+    $('#avant-geste').focus()
+  }
+  const gestes = () => { $('#avant-nom').hidden = true; $('#avant-gestes').hidden = false; montrer() }
+  $('#avant-nom').onsubmit = (e) => {
+    e.preventDefault(); const n = $('#avant-prenom').value.trim(); if (!n) return
+    $('#prenom').value = n; $('#prenom').oninput(); gestes()
+  }
+  $('#avant-retour').onclick = () => { k--; montrer() }
+  $('#avant-suivant').onclick = () => {
+    if (++k < GESTES_DEPART.length) { montrer(); return }
+    localStorage.setItem(CLE_GUIDE, nom()); localStorage.removeItem(CLE_TUTO); boite.close(); suite() // nouvelle personne : elle essaie aussi chaque geste devant la caméra
+  }
+  $('#avant-nom').hidden = false; $('#avant-gestes').hidden = true; $('#avant-prenom').value = nom(); boite.onclose = () => clearTimeout(attente)
+  boite.showModal(); if (nom()) gestes(); else $('#avant-prenom').focus()
+}
+$('#solo').onclick = () => avantDepart(() => demarrer(1))
 $('#creer-salle').onclick = () => ouvrirSalon(nouveauCode())
 $('#distance').onclick = () => { if (nettoyerCode($('#salle').value)) ouvrirSalon($('#salle').value); else $('#salle').focus() }
 $('#salle').onkeydown = (e) => e.key === 'Enter' && $('#distance').click()
@@ -3100,7 +3141,7 @@ if (VEHICULES[params.get('categorie')]) { categorie = params.get('categorie'); v
 const niveauParam = NIVEAUX.find((nv) => nv.id === params.get('niveau'))
 niveau = niveauParam ?? NIVEAUX[niveauDebloque()]
 /** Choix de la route : le décor est construit au chargement, donc on recharge la page en gardant les autres choix. */
-$('#routes').innerHTML = CIRCUITS.map((c) => `<button type="button" data-v="${c.id}" aria-pressed="${c === circuit}"><b>${c.nom}</b><small>${c.resume}</small></button>`).join('')
+$('#routes').innerHTML = CIRCUITS.map((c) => `<button type="button" data-v="${c.id}" aria-pressed="${c === circuit}"><img src="./realiste/accueil/route-${c.id}.webp" alt="" width="384" height="212" loading="lazy"><b>${c.nom}</b><small>${c.resume}</small></button>`).join('')
 $('#routes').querySelectorAll('button').forEach((b) => (b.onclick = () => {
   if (b.dataset.v === circuit.id) return
   localStorage.setItem(CLE_ROUTE, b.dataset.v)
@@ -3370,7 +3411,7 @@ $('#mode-auto').onchange = $('#mode-course').onchange = $('#mode-creneau').oncha
 const serveurSalles = fetch(api('adresse')).then((r) => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false) // un site statique renvoie une page HTML
 serveurSalles.then((ok) => {
   const bloc = $('#distance-bloc') // absent si la course a déjà démarré (menu retiré)
-  if (!ok && bloc) bloc.innerHTML = '<legend>🌐 Jouer à plusieurs</legend><p style="font-size:14px;margin:0">Le jeu à plusieurs (salle, invitation, départ commun) se lance en local sur le même Wi-Fi : <code>python3 serveur.py --reseau</code>.</p>'
+  if (!ok && bloc) bloc.innerHTML = '<p>Pas disponible sur ce site. Pour jouer à plusieurs sur le même Wi-Fi, lance le jeu sur ton ordinateur avec <code>python3 serveur.py --reseau</code>.</p>'
 })
 // Lien d'invitation ?salle=CODE : on arrive directement dans le salon (avec ?joueurs=1 : directement en course, pour les tests).
 afficherGarage(); preparerApercu()
