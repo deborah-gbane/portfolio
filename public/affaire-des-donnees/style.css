@@ -200,3 +200,8 @@ dialog.mission { display: block; width: min(760px, 100% - 24px); max-height: cal
 .lieu .guide { margin: 8px 0 0 } .monde:has(.dialogue:not([hidden])) .lieu .guide { display: none }
 @media (max-width: 600px) { .guide { padding: 9px 14px } .guide p { font-size: 16px } } @media (max-height: 500px) and (orientation: landscape) { .lieu .guide { max-width: 56%; padding: 6px 12px } .guide p { font-size: 14px } }
 .guide .but-ici { font-weight: 700; margin-bottom: 4px }
+
+.grand { font-size: 24px; padding: 14px 40px } .radio.alerte { background: #ffd6a0; font-size: 17px; padding: 8px 18px }
+.course::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; box-shadow: inset 0 0 120px 40px #ff2a1a } @media (prefers-reduced-motion: no-preference) { .course.choc::after { animation: choc .6s ease-out } @keyframes choc { from { opacity: .85 } } }
+.course.volant .manettes { display: flex } @media (pointer: fine) and (min-width: 601px) { .course.volant .manettes button:not(:nth-child(2)) { display: none } .course.volant .manettes { justify-content: flex-start; padding-left: 22px } }
+.voies { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px } .voies b { background: #10352b; color: #ffe3b8; border-radius: 4px; padding: 6px 10px; font-size: 20px; text-align: center; white-space: nowrap } @media (max-width: 600px) { .voies b { font-size: 17px; padding: 6px 4px } }

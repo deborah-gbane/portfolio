@@ -179,33 +179,38 @@ function jouer() {
 
 /* ---------- La course-poursuite ---------- */
 const POURSUITES = {
-  'Deux téléphones, une poche': { corps: 'herve', heure: 'soir', qui: 'Hervé', bouton: 'Hervé s’enfuit : rattrape-le !' },
+  'Cinq comptes vidés': { corps: 'fuyard', heure: 'jour', qui: 'Le complice', bouton: 'Un complice s’enfuit avec l’argent : rattrape-le !' },
+  'Deux téléphones, une poche': { mode: 'volant', heure: 'nuit', qui: 'Hervé', bouton: 'Hervé s’enfuit en voiture : rattrape-le !' },
+  'Huit dossiers sur la table': { mode: 'volant', heure: 'soir', qui: 'Le faussaire', bouton: 'Le vendeur de faux dossiers s’enfuit : rattrape-le !' },
   'Une sonnerie, et plus rien': { corps: 'fuyard', heure: 'jour', qui: 'Le voleur', bouton: 'Un des voleurs s’enfuit : rattrape-le !' },
-  'Juste sous la limite': { corps: 'patron', heure: 'nuit', qui: 'Le patron de Sable d’Or', bouton: 'Le patron s’enfuit : rattrape-le !' },
+  'Juste sous la limite': { mode: 'volant', heure: 'nuit', qui: 'Le patron de Sable d’Or', bouton: 'Le patron s’enfuit en voiture : rattrape-le !' },
+  'L’antenne qui s’éteint': { corps: 'patron', heure: 'nuit', qui: 'Le voleur de câbles', bouton: 'Un voleur de câbles rôde près de l’antenne : rattrape-le !' },
 }
-const RECORD = 'affaire-poursuite', record = () => { try { return +localStorage.getItem(RECORD) || 0 } catch { return 0 } }, duree = (t) => `${t.toFixed(1).replace('.', ',')} s`
+const cleRecord = (mode) => 'affaire-poursuite' + (mode === 'volant' ? '-volant' : ''), record = (mode) => { try { return +localStorage.getItem(cleRecord(mode)) || 0 } catch { return 0 } }, duree = (t) => `${t.toFixed(1).replace('.', ',')} s`
 /** apres(undefined | 'attrape' | 'echappe') : undefined si on laisse la police finir. */
 function poursuivre(P, apres) {
-  taire(); const cadre = el('div.monde.course' + (P.bouton ? '' : '.libre'), { tabIndex: -1 }), radio = el('p.radio', { 'aria-live': 'assertive', hidden: true }), jauge = el('i'), metres = el('b'), encart = el('div.depart'), tactiles = el('div.manettes'); let vider
+  taire(); const volant = P.mode === 'volant', cadre = el('div.monde.course' + (P.bouton ? '' : '.libre'), { tabIndex: -1 }), radio = el('p.radio', { 'aria-live': 'assertive', hidden: true }), jauge = el('i'), metres = el('b'), encart = el('div.depart'), tactiles = el('div.manettes'); let vider
   const quitter = (r) => { course?.arreter(); course = null; clearTimeout(vider); apres(r) }, passer = el('button', { type: 'button', onclick: () => quitter() }, 'Laisser la police finir')
-  const dire = (type, texte) => { radio.hidden = false; radio.className = `radio ${type}`; radio.textContent = texte; clearTimeout(vider); if (type !== 'question') { jouerSon(type); vider = setTimeout(() => { radio.hidden = true }, 3200) } }
-  const distance = (m) => { metres.textContent = `${Math.round(m)} m`; jauge.style.width = `${Math.max(2, 100 - m / 40 * 100)}%` }
+  const dire = (type, texte, reponses) => { radio.hidden = false; radio.className = `radio ${type}`; radio.replaceChildren(texte, ...(reponses ? [el('span.voies', {}, reponses.map((t) => el('b', {}, t)))] : [])); clearTimeout(vider); if (type === 'faux') { cadre.classList.remove('choc'); void cadre.offsetWidth; cadre.classList.add('choc') } if (type !== 'question') { if (type !== 'alerte') jouerSon(type); vider = setTimeout(() => { radio.hidden = true }, 3200) } }
+  const distance = (m) => { metres.textContent = `${Math.round(m)} m`; jauge.style.width = `${Math.max(2, 100 - m / (volant ? 75 : 40) * 100)}%` }
   const panneau = (titre, texte, ...boutons) => { encart.hidden = false; encart.replaceChildren(el('h2', {}, titre), ...texte.map((t) => el('p', {}, t)), el('div.rang', {}, boutons)); encart.querySelector('.fort')?.focus({ preventScroll: true }) }
   const courir = async () => {
     encart.hidden = true; passer.hidden = false; cadre.dataset.charge = 1
     try {
       const { lancerPoursuite } = await import('./poursuite.js'); await ouvrirMonde(); if (!cadre.isConnected) return; cadre.prepend(monde.boite)
-      const c = await lancerPoursuite(monde.preter(), { corps: P.corps, heure: P.heure, dire, distance, muet: () => !sonActif(), finir({ pris, temps, billets }) {
-        course = null; passer.hidden = radio.hidden = true; const mieux = pris && (!record() || temps < record()); if (mieux) try { localStorage.setItem(RECORD, temps) } catch { /* navigation privée */ }
-        if (pris) { jouerSon('juste'); confettis(); panneau(`${P.qui} est arrêté !`, [`Rattrapé en ${duree(temps)}, avec ${billets} billet${billets > 1 ? 's' : ''} ramassé${billets > 1 ? 's' : ''}.`, mieux ? 'C’est ton meilleur temps.' : `Ton meilleur temps : ${duree(record())}.`], el('button.fort', { type: 'button', onclick: () => quitter('attrape') }, 'Continuer'), el('button', { type: 'button', onclick: courir }, 'Rejouer')) } else { jouerSon('faux'); panneau(`${P.qui} s’est échappé`, ['Tu as heurté trop d’obstacles. Regarde loin devant, et lis bien les panneaux.'], el('button.fort', { type: 'button', onclick: courir }, 'Recommencer'), el('button', { type: 'button', onclick: () => quitter('echappe') }, 'Abandonner')) }
+      const c = await lancerPoursuite(monde.preter(), { corps: P.corps, heure: P.heure, mode: P.mode, turbos: (n) => { boutonTurbo.textContent = `Turbo ${n}` }, dire, distance, muet: () => !sonActif(), finir({ pris, temps, billets }) {
+        course = null; passer.hidden = radio.hidden = true; const mieux = pris && (!record(P.mode) || temps < record(P.mode)); if (mieux) try { localStorage.setItem(cleRecord(P.mode), temps) } catch { /* navigation privée */ }
+        if (pris) { jouerSon('juste'); confettis(); panneau(`${P.qui} est arrêté !`, [`Rattrapé en ${duree(temps)}${billets ? `, avec ${billets} billet${billets > 1 ? 's' : ''} ramassé${billets > 1 ? 's' : ''}` : ''}.`, mieux ? 'C’est ton meilleur temps.' : `Ton meilleur temps : ${duree(record(P.mode))}.`], el('button.fort', { type: 'button', onclick: () => quitter('attrape') }, 'Continuer'), el('button', { type: 'button', onclick: courir }, 'Rejouer')) } else { jouerSon('faux'); panneau(`${P.qui} s’est échappé`, ['Tu as heurté trop d’obstacles. Regarde loin devant, et lis bien les panneaux.'], el('button.fort', { type: 'button', onclick: courir }, 'Recommencer'), el('button', { type: 'button', onclick: () => quitter('echappe') }, 'Abandonner')) }
       } })
       if (!cadre.isConnected) return c.arreter(); course = c; cadre.course = c
     } catch (e) { console.warn('Poursuite indisponible :', e?.message ?? e); quitter() } finally { delete cadre.dataset.charge }
   }
-  tactiles.append(...[['←', 'Aller à gauche', () => course?.bouger(-1)], ['Sauter', 'Sauter', () => course?.sauter()], ['→', 'Aller à droite', () => course?.bouger(1)]].map(([t, n, f]) => el('button', { type: 'button', 'aria-label': n, onpointerdown: (e) => { e.preventDefault(); f() }, onclick: (e) => { if (!e.detail) f() } }, t)))
+  tactiles.append(...[['←', 'Aller à gauche', () => course?.bouger(-1)], [volant ? 'Turbo 3' : 'Sauter', volant ? 'Turbo' : 'Sauter', () => course?.sauter()], ['→', 'Aller à droite', () => course?.bouger(1)]].map(([t, n, f]) => el('button', { type: 'button', 'aria-label': n, onpointerdown: (e) => { e.preventDefault(); f() }, onclick: (e) => { if (!e.detail) f() } }, t)))
+  const boutonTurbo = tactiles.children[1]
   passer.hidden = true; cadre.append(el('div.ecart', {}, el('span', {}, P.qui), el('div', {}, jauge), metres), radio, tactiles, el('div.passer', {}, passer), encart, el('p.attente', { role: 'status' }, 'La police arrive…'))
-  racine.replaceChildren(barre, cadre); scrollTo(0, 0); distance(24)
-  panneau(`${P.qui} s’enfuit !`, [tactile ? 'Touche à gauche ou à droite pour changer de voie, et au milieu pour sauter.' : 'Flèches gauche et droite pour changer de voie. Espace pour sauter.', 'Évite les voitures et les charrettes, saute les cartons et les barrières, ramasse les billets.', 'Sous les panneaux, choisis la voie qui donne la bonne réponse : tu gagnes 5\u00a0mètres.'], el('button.fort', { type: 'button', onclick: courir }, 'Courir'), el('button', { type: 'button', onclick: () => quitter() }, 'Laisser la police finir'))
+  racine.replaceChildren(barre, cadre); scrollTo(0, 0); distance(volant ? 46 : 24); if (volant) cadre.classList.add('volant')
+  const gestes = volant ? [tactile ? 'Touche à gauche ou à droite pour changer de voie. Au milieu : le turbo.' : 'Flèches gauche et droite pour changer de voie. Espace : le turbo. Tu en as trois.', 'Évite les voitures, les charrettes et tout ce qu’il jette sur la route.'] : [tactile ? 'Touche à gauche ou à droite pour changer de voie, et au milieu pour sauter.' : 'Flèches gauche et droite pour changer de voie. Espace pour sauter.', 'Évite les voitures et les charrettes, saute les cartons et les barrières, ramasse les billets.']
+  panneau(`${P.qui} s’enfuit !`, [...(P.recit ? [P.recit] : []), ...gestes, `Sous les panneaux, choisis la voie qui donne la bonne réponse : tu gagnes ${volant ? 7 : 5}\u00a0mètres.`], el('button.fort', { type: 'button', onclick: courir }, volant ? 'Démarrer' : 'Courir'), el('button', { type: 'button', onclick: () => quitter() }, P.recit ? 'Passer' : 'Laisser la police finir'))
 }
 
 function verdict() {
@@ -217,12 +222,14 @@ function verdict() {
 }
 function ouvrir(k, reprise) { etat = reprise ?? { affaire: k, etape: 0, rep: 100, finies: etat.finies, trouves: [] }; ETAPES = AFFAIRES[etat.affaire].etapes; garder(); jouer() }
 
+/** Une poursuite hors enquête, lancée depuis l'accueil. */
+function seule(P, apres) { barre = el('header.barre', {}, el('h2', {}, "L'Affaire des Données"), el('button', { type: 'button', onclick: accueil }, 'Menu')); poursuivre(P, apres) }
 function accueil() {
   taire(); course?.arreter(); course = null; monde?.pause(true); scrollTo(0, 0); const garde = lire(); if (garde) etat = garde
   const voix = el('button', { type: 'button', onclick: () => { reglerSon(!sonActif()); voix.textContent = sonActif() ? 'Voix : oui' : 'Voix : non' } }, sonActif() ? 'Voix : oui' : 'Voix : non')
-  racine.replaceChildren(el('div.titre', {}, el('div', {}, el('h1', {}, "L'Affaire des Données"), el('p.accroche', {}, 'Une rue, une banque, un opérateur télécom. Marche, interroge, puis fouille leurs fichiers pour trouver la vérité.'), el('p.accroche', {}, 'Choisis une affaire. Avant chaque étape, on t’explique ta mission.'),
+  racine.replaceChildren(el('div.titre', {}, el('div', {}, el('h1', {}, "L'Affaire des Données"), el('p.accroche', {}, 'Une rue, une banque, un opérateur télécom. Marche, interroge, puis fouille leurs fichiers pour trouver la vérité.'), el('p.accroche', {}, garde ? 'Choisis une affaire. Avant chaque étape, on t’explique ta mission.' : 'Clique sur « Jouer » : le voleur vient de démarrer.'),
     garde && (garde.etape || garde.finies[garde.affaire] == null) ? el('div.rang', {}, el('button.fort', { type: 'button', onclick: () => ouvrir(garde.affaire, garde) }, `Reprendre « ${AFFAIRES[garde.affaire].titre} », étape ${garde.etape + 1}`)) : null,
-    el('div.rang', {}, el('button', { type: 'button', onclick: () => { barre = el('header.barre', {}, el('h2', {}, "L'Affaire des Données"), el('button', { type: 'button', onclick: accueil }, 'Menu')); poursuivre({ corps: 'fuyard', heure: ['jour', 'soir', 'nuit'][Math.floor(Math.random() * 3)], qui: 'Le voleur' }, accueil) } }, `Course-poursuite${record() ? `, record ${duree(record())}` : ''}`)),
+    el('div.rang', {}, !garde && el('button.fort.grand', { type: 'button', onclick: () => seule({ mode: 'volant', heure: 'nuit', qui: 'Le voleur', recit: 'Première nuit dans la police. Une alarme sonne à la banque, une voiture rouge démarre. Tu es la plus proche patrouille.' }, () => ouvrir(3)) }, 'Jouer'), ...[['volant', 'Poursuite en voiture'], ['pied', 'Poursuite à pied']].map(([mode, nom]) => el('button', { type: 'button', onclick: () => seule({ mode, corps: 'fuyard', heure: ['jour', 'soir', 'nuit'][Math.floor(Math.random() * 3)], qui: 'Le voleur' }, accueil) }, `${nom}${record(mode) ? `, record ${duree(record(mode))}` : ''}`))),
     el('div.affaires', {}, ORDRE.map((k) => [AFFAIRES[k], k]).map(([A, k]) => el('button', { type: 'button', onclick: () => ouvrir(k) }, el('span.sujet', {}, A.sujet), el('strong', {}, A.titre), el('span', {}, A.resume), el('span.etat', {}, etat.finies[k] == null ? A.etapes.length > 1 ? `${A.etapes.length} étapes` : '6 exercices' : `Résolue, ${etat.finies[k]} sur 100`)))),
     el('div.rang', {}, voix), el('p.petit', {}, 'Un jeu créé par ', el('strong', {}, 'Aïcha Déborah Gbane'), '. Personnes, entreprises, numéros et montants sont inventés. Personnages : Microsoft Rocketbox (MIT). Ciels et matières : Poly Haven. 3D : Three.js.'))))
 }
