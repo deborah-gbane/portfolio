@@ -92,33 +92,39 @@ async function visiter(E, apres, dehors = null, deja = false) {
   const aller = el('div.rang.direct', { role: 'group', 'aria-label': 'Aller vers' }); quete = el('p.quete', { 'aria-live': 'polite' }); bouton3D = el('button.fort.agir', { type: 'button', hidden: true }); dialogue = el('div.dialogue', { hidden: true })
   racine.replaceChildren(barre, cadre); cadre.append(attente)
   const preparer = await ouvrirMonde()
-  cadre.monde = monde; cadre.prepend(monde.boite); cadre.append(el('div.lieu', {}, el('h2', {}, E.titre), quete, aller), bouton3D, dialogue)
+  cadre.monde = monde; cadre.prepend(monde.boite); cadre.append(el('div.lieu', {}, el('h2', {}, E.titre), el('div.guide', {}, el('strong', {}, 'À faire maintenant'), quete), aller), bouton3D, dialogue)
   const vers = (id, texte) => el('button', { type: 'button', onclick: () => monde.allerVers(id) }, texte)
   const majQuete = () => {
     const r = reste(); for (const i of ids) monde.marquer(i, vus.has(i) ? 'vu' : 'voir')
-    if (dehors) quete.textContent = dehors.porte === 'port' ? 'Le port est loin : prends le taxi, au bout de la rue.' : `Marche jusqu’à ${PORTES[dehors.porte]}.${OBJETS[E.titre] && !etat.trouves.includes(E.titre) ? ' Ouvre l’œil : quelque chose traîne par terre.' : ''}`
-    else { quete.textContent = r.length ? `Va parler ${liste(r.map(aNom))}.` : 'Va à l’ordinateur pour ouvrir les fichiers.'; monde.marquer('ordi', r.length ? 'attend' : 'voir') }
+    const ecrire = (t) => quete.replaceChildren(el('span', {}, t)), geste = 'Touche le bouton rouge : tu marches tout seul.', parles = requis.filter((i) => vus.has(i))
+    if (dehors) ecrire(`${dehors.porte === 'port' ? 'Tu es dans la rue. Le port est loin : prends le taxi, au bout de la rue.' : `Tu es dans la rue. Va jusqu’à ${PORTES[dehors.porte]}.`.replace('à le ', 'au ')} ${geste}${OBJETS[E.titre] && !etat.trouves.includes(E.titre) ? ' En chemin, ramasse ce qui traîne par terre : c’est une piste.' : ''}`)
+    else { ecrire(deja ? 'Tu as quitté l’ordinateur. Tes preuves sont gardées. Pour continuer, touche « L’ordinateur ».' : r.length ? `${parles.length ? `Tu as fini de parler ${aNom(parles.at(-1))}. ` : ''}Maintenant, va parler ${liste(r.map(aNom))}. ${geste}` : `Tu as fini de parler ${liste(requis.map(aNom))}. Maintenant, touche « L’ordinateur » : c’est là que tu vas chercher la preuve.`); monde.marquer('ordi', r.length ? 'attend' : 'voir') }
     aller.replaceChildren(...ids.filter((i) => !vus.has(i)).map((i) => vers(i, GENS[i][0])), ...(dehors ? [vers('porte', dehors.porte === 'port' ? 'Taxi' : 'La porte'), el('button', { type: 'button', onclick: () => agir({ porte: dehors.porte }) }, 'Passer la rue')] : r.length ? [] : [vers('ordi', 'L’ordinateur')]))
   }
-  montrer = (p) => { const cache = !p || (p.ordi && reste().length); bouton3D.hidden = !!cache; if (!cache) { bouton3D.textContent = p.objet ? `Ramasser${touche}` : p.porte ? (p.porte === 'port' ? `Prendre le taxi pour le port${touche}` : `Entrer dans ${PORTES[p.porte]}${touche}`) : p.ordi ? `Ouvrir les fichiers${touche}` : `Parler ${aNom(p.id)}${touche}`; bouton3D.onclick = () => agir(p) } }
+  // le bouton rouge montre toujours la suite : ce qui est tout près si c'est utile, sinon le prochain endroit où aller
+  const prochain = () => (dehors ? 'porte' : reste()[0] ?? 'ordi'), ALLER = { ordi: 'Suite : aller à l’ordinateur', porte: dehors?.porte === 'port' ? 'Suite : aller au taxi' : `Suite : aller à ${PORTES[dehors?.porte]}`.replace('à le ', 'au ') }
+  montrer = (p) => {
+    const but = prochain(), utile = p && !vus.has(p.id) && !(p.ordi && reste().length); monde.cibler(but); bouton3D.hidden = !dialogue.hidden
+    if (!utile) { bouton3D.textContent = ALLER[but] ?? `Suite : parler ${aNom(but)}`; bouton3D.onclick = () => monde.allerVers(but) } else { bouton3D.textContent = p.objet ? `Ramasser${touche}` : p.porte ? (p.porte === 'port' ? `Prendre le taxi pour le port${touche}` : `Entrer dans ${PORTES[p.porte]}${touche}`) : p.ordi ? `Ouvrir les fichiers${touche}` : `Parler ${aNom(p.id)}${touche}`; bouton3D.onclick = () => agir(p) }
+  }
   agir = (p) => {
     if (p.objet) {
       monde.oter(); montrer(null); etat.trouves.push(E.titre); majQuete(); etat.rep = Math.min(100, etat.rep + 5); garder(); peindreBarre(); jouerSon('pose')
-      dialogue.hidden = false; const b = el('button.fort', { type: 'button', onclick: () => { dialogue.hidden = true } }, 'Garder'); dialogue.replaceChildren(el('h3', {}, 'Tu as trouvé quelque chose'), el('p.role', {}, 'Réputation +5'), el('p.parole', { 'aria-live': 'polite' }, OBJETS[E.titre][2]), el('div.rang', {}, b)); return b.focus({ preventScroll: true })
+      dialogue.hidden = false; bouton3D.hidden = true; const b = el('button.fort', { type: 'button', onclick: () => { dialogue.hidden = true; montrer(null) } }, 'Garder'); dialogue.replaceChildren(el('h3', {}, 'Tu as trouvé quelque chose'), el('p.role', {}, 'Réputation +5'), el('p.parole', { 'aria-live': 'polite' }, OBJETS[E.titre][2]), el('div.rang', {}, b)); return b.focus({ preventScroll: true })
     }
     if (p.porte) { monde.pause(true); taire(); return apres() }
     if (p.ordi) { if (reste().length) return; monde.pause(true); taire(); return apres() }
     const lignes = [...paroles.filter(([q]) => q === p.id).map(([, t]) => t), ...(libres[p.id] ?? [])]; monde.grosPlan(p.id)
     const suite = (k) => {
       const [nom, role] = GENS[p.id], redire = () => parler(monde.bouche(p.id), p.id, lignes[k]), fin = k === lignes.length - 1
-      const b = el('button.fort', { type: 'button', onclick: () => { if (!fin) return suite(k + 1); taire(); dialogue.hidden = true; vus.add(p.id); monde.grosPlan(null); majQuete() } }, fin ? 'Merci' : 'Suite')
-      dialogue.hidden = false; dialogue.replaceChildren(el('h3', {}, nom), el('p.role', {}, role), el('p.parole', { 'aria-live': 'polite' }, lignes[k]), el('div.rang', {}, b, el('button', { type: 'button', onclick: redire }, 'Réécouter'))); b.focus({ preventScroll: true }); redire()
+      const b = el('button.fort', { type: 'button', onclick: () => { if (!fin) return suite(k + 1); taire(); dialogue.hidden = true; vus.add(p.id); majQuete(); monde.grosPlan(null) } }, fin ? 'Merci' : 'Suite')
+      dialogue.hidden = false; bouton3D.hidden = true; dialogue.replaceChildren(el('h3', {}, nom), el('p.role', {}, role), el('p.parole', { 'aria-live': 'polite' }, lignes[k]), el('div.rang', {}, b, el('button', { type: 'button', onclick: redire }, 'Réécouter'))); b.focus({ preventScroll: true }); redire()
     }
     suite(0)
   }
   if (!cadre.isConnected || !(await monde.entrer(dehors ? 'rue' : E.lieu3d, ids, { ...dehors, gens: E.places, objet: dehors && !etat.trouves.includes(E.titre) ? OBJETS[E.titre] : null }))) return
   if (!cadre.isConnected) return monde.pause(true) // retour au menu pendant le chargement
-  attente.remove(); majQuete(); cadre.append(el('p.touches', {}, tactile ? 'Touche le sol pour marcher, ou une personne pour aller lui parler.' : 'Marche avec Z Q S D ou les flèches, ou clique où tu veux aller.'))
+  attente.remove(); majQuete(); montrer(null); cadre.append(el('p.touches', {}, tactile ? 'Touche le sol pour marcher, ou une personne pour aller lui parler.' : 'Marche avec Z Q S D ou les flèches, ou clique où tu veux aller.'))
   const suivante = dehors ? E : ETAPES[etat.etape + 1]; if (suivante) preparer([...new Set([...suivante.intro.map(([q]) => q), ...Object.keys(suivante.libres ?? {})])]).catch(() => {}) // le lieu suivant s'ouvrira plus vite
 }
 let montrer = () => {}, agir = () => {}
@@ -140,7 +146,7 @@ function jouer() {
     return el('button', { type: 'button', onclick: () => { if (!fini) return dire(...E.indices[aide++], indice()); if (aide === n) { perdre(10); aide++ } dire(E.guide ?? 'kacou', aideIci().reponse, indice()) } }, !fini ? `Indice ${aide + 1} sur ${n}` : aide === n ? 'Voir la réponse (−10)' : 'Revoir la réponse')
   }
   const gagner = (plus = []) => {
-    taire(); jouerSon('juste'); confettis(); const bilan = el('div.bilan', { tabIndex: -1 }, el('span.tampon', { 'aria-hidden': 'true' }, 'Résolu'), el('h2', {}, E.bravo), [...E.preuve, ...plus].map((t) => el('p', {}, t)), el('p.tech', {}, el('strong', {}, 'Ce que tu viens de faire : '), E.technique),
+    taire(); jouerSon('juste'); confettis(); const bilan = el('div.bilan', { tabIndex: -1 }, el('span.tampon', { 'aria-hidden': 'true' }, 'Résolu'), el('h2', {}, E.bravo), [...E.preuve, ...plus].map((t) => el('p', {}, t)), el('p.tech', {}, el('strong', {}, 'Ce que tu viens de faire : '), E.technique), el('p.apres-bilan', {}, 'C’est réussi. Pour continuer, touche le bouton rouge.'),
       el('button.fort', { type: 'button', onclick: () => { const suite = () => { etat.etape++; if (etat.etape < ETAPES.length) { garder(); jouer() } else verdict() }; const P = POURSUITES[E.titre]; P && !sans3D ? poursuivre(P, (fuite) => { etat.fuite = fuite; if (fuite === 'echappe') perdre(10); suite() }) : suite() } }, POURSUITES[E.titre] && !sans3D ? POURSUITES[E.titre].bouton : etat.etape < ETAPES.length - 1 ? 'Étape suivante' : 'Lire le verdict'))
     atelier.replaceChildren(bilan); bilan.focus({ preventScroll: true }); if (innerWidth <= 900) scrollTo(0, 0); dire(...E.fin)
   }
@@ -148,10 +154,17 @@ function jouer() {
   // quitter l'ordinateur puis y revenir : l'écran est gardé tel quel, avec les preuves
   const reprendre = () => { racine.replaceChildren(barre, scene); scrollTo(0, 0) }
   const retirer = () => { atelier.replaceChildren(el('div.bilan', {}, el('h2', {}, 'On te retire l’affaire'), el('p', {}, 'Trop d’erreurs : plus personne ne croit à ton enquête. Au tribunal, une preuve fausse abîme toutes les autres.'), el('button.fort', { type: 'button', onclick: () => ouvrir(etat.affaire) }, 'Reprendre l’affaire depuis le début'))); dire('kacou', 'Rentre te reposer. Demain, tu recommences, et cette fois tu vérifies avant de parler.') }
+  /** Le guide à l'ordinateur : une seule consigne à la fois, et un rappel des indices si on ne touche plus à rien. */
+  const guider = () => {
+    const pas = aideIci().etapes; let k = 0, minuteur; const boite = el('div.guide', { 'aria-live': 'polite' }), bloque = el('p.bloque', { hidden: true }, 'Bloqué ? Touche « Indice » sous le personnage : c’est gratuit.')
+    const peindre = () => boite.replaceChildren(el('strong', {}, 'À faire maintenant'), el('p.but-ici', {}, E.objectif), el('p', {}, `Aide ${k + 1} sur ${pas.length} : ${pas[k]}`), bloque, el('div.rang', {}, k > 0 && el('button', { type: 'button', onclick: () => { k--; peindre() } }, 'Aide précédente'), k < pas.length - 1 && el('button', { type: 'button', onclick: () => { k++; peindre() } }, 'Aide suivante')))
+    const veiller = () => { clearTimeout(minuteur); bloque.hidden = true; minuteur = setTimeout(() => { bloque.hidden = !boite.isConnected }, 40000) }
+    atelier.onpointerdown = atelier.onkeydown = veiller; veiller(); peindre(); return boite
+  }
   const enqueter = () => {
     const retour = sans3D ? '' : el('button.retour', { type: 'button', onclick: () => { taire(); visiter(E, reprendre, null, true).catch(reprendre) } }, '← Retour au jeu')
     scene.classList.remove('entretien'); racine.replaceChildren(barre, scene); scrollTo(0, 0)
-    atelier.replaceChildren(retour, el('h2', {}, E.titre), el('p.objectif', {}, E.objectif), el('details.emploi', { open: innerWidth > 900 }, el('summary', {}, 'Comment faire'), modeEmploi())); dire(E.guide ?? 'kacou', E.consigne, indice())
+    atelier.replaceChildren(retour, el('h2', {}, E.titre), guider()); dire(E.guide ?? 'kacou', E.consigne, indice())
     E.monter(atelier, { gagner, rater, dire, noter: (cle) => { etat[cle] = true; garder() }, etat })
   }
   const enPortraits = () => { scene.classList.add('entretien'); racine.replaceChildren(barre, scene); conversation(E.intro, enqueter) }

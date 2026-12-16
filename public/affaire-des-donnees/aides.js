@@ -57,7 +57,7 @@ export const AIDES = [[
     reponse: 'Touche « Le bonus ne change rien ». Ensuite, choisis « On tire au sort : la moitié est appelée, l’autre non ».' },
 ], [
   { mission: 'C’est ton premier jour. Le commandant Kacou te donne un petit tableau : les ventes d’un jour de marché. Ta mission : apprendre à lire des données, avec six exercices très courts.',
-    etapes: ['Lis la question, en haut.', 'Réponds en touchant une ligne du tableau, ou un bouton.', 'Si tu te trompes, on t’explique pourquoi. Tu ne perds aucun point ici.'],
+    etapes: ['Lis l’exercice dans le cadre blanc, juste en dessous.', 'Réponds en touchant une ligne du tableau, ou un bouton.', 'Si tu te trompes, on t’explique pourquoi. Tu ne perds aucun point ici.'],
     mots: [['Données', 'des informations bien rangées : des noms, des dates, des montants.'], ['Ligne', 'un événement, par exemple une vente.'], ['Colonne', 'une information, par exemple le prix de chaque vente.']],
     reponse: 'Dans l’ordre : touche la ligne « Crevettes » ; touche la ligne à 90 000 F ; réponds 4 ; réponds 18 500 F ; réponds environ 3 500 F ; réponds « On ne peut pas savoir ».' },
 ], [
