@@ -1,5 +1,5 @@
 import { CALIBRAGE, OEILS, REGLES, Suivi, mesurer } from './attention.js'
-import { ajouter, film, semaine } from './progres.js'
+import { ajouter, film, garderMatiere, matieres, semaine } from './progres.js'
 
 const MP = new URL('../mains-au-volant/vendor', import.meta.url).href // la même bibliothèque que Mains au Volant
 const $ = (id) => document.getElementById(id), video = $('video'), toile = $('toile'), ctx = toile.getContext('2d')
@@ -7,8 +7,9 @@ const TITRE = document.title, IRIS = [468, 473]
 let suivi, horloge, modeles, cadres = [], tour = 0, voix = true, affiche = ''
 let rythme = 0, palier = 0, pause = null // pause : { debut, fin }, en secondes ; fin vaut Infinity si c'est toi qui décides
 const REPOS = 5 * 60
+let mini = null // la petite fenêtre, si elle est ouverte
 
-const duree = (s) => (s < 60 ? '' : `${Math.floor(s / 60)}\u00a0min\u00a0`) + `${Math.floor(s % 60)}\u00a0s`
+const duree = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}\u00a0h\u00a0${Math.floor(s % 3600 / 60)}\u00a0min` : (s < 60 ? '' : `${Math.floor(s / 60)}\u00a0min\u00a0`) + `${Math.floor(s % 60)}\u00a0s`)
 
 async function charger() {
   const { FilesetResolver, FaceLandmarker, ObjectDetector } = await import(`${MP}/vision_bundle.mjs`), fichiers = await FilesetResolver.forVisionTasks(`${MP}/wasm`)
@@ -27,9 +28,10 @@ function parler(texte) {
 
 function montrer(etat) {
   const texte = { calibrage: `Réglage : regarde ton écran ${CALIBRAGE} secondes`, concentre: suivi.cahier ? 'Concentration, tu écris' : 'Concentration', attention: 'Attention…', pause: 'Pause' }[etat] ?? REGLES[etat].dit
-  if (texte !== affiche) { affiche = $('etat').textContent = texte; $('scene').dataset.etat = REGLES[etat] ? 'alerte' : etat; document.title = REGLES[etat] ? `⚠ ${texte}` : TITRE }
+  if (texte !== affiche) { affiche = $('etat').textContent = texte; $('scene').dataset.etat = REGLES[etat] ? (REGLES[etat].conseil ? 'attention' : 'alerte') : etat; document.title = REGLES[etat] ? `⚠ ${texte}` : TITRE }
   $('temps').textContent = duree(suivi.temps.concentre); $('score').textContent = suivi.score
   const t = performance.now() / 1000; $('prochaine').textContent = pause ? (pause.fin === Infinity ? 'Clique sur « Reprendre » quand tu es de retour.' : `Reprise dans ${duree(pause.fin - t)}`) : rythme ? `Prochaine pause dans ${duree(Math.max(0, palier - suivi.presence))}` : ''
+  if (mini) { const d = mini.document; d.body.dataset.etat = $('scene').dataset.etat; d.getElementById('mini-etat').textContent = texte; d.getElementById('mini-score').textContent = pause ? $('prochaine').textContent : `${suivi.score} sur 100, ${duree(suivi.temps.concentre)}` }
   for (const k in REGLES) $(`n-${k}`).textContent = suivi.alertes[k]
 }
 
@@ -78,9 +80,10 @@ function arreter() {
   horloge.terminate(); horloge = null; video.srcObject.getTracks().forEach((p) => p.stop()); video.srcObject = null; window.speechSynthesis?.cancel(); document.title = TITRE
   $('titre').textContent = suivi.repere ? `Séance finie, ${suivi.score} sur 100` : 'Séance arrêtée'
   $('intro').textContent = suivi.repere ? `Tu as travaillé avec concentration pendant ${duree(suivi.temps.concentre)}. Voici le reste.` : 'Le réglage n’était pas terminé. Place ton visage bien en face de la caméra, avec de la lumière.'
-  if (suivi.repere) Object.keys(REGLES).forEach((k, n) => { const c = document.querySelectorAll('#accueil dd')[n], a = suivi.alertes[k]; c.textContent = a ? `${a} alerte${a > 1 ? 's' : ''}` + (REGLES[k].posture ? '' : `, ${duree(suivi.temps[k])}`) : 'aucune alerte' }) // les lignes de l'accueil sont dans l'ordre des règles
-  $('film').hidden = !suivi.repere; if (suivi.repere) { film($('bande'), $('lecture'), suivi.journal, duree); ajouter(suivi.temps.concentre) }
-  semaine($('semaine'), $('jours')); $('seance').hidden = true; $('accueil').hidden = false; $('commencer').textContent = 'Recommencer'; $('commencer').focus()
+  if (suivi.repere) Object.keys(REGLES).forEach((k, n) => { const c = document.querySelectorAll('#regles dd')[n], a = suivi.alertes[k]; c.textContent = a ? `${a} alerte${a > 1 ? 's' : ''}` + (REGLES[k].conseil ? '' : `, ${duree(suivi.temps[k])}`) : 'aucune alerte' }) // les lignes de l'accueil sont dans l'ordre des règles
+  $('film').hidden = !suivi.repere; if (suivi.repere) { film($('bande'), $('lecture'), suivi.journal, duree); ajouter(suivi.temps.concentre); garderMatiere($('matiere').value, suivi.temps.concentre, suivi.total) }
+  mini?.close(); matieres($('par-matiere'), $('matieres'), $('propositions'), duree)
+  semaine($('semaine'), $('jours')); $('seance').hidden = true; $('accueil').hidden = false; $('accueil').classList.add('fini'); $('commencer').textContent = 'Recommencer'; $('titre').focus(); scrollTo(0, 0)
 }
 
 $('commencer').onclick = commencer
@@ -90,3 +93,13 @@ $('pause').onclick = () => (pause ? reprendre() : arreterUnPeu(Infinity))
 $('cahier').onclick = () => { suivi.cahier = !suivi.cahier; $('cahier').ariaPressed = suivi.cahier; $('cahier').textContent = suivi.cahier ? 'J’écris : oui' : 'J’écris : non' }
 $('voix').onclick = () => { voix = !voix; $('voix').textContent = voix ? 'Voix : oui' : 'Voix : non'; if (!voix) window.speechSynthesis?.cancel() }
 semaine($('semaine'), $('jours'))
+matieres($('par-matiere'), $('matieres'), $('propositions'), duree)
+
+/* la petite fenêtre reste au-dessus des autres applications (Chrome et Edge sur ordinateur) */
+$('mini').hidden = !window.documentPictureInPicture
+$('mini').onclick = async () => {
+  if (mini) return mini.close()
+  const f = await documentPictureInPicture.requestWindow({ width: 300, height: 150 }), style = document.createElement('link'), e = f.document.createElement('p'), s = f.document.createElement('p')
+  style.rel = 'stylesheet'; style.href = new URL('style.css', location.href).href; f.document.head.append(style); f.document.title = TITRE; f.document.body.id = 'fenetre'; e.id = 'mini-etat'; s.id = 'mini-score'; f.document.body.append(e, s)
+  mini = f; $('mini').textContent = 'Fermer la petite fenêtre'; f.addEventListener('pagehide', () => { mini = null; $('mini').textContent = 'Petite fenêtre' })
+}

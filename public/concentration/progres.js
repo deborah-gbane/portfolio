@@ -25,3 +25,21 @@ export function film(bande, lecture, journal, duree) {
   bande.replaceChildren(...morceaux.map((m) => m.i))
   bande.onpointermove = bande.onpointerdown = (e) => { const r = bande.getBoundingClientRect(), t = (e.clientX - r.left) / r.width * total; lecture.textContent = (morceaux.find((m) => t < m.fin) ?? morceaux.at(-1)).texte }
 }
+
+const CLE_MATIERES = 'concentration-matieres'
+const lireMatieres = () => { try { const l = JSON.parse(localStorage.getItem(CLE_MATIERES)); return Array.isArray(l) ? l : [] } catch { return [] } }
+
+/** Ajoute une séance à sa matière. « maths » et « Maths » sont la même. */
+export function noterMatiere(liste, nom, concentre, total) {
+  nom = nom.trim(); if (!nom || !total) return liste
+  const m = liste.find((x) => x.nom.toLowerCase() === nom.toLowerCase()); if (!m) return [...liste, { nom, concentre, total }]
+  m.concentre += concentre; m.total += total; return liste
+}
+export function garderMatiere(nom, concentre, total) { try { localStorage.setItem(CLE_MATIERES, JSON.stringify(noterMatiere(lireMatieres(), nom, concentre, total))) } catch { /* navigation privée */ } }
+
+/** La liste des matières, de la mieux réussie à la moins réussie, et les propositions du champ de saisie. */
+export function matieres(figure, liste, propositions, duree) {
+  const l = lireMatieres().map((m) => ({ ...m, score: Math.round(100 * m.concentre / m.total) })).sort((a, b) => b.score - a.score); figure.hidden = !l.length
+  liste.replaceChildren(...l.map((m) => { const d = document.createElement('div'), n = document.createElement('dt'), v = document.createElement('dd'); n.textContent = m.nom; v.textContent = `${m.score} sur 100, ${duree(m.total)}`; d.append(n, v); return d }))
+  propositions.replaceChildren(...l.map((m) => { const o = document.createElement('option'); o.value = m.nom; return o }))
+}

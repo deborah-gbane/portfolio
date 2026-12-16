@@ -5,7 +5,8 @@ export const REGLES = {
   yeux: { delai: 1.5, dit: 'Tes yeux se ferment. Fais une pause.', nom: 'Yeux fermés' },
   ailleurs: { delai: 3, dit: 'Regarde ton écran.', nom: 'Regard ailleurs' },
   absent: { delai: 5, dit: 'Reviens à ton bureau.', nom: 'Absence' },
-  proche: { delai: 5, dit: 'Recule un peu, tu es trop près.', nom: 'Trop près', posture: true }, // ne baisse pas le score
+  proche: { delai: 5, dit: 'Recule un peu, tu es trop près.', nom: 'Trop près', conseil: true }, // un conseil ne baisse pas le score
+  baille: { delai: 1.5, dit: 'Tu bâilles. Pense à faire une pause.', nom: 'Bâillements', conseil: true },
 }
 export const CALIBRAGE = 3, RAPPEL = 8
 const ECRITURE = 60 // secondes : penché sur un cahier, le visage peut disparaître de l'image
@@ -14,7 +15,7 @@ const MEMOIRE = 1 // le détecteur rate parfois une image. Plus court que le dé
 /** Points du visage MediaPipe : coin, 2 en haut, coin, 2 en bas. */
 export const OEILS = [[33, 160, 158, 133, 153, 144], [362, 385, 387, 263, 373, 380]]
 
-/** p : points du visage en pixels. Rend [ouverture des yeux, gauche-droite, haut-bas, hauteur du visage]. */
+/** p : points du visage en pixels. Rend [ouverture des yeux, gauche-droite, haut-bas, hauteur du visage, ouverture de la bouche]. */
 export function mesurer(p) {
   const d = (a, b) => Math.hypot(p[a].x - p[b].x, p[a].y - p[b].y)
   return [
@@ -22,6 +23,7 @@ export function mesurer(p) {
     (p[1].x - p[234].x) / (p[454].x - p[234].x || 1), // le nez entre les deux joues
     (p[1].y - p[10].y) / (p[152].y - p[10].y || 1), // le nez entre le front et le menton
     p[152].y - p[10].y,
+    d(13, 14) / (d(78, 308) || 1),
   ]
 }
 
@@ -43,6 +45,7 @@ export class Suivi {
     if (!m) return this.cahier && this.#penche && t - this.#vu < ECRITURE ? null : 'absent'
     const [o, c, h, taille] = this.repere, bas = m[2] - h
     this.#vu = t; this.#penche = bas > 0.05
+    if (m[4] > 0.5) return 'baille' // en premier : bâiller allonge le visage et ferme les yeux. Parler ouvre la bouche aussi, mais jamais 1,5 s de suite
     if (Math.abs(m[1] - c) > 0.17 || bas < -0.1 || (bas > 0.1 && !this.cahier)) return 'ailleurs' // avant les yeux : de profil, ils paraissent fermés
     if (m[0] < 0.65 * o && !(this.cahier && this.#penche)) return 'yeux'
     return m[3] > 1.35 * taille ? 'proche' : null
@@ -67,7 +70,7 @@ export class Suivi {
     const cause = this.#trouver(t, mesures)
     if (cause !== this.#cause) { this.#cause = cause; this.#depuis = t; this.#rappel = -99 }
     const confirmee = cause && t - this.#depuis >= REGLES[cause].delai
-    const compte = confirmee && !REGLES[cause].posture ? cause : 'concentre'; this.temps[compte] += dt; this.#noter(compte, dt)
+    const compte = confirmee && !REGLES[cause].conseil ? cause : 'concentre'; this.temps[compte] += dt; this.#noter(compte, dt)
     if (!confirmee) return { etat: cause ? 'attention' : 'concentre' }
     if (t - this.#rappel < RAPPEL) return { etat: cause }
     if (this.#rappel < 0) this.alertes[cause]++

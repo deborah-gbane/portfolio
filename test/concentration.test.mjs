@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { septJours } from '../public/concentration/progres.js'
+import { noterMatiere, septJours } from '../public/concentration/progres.js'
 import { RAPPEL, Suivi } from '../public/concentration/attention.js'
 
 const FACE = [0.3, 0.5, 0.55], FERMES = [0.1, 0.5, 0.55], COTE = [0.3, 0.8, 0.55]
@@ -31,3 +31,12 @@ test('concentration : la pause ne compte pas et le journal garde l’ordre', () 
   assert.ok(s.total - avant < 12); assert.deepEqual(s.journal.map((j) => j.etat), ['concentre', 'pause', 'concentre', 'ailleurs'])
 })
 test('concentration : les 7 derniers jours passent bien d’un mois à l’autre', () => { const j = septJours({ '2026-11-30': 600, '2026-12-03': 1500, '2026-11-01': 9999 }, new Date(2026, 11, 3)); assert.equal(j.length, 7); assert.deepEqual(j.map((x) => x.minutes), [0, 0, 0, 10, 0, 0, 25]); assert.equal(j[6].nom, 'auj.') })
+test('concentration : bâiller donne un conseil, parler non', () => {
+  const s = new Suivi(), face = [...FACE, 200, 0.02], grande = [0.1, 0.5, 0.43, 250, 0.9]; jouer(s, 4, face)
+  for (let k = 0; k < 8; k++) { assert.equal(jouer(s, 0.5, grande).dits.length, 0); jouer(s, 0.2, face) }
+  assert.deepEqual(jouer(s, 3, grande).dits, ['Tu bâilles. Pense à faire une pause.']); assert.equal(s.score, 100)
+})
+test('concentration : les séances d’une même matière s’additionnent', () => {
+  let l = noterMatiere([], ' Maths ', 60, 100); l = noterMatiere(l, 'maths', 30, 50); l = noterMatiere(l, '', 9, 9); l = noterMatiere(l, '__proto__', 5, 10)
+  assert.deepEqual(l, [{ nom: 'Maths', concentre: 90, total: 150 }, { nom: '__proto__', concentre: 5, total: 10 }])
+})
