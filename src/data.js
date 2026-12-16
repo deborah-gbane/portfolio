@@ -176,6 +176,33 @@ export const projects = [
     fig: { fr: "", en: "" },
   },
   {
+    id: "concentration", year: "2026", cat: "vision", viz: "cloud",
+    images: [asset("projects/concentration.jpg")],
+    demo: "https://deborah-gbane.github.io/portfolio/concentration/",
+    title: { fr: "Smart Desk Focus — assistant de concentration par webcam", en: "Smart Desk Focus — a webcam focus assistant" },
+    summary: {
+      fr: "La webcam suit le visage en temps réel et prévient, à l'écran et à voix haute, quand on ferme les yeux, qu'on regarde ailleurs ou qu'on prend son téléphone.",
+      en: "The webcam tracks the face in real time and warns, on screen and out loud, when you close your eyes, look away or pick up your phone.",
+    },
+    context: {
+      fr: "Combiner plusieurs modèles de vision pour comprendre une situation réelle, sans alerter à chaque clignement et sans envoyer d'image sur un serveur.",
+      en: "Combining several vision models to understand a real situation, without warning at every blink and without sending any image to a server.",
+    },
+    steps: [
+      { fr: "Yeux et position de la tête mesurés sur les 478 points du visage de MediaPipe, puis comparés à un réglage personnel de 3 secondes.", en: "Eyes and head position measured on MediaPipe's 478 face landmarks, then compared with a personal 3-second calibration." },
+      { fr: "Détection du téléphone par un modèle d'objets : YOLOv8 nano dans la version Python, EfficientDet-Lite0 dans la version web.", en: "Phone detection with an object model: YOLOv8 nano in the Python version, EfficientDet-Lite0 in the web version." },
+      { fr: "Un délai par distraction, pour ignorer les clignements et les erreurs isolées du détecteur ; règles testées automatiquement.", en: "One delay per distraction, to ignore blinks and isolated detector errors; automatically tested rules." },
+      { fr: "Le suivi continue quand la page est dans un onglet caché, avec alertes vocales en français.", en: "Tracking keeps running when the page is in a hidden tab, with spoken alerts in French." },
+    ],
+    results: [
+      { fr: "Téléphone trouvé sur 42 photos sur 54 dans la version web, 37 sur 54 avec YOLOv8 nano (photos COCO)", en: "Phone found in 42 of 54 photos in the web version, 37 of 54 with YOLOv8 nano (COCO photos)" },
+      { fr: "1 fausse alerte sur 60 photos sans téléphone", en: "1 false alarm on 60 photos without a phone" },
+      { fr: "Utilisable en ligne, sans installation ; aucune image n'est envoyée", en: "Usable online, no install; no image is sent anywhere" },
+    ],
+    stack: ["Python", "OpenCV", "MediaPipe", "YOLOv8", "pyttsx3", "JavaScript"],
+    fig: { fr: "", en: "" },
+  },
+  {
     id: "mains-au-volant", year: "2026", cat: "vision", viz: "cloud",
     images: [asset("projects/mains-au-volant.jpg"), asset("projects/mains-au-volant-montee.jpg"), asset("projects/mains-au-volant-ville.jpg"), asset("projects/mains-au-volant-moto.jpg"), asset("projects/mains-au-volant-accueil.jpg")],
     demo: "https://deborah-gbane.github.io/portfolio/mains-au-volant/",
