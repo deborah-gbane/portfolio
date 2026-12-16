@@ -399,7 +399,7 @@ export function demander(nom) {
 export const disponible = (nom) => !!(gabarits[nom] || (modeles[nom] && clips[nom.includes('Female') ? 'f' : 'm']))
 const GENS = [...FEMMES, ...HOMMES, 'Police_Male_01']
 let choix = {}; try { choix = JSON.parse(localStorage.getItem('mains-au-volant-garage')) ?? {} } catch { /* premier passage */ }
-const maVoiture = DIMS[choix.voiture] ? choix.voiture : 'concept', maPersonne = GENS.includes(choix.pilote) ? choix.pilote : HOMMES[0]
+const maVoiture = choix.voiture === 'concept' || DIMS[choix.voiture] ? choix.voiture : 'berline', maPersonne = GENS.includes(choix.pilote) ? choix.pilote : HOMMES[0]
 /** La voiture et la personne choisies (les mouvements sont dans le premier corps de chaque liste). */
 export const choixPret = Promise.all([maVoiture, maPersonne, maPersonne.includes('Female') ? FEMMES[0] : HOMMES[0]].map(demander))
 for (const nom of [maVoiture, maPersonne]) tache(demander(nom))
@@ -408,7 +408,6 @@ for (const nom of [...Object.keys(DIMS), ...GENS]) if (nom !== maVoiture && nom 
 tache(choixPret.then(() => glb('palmiers.glb')).then((g) => { gabarits.palmiers = [0, 1, 2].map((v) => { const r = []; g.scene.getObjectByName(`palmier${v}_loin`).traverse((o) => { if (o.isMesh) r.push([o.geometry, o.material.name.replace(/\d+$/, '')]) }); return r }) }))
 /** Tout ce qu'il faut pour jouer ; le coupé, plus lourd, n'attend que s'il est choisi. */
 export const modelesPrets = choixPret.then(() => Promise.all(taches))
-modelesPrets.then(() => demander('concept'))
 
 /* ---------- Fenêtres d'immeuble : une rangée avec cadres, rideaux et quelques climatiseurs ---------- */
 export const fenetres = [0, 1, 2].map((v) => {

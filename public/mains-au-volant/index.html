@@ -5,28 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mains au Volant</title>
   <meta name="author" content="Aïcha Déborah Gbane" />
+  <script>
+    // Garde les gros fichiers sur l'appareil : la deuxième fois, rien à retélécharger (voir sw.js)
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {})
+  </script>
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js",
-      "./logique.js": "./logique.js?v=39ef2dee",
-      "./sons.js": "./sons.js?v=39ef2dee",
-      "./bilan.js": "./bilan.js?v=39ef2dee",
-      "./quiz.js": "./quiz.js?v=39ef2dee",
-      "./montee.js": "./montee.js?v=39ef2dee",
-      "./realisme.js": "./realisme.js?v=39ef2dee",
-      "./vehicules.js": "./vehicules.js?v=39ef2dee",
-      "./reseau.js": "./reseau.js?v=39ef2dee" } }
+      "./logique.js": "./logique.js?v=8a27aba4",
+      "./sons.js": "./sons.js?v=8a27aba4",
+      "./bilan.js": "./bilan.js?v=8a27aba4",
+      "./quiz.js": "./quiz.js?v=8a27aba4",
+      "./montee.js": "./montee.js?v=8a27aba4",
+      "./realisme.js": "./realisme.js?v=8a27aba4",
+      "./vehicules.js": "./vehicules.js?v=8a27aba4",
+      "./reseau.js": "./reseau.js?v=8a27aba4" } }
   </script>
   <!-- ?v= : numéro changé par ../publier.sh, pour que le navigateur ne mélange jamais anciens et nouveaux fichiers -->
   <link rel="modulepreload" href="./vendor/three.module.js" />
-  <link rel="modulepreload" href="./main.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./logique.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./sons.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./bilan.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./quiz.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./montee.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./realisme.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./vehicules.js?v=39ef2dee" />
-  <link rel="modulepreload" href="./reseau.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./main.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./logique.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./sons.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./bilan.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./quiz.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./montee.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./realisme.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./vehicules.js?v=8a27aba4" />
+  <link rel="modulepreload" href="./reseau.js?v=8a27aba4" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
@@ -418,6 +422,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=39ef2dee"></script>
+  <script type="module" src="./main.js?v=8a27aba4"></script>
 </body>
 </html>

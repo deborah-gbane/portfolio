@@ -1,7 +1,7 @@
 // Mains au Volant, version navigateur : Three.js (3D) + MediaPipe (mains). Logique dans logique.js.
 import * as THREE from 'three'
 import {
-  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, devantPersonne, emprise, choisirArrets, prixCourse, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, CIRCUITS, ponts, hauteurRoute, hauteurEn, penteEn, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
+  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, devantPersonne, emprise, choisirArrets, prixCourse, latPieton, latPietonFeu, latTraversee, Depasseur, Poursuite, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, CIRCUITS, ponts, hauteurRoute, hauteurEn, penteEn, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
@@ -1608,7 +1608,7 @@ function changerRapport(j) {
 /* Garage : voiture, couleur et conducteur choisis au menu, gardés dans le navigateur. */
 const CLE_GARAGE = 'mains-au-volant-garage'
 const PEINTURES = [['#9c0f0f', 'rouge'], ['#e8e9ea', 'blanc'], ['#111316', 'noir'], ['#8d949b', 'gris argent'], ['#123a7a', 'bleu'], ['#0f5a3c', 'vert'], ['#e07a10', 'orange'], ['#e3b505', 'jaune']]
-const garage = { voiture: 'concept', couleur: '#9c0f0f', pilote: PILOTES[0][0] }
+const garage = { voiture: 'berline', couleur: '#9c0f0f', pilote: PILOTES[0][0] }
 try {
   const g = JSON.parse(localStorage.getItem(CLE_GARAGE)) ?? {}
   if (VOITURES.some(([v]) => v === g.voiture)) garage.voiture = g.voiture
@@ -1621,11 +1621,11 @@ const pilote = () => (pilotesPossibles().find(([p]) => p === garage.pilote) ?? P
 let autoEcole = true
 let modeCreneau = false, creneau = null // créneau : se garer entre deux voitures
 
-/* Progression : niveau le plus haut débloqué, gardé dans le navigateur. */
+/* Progression : prochain niveau à réussir, gardé dans le navigateur. */
 let categorie = 'B', veh = VEHICULES.B
 const CATS = Object.keys(VEHICULES)
 const rangCategorie = (permis, cat) => NIVEAUX.filter((nv) => permis.niveaux[cat]?.[nv.id]).length
-// Niveau débloqué par catégorie (l'ancienne clé sans catégorie = permis B)
+// Niveau proposé par catégorie (l'ancienne clé sans catégorie = permis B)
 const CLE_PROGRES = 'mains-au-volant-niveau'
 const cleProgres = (cat) => (cat === 'B' ? CLE_PROGRES : `${CLE_PROGRES}-${cat}`)
 const niveauDebloque = (cat = categorie) => Math.min(NIVEAUX.length - 1, Number(localStorage.getItem(cleProgres(cat))) || 0)
@@ -1633,7 +1633,7 @@ const niveauDebloque = (cat = categorie) => Math.min(NIVEAUX.length - 1, Number(
 /** Le véhicule n'est pas un simple rond : on teste l'avant, le milieu et l'arrière (sinon le capot entre dans les arbres et les gens). */
 const LONGUEUR = { A: 2.2, B: 4.6, C: 8.8, D: 10.8 }
 const LARGEUR = { A: 0.4, B: 0.95, C: 1.25, D: 1.28 } // demi-largeur
-const TAILLE_IA = { voiture: [2.25, 0.95], ambulance: [2.7, 1.1], moto: [1.1, 0.45] } // demi-longueur, demi-largeur des autres véhicules
+const TAILLE_IA = { voiture: [2.25, 0.95], police: [2.3, 1], ambulance: [2.7, 1.1], moto: [1.1, 0.45] } // demi-longueur, demi-largeur des autres véhicules
 function collisionVehicule(liste, v) {
   const [ax, az] = avant(v), d = Math.max(0, LONGUEUR[categorie] / 2 - veh.rayon)
   for (const k of d ? [1, -1, 0] : [0]) { const c = collisionDecor(liste, v.x + ax * d * k, v.z + az * d * k, veh.rayon); if (c) return c }
@@ -1660,10 +1660,64 @@ function construireArrets() {
     arrets.push({ ...a, client: { perso, modele, nom, femme: !!femme, rang: k, x: r.x, z: r.z } })
   })
 }
+/* ---------- Poursuite : sans ceinture ou trop vite, une voiture de police te suit jusqu'à ce que tu t'arrêtes ---------- */
+const AMENDES = { ceinture: 10000, vitesse: 20000 }, VITE_COURSE = 110 // F CFA ; km/h toléré en course devant un poste de police
+const enChasse = (j) => j.chasse?.ia.actif && j.chasse.ia.phase === 'chasse'
+/** Voiture et agent de la poursuite, cachés jusqu'à la première infraction. */
+function preparerChasse(j) {
+  const modele = voiture('berline', '#eef0f2', { bande: '#12306b' }) ?? voiture3d('#f4f4f4'), perso = personnage('Police_Male_01')
+  scene.add(modele); modele.visible = false; rampePolice(modele); if (meteo.nuit) ajouterLueur(modele)
+  const ia = new Poursuite(piste, LONGUEUR[categorie] / 2 + 6.5), g = new THREE.Group(); if (perso) g.add(perso.g); g.visible = false; scene.add(g)
+  j.chasse = { ia, modele, arret: null, sansCeinture: 0, repos: 0, refus: false, iAvant: 0, agent: { g, perso, jambes: [], bras: { rotation: {} }, base: [0, 0], x: 0, z: 0, cap: 0, guet: 0 } }
+  j.depasseurs.push({ ia, modele })
+}
+function finirChasse(j, fin) {
+  const h = j.chasse; h.arret = null; h.repos = 20; h.ia.finir()
+  if (fin === 'seme') { j.hud.alerte.textContent = '🚓 La police a perdu ta trace…'; j.messageJusqua = performance.now() + 2500 }
+}
+function majChasse(j, i, kmh, c, dt) {
+  const h = j.chasse; if (!h) return
+  const { ia, agent } = h, v = j.v, occupe = j.controle || j.embarque, qui = policier(agent), absent = veh.equipement === 'casque' ? 'sans casque' : 'sans ceinture'
+  h.repos -= dt
+  if (!enChasse(j)) {
+    if (agent.g.visible && majAgent(agent, dt, null, false)) agent.g.visible = false // il est remonté dans sa voiture
+    // En auto-école : 8 s sans ceinture, ou l'excès que le moniteur vient de noter. En course (pas de limitation) : seulement en passant devant un poste.
+    const devantPoste = agents.some((a) => h.iAvant < a.i && i >= a.i && i - h.iAvant < 20); h.iAvant = i
+    h.sansCeinture = !j.ceinture && kmh > 20 ? h.sansCeinture + dt : 0
+    const motif = j.moniteur ? (j.moniteur.enExces ? 'vitesse' : h.sansCeinture > 8 ? 'ceinture' : null) : devantPoste ? (kmh > VITE_COURSE ? 'vitesse' : !j.ceinture ? 'ceinture' : null) : null
+    if (!motif || h.repos > 0 || occupe || ia.actif || agent.g.visible) return
+    Object.assign(h, { motif, arret: null, refus: false, kmh: Math.round(kmh) }); ia.lancer(i, Math.abs(vLong(v)))
+    sifflet(); dire(qui, motif === 'vitesse' ? 'Police ! Vous roulez trop vite. Arrêtez-vous !' : `Police ! Vous roulez ${absent}. Arrêtez-vous !`, { presse: true }); return
+  }
+  if (occupe) return
+  if (!h.arret) {
+    if (kmh < 3 && ia.retard(i) < ia.ecartArret + 4 && ia.v < 1) { // arrêté, la police aussi : l'agent descend du côté du trottoir
+      const [x, z, cap] = ia.position(), k = Math.floor(ia.s) % piste.n
+      h.arret = { t: 0 }; agent.base = [x + N[k][0] * 1.7, z + N[k][1] * 1.7]; Object.assign(agent, { x: agent.base[0], z: agent.base[1], cap, guet: cap }); agent.g.visible = true; return
+    }
+    if (ia.duree > 25 && !h.refus) { h.refus = true; j.moniteur?.faute('Refus de s’arrêter : la police te poursuit', 4); if (!j.moniteur) j.score = Math.max(0, j.score - 500) }
+    j.hud.alerte.textContent = `🚨 LA POLICE TE POURSUIT (${h.motif === 'vitesse' ? `${h.kmh} km/h, trop vite` : absent}) : freine et arrête-toi !`; j.messageJusqua = performance.now() + 300; return
+  }
+  // Arrêté : on ne repart qu'après l'amende, ceinture attachée
+  const a = h.arret; j.regulActif = false; c.gaz = 0; c.frein = 0; v.vx = v.vz = 0; v.rapport = 'D'; j.reculDepuis = null
+  if (!majAgent(agent, dt, [v.x + N[i][0] * (LARGEUR[categorie] + 0.95), v.z + N[i][1] * (LARGEUR[categorie] + 0.95)], false) && (a.marche = (a.marche ?? 0) + dt) < 12) j.hud.alerte.textContent = '👮🏾 Le policier arrive à ta portière… reste à l’arrêt.'
+  else {
+    if (!a.amende) {
+      a.amende = AMENDES[h.motif] + (h.refus ? 20000 : 0); stats.gains = Math.max(0, (stats.gains ?? 0) - a.amende); sauverStats()
+      if (h.motif === 'ceinture') j.moniteur?.faute(`Arrêté par la police : tu roulais ${absent}`, 2) // l'excès de vitesse est déjà compté par le moniteur
+      dire(qui, `Bonjour. ${h.motif === 'vitesse' ? `Vous rouliez à ${h.kmh} kilomètres heure, c’est trop vite` : `Vous roulez ${absent}, c’est dangereux`}. Amende : ${a.amende.toLocaleString('fr-FR')} francs.`, { presse: true })
+    }
+    a.t += dt
+    j.hud.alerte.textContent = j.ceinture ? `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. Attends la fin du contrôle…` : `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. ${veh.equipement === 'casque' ? 'Mets ton casque' : 'Attache ta ceinture'} pour repartir (bouton ou touche B) !`
+    if (a.t > 6 && j.ceinture) { finirChasse(j); dire(qui, 'C’est bon, vous pouvez repartir. Respectez le code de la route !'); j.hud.alerte.textContent = '✓ Tu peux repartir. Roule doucement !'; j.messageJusqua = performance.now() + 2500; return }
+  }
+  j.messageJusqua = performance.now() + 300
+}
 /** Personnes qui ne sont plus sur le trottoir : les autres voitures freinent pour elles. */
 function gensSurRoute() {
   const ici = (x, z) => { const [i] = piste.plusProche(x, z); return { i, lat: decalageLateral(piste, i, x, z), x, z } }
   const monde = [...pietons.map((p) => { const [x, z] = positionPieton(p, p.l ?? 99); return { i: p.i, lat: p.l ?? 99, x, z } }), ...agents.filter((a) => Math.hypot(a.x - a.base[0], a.z - a.base[1]) > 1).map((a) => ici(a.x, a.z))]
+  for (const { chasse } of enJeu) if (chasse?.agent?.g.visible) monde.push(ici(chasse.agent.x, chasse.agent.z))
   for (const { client: c } of arrets) if (c?.etat === 'marche') monde.push(ici(c.x, c.z))
   return monde.filter((g) => Math.abs(g.lat) < W + 0.5)
 }
@@ -1692,7 +1746,7 @@ function rejoindreTrottoir(c, dt) {
 const local = new THREE.Vector3()
 function majPassagers(j, kmh, latJ, dt) {
   const n = piste.n, i = j.indice, devant = (a) => (a.i - i + n) % n, metres = (a) => Math.round((devant(a) * ECART) / 10) * 10
-  const h = j.hud.course, calme = !j.controle && ['poursuite', 'cockpit'].includes(j.regard), recompense = stats.passagers ? `\n💰 ${stats.gains.toLocaleString('fr-FR')} F · ${stats.passagers} passager${stats.passagers > 1 ? 's' : ''}` : ''
+  const h = j.hud.course, calme = !j.controle && !enChasse(j) && ['poursuite', 'cockpit'].includes(j.regard), recompense = stats.passagers ? `\n💰 ${stats.gains.toLocaleString('fr-FR')} F · ${stats.passagers} passager${stats.passagers > 1 ? 's' : ''}` : ''
   for (const { client: c } of arrets) if (c?.etat === 'marche') rejoindreTrottoir(c, dt)
   const a = j.passager // l'arrêt où la personne est montée
   if (a && j.embarque) { // montée ou descente en cours, filmée du côté droit
@@ -1748,7 +1802,7 @@ function majJoueur(j, cv, dt) {
     freinMain: cl.freinMain || cv.freinMain, nitro: (cl.nitro || cv.nitro) && !autoEcole }
   if (cv.rapport && Math.abs(vLong(v)) < 4) v.rapport = cv.rapport
   // Ceinture aux gestes : en auto-école le nitro est coupé, donc 3 doigts tendus gardés ½ s l'attachent.
-  if (autoEcole && cv.nitro && !j.ceinture) { j.ceintureDepuis ??= performance.now(); if (performance.now() - j.ceintureDepuis > 500) basculerCeinture(j, true) }
+  if ((autoEcole || j.chasse?.arret) && cv.nitro && !j.ceinture) { j.ceintureDepuis ??= performance.now(); if (performance.now() - j.ceintureDepuis > 500) basculerCeinture(j, true) }
   else j.ceintureDepuis = null
 
   const [i, dist] = piste.plusProche(v.x, v.z)
@@ -1820,6 +1874,8 @@ function majJoueur(j, cv, dt) {
     if (!cibleAgent) majAgent(agent, dt, null, j.controle != null && d < 40) // retour à sa place ; bras levé si on arrive
   }
 
+  majChasse(j, i, kmhAvant, c, dt)
+
   // Ralentisseur : trop vite, ça secoue et ça freine.
   const dos = parcours.panneaux.some((p) => p.type === 'ralentisseur' && Math.abs(p.i - i) <= 1)
   if (dos && !j.surDos && kmhAvant > 30) { v.vx *= 0.6; v.vz *= 0.6; j.secousse = 0.4 }
@@ -1885,10 +1941,11 @@ function majJoueur(j, cv, dt) {
   for (const d of j.depasseurs) {
     const r = avancerIA(d.ia, gens, { x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)), calme: !!j.controle || !!j.embarque }, dt)
     d.modele.visible = d.ia.actif
-    if (!d.ia.actif) continue
+    if (!d.ia.actif) { if (r === 'seme') finirChasse(j, 'seme'); continue }
     const [dx, dz, dcap] = d.ia.position()
     rouler(d.modele, dx, dz, dcap)
     const dist = Math.hypot(dx - v.x, dz - v.z)
+    if (d.ia.type === 'police') { if (d.ia.phase === 'chasse' && !j.chasse.arret) sirene = Math.min(sirene ?? 1e9, dist); if (r === 'seme') finirChasse(j, 'seme'); continue }
     if (d.ia.type === 'ambulance') sirene = dist; else moto = dist
     const amb = d.ia.type === 'ambulance'
     if (r === 'choc') {
@@ -2099,7 +2156,7 @@ const pip = $('#pip'), ctx = pip.getContext('2d')
 
 // Le suivi des mains (~17 Mo : moteur + modèle) se charge dès l'ouverture de la page, pendant le menu :
 // au départ de la course il est déjà prêt, on n'attend plus que la webcam.
-const detecteurPromis = (async () => {
+const detecteurPromis = modelesPrets.then(async () => { // après le décor : les deux ensemble se volaient la connexion
   const { FilesetResolver, HandLandmarker } = await import(`${MP}/vision_bundle.mjs`)
   const fichiers = await FilesetResolver.forVisionTasks(`${MP}/wasm`)
   // CPU : le délégué GPU peut se bloquer sans erreur sur certains Mac ; le CPU suffit pour du 640×480.
@@ -2107,8 +2164,8 @@ const detecteurPromis = (async () => {
     baseOptions: { modelAssetPath: MODELE_MAIN, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2,
     minHandDetectionConfidence: 0.6, minTrackingConfidence: 0.5,
   })
-})()
-detecteurPromis.catch(() => {}) // l'erreur éventuelle s'affiche quand la course demande la webcam
+})
+detecteurPromis.catch(() => {}).then(() => demander('concept')) // le coupé, lourd, arrive en dernier ; l'erreur éventuelle s'affiche quand la course demande la webcam
 
 async function demarrerVision(joueurs) {
   vision.commandes = Array.from({ length: joueurs }, commandesVides)
@@ -2254,7 +2311,7 @@ function resumeExamen(fautes, pts) {
   }).join('')}</ul>`
 }
 
-/** Un tour complet = un examen. Réussi : on débloque le niveau suivant. */
+/** Un tour complet = un examen. Réussi : on propose le niveau suivant. */
 function finExamen(j) {
   const pts = j.moniteur.points, k = NIVEAUX.indexOf(niveau), suivant = NIVEAUX[k + 1]
   stats.examens++; stats.fautes += j.moniteur.fautes.length
@@ -2266,7 +2323,7 @@ function finExamen(j) {
   if (pts >= niveau.reussite) {
     enregistrerPermis(niveau, pts)
     if (suivant && niveauDebloque() <= k) localStorage.setItem(cleProgres(categorie), String(k + 1))
-    message(`🎓 ${j.prefixe}Examen ${niveau.nom} réussi : ${pts}/${POINTS_PERMIS} !\n🪪 Ton permis virtuel est à jour (Échap → « Mon permis »).\n${suivant ? `Niveau ${suivant.nom} débloqué.` : 'Tu as ton permis expert !'}`, 8000)
+    message(`🎓 ${j.prefixe}Examen ${niveau.nom} réussi : ${pts}/${POINTS_PERMIS} !\n🪪 Ton permis virtuel est à jour (Échap → « Mon permis »).\n${suivant ? `Prochain niveau : ${suivant.nom}.` : 'Tu as ton permis expert !'}`, 8000)
   } else {
     message(`${j.prefixe}Examen ${niveau.nom} raté : ${pts}/${POINTS_PERMIS}, il fallait ${niveau.reussite}.\nNouvel essai sur ce tour.`, 7000)
   }
@@ -2609,6 +2666,7 @@ function lancer(nbJoueurs, salle, voie) {
     : [creerJoueur(0, '#ff4a1c', voie, TOUCHES.solo, [0, 1], false)]
   enJeu = joueurs
   if (autoEcole && !modeCreneau && !deux && !salle) construireArrets()
+  if (!modeCreneau && !deux && !salle) preparerChasse(joueurs[0])
   if (modeCreneau) {
     preparerCreneau(joueurs[0])
     consigne = () => message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\nG = marche avant / arrière (ou les deux pouces 👍 / 👎). Chaque contact coûte 2 points.', 7000)
@@ -2843,11 +2901,11 @@ function fermerFenetre() {
 $('#fermer-fenetre').onclick = fermerFenetre
 $('#fenetre').onkeydown = (e) => e.key === 'Escape' && fermerFenetre()
 
-/* Quiz du code : 4 niveaux, 8 questions, 6 bonnes réponses pour débloquer le suivant */
+/* Quiz du code : 4 niveaux, 8 questions, 6 bonnes réponses pour réussir ; tous ouverts */
 const imagePanneau = (p) => texturePanneau(p).image.toDataURL()
 function ouvrirQuiz(nv = Math.min(lireQuiz(localStorage).debloque, NIVEAUX.length - 1)) {
   const etat = lireQuiz(localStorage)
-  const onglets = NIVEAUX.map((n, k) => `<button type="button" class="onglet${k === nv ? ' actif' : ''}" data-nv="${k}" ${k > etat.debloque ? 'disabled' : ''}>${k > etat.debloque ? '🔒' : n.icone} ${n.nom}${etat.meilleurs[k] != null ? ` · ${etat.meilleurs[k]}/${QUESTIONS_PAR_QUIZ}` : ''}</button>`).join('')
+  const onglets = NIVEAUX.map((n, k) => `<button type="button" class="onglet${k === nv ? ' actif' : ''}" data-nv="${k}">${n.icone} ${n.nom}${etat.meilleurs[k] != null ? ` · ${etat.meilleurs[k]}/${QUESTIONS_PAR_QUIZ}` : ''}</button>`).join('')
   const corps = ouvrirFenetre('🧠 Quiz du code de la route', `<div class="onglets">${onglets}</div><div id="quiz-zone"></div>`)
   corps.querySelectorAll('.onglet').forEach((b) => (b.onclick = () => ouvrirQuiz(Number(b.dataset.nv))))
   const questions = tirerQuiz(nv)
@@ -2857,7 +2915,7 @@ function ouvrirQuiz(nv = Math.min(lireQuiz(localStorage).debloque, NIVEAUX.lengt
     if (k === questions.length) {
       const reussi = bonnes >= REUSSITE_QUIZ, debloque = noterQuiz(localStorage, nv, bonnes, NIVEAUX.length)
       zone.innerHTML = `<div class="quiz-fin"><p class="gros">${reussi ? '🎉' : '📚'} ${bonnes}/${questions.length}</p>
-        <p>${reussi ? (debloque ? `Bravo ! Quiz ${NIVEAUX[nv + 1].nom} débloqué.` : 'Bravo, quiz réussi !') : `Il faut ${REUSSITE_QUIZ}/${questions.length} pour réussir. Relis les explications et réessaie.`}</p>
+        <p>${reussi ? (debloque ? `Bravo ! Passe au quiz ${NIVEAUX[nv + 1].nom}.` : 'Bravo, quiz réussi !') : `Il faut ${REUSSITE_QUIZ}/${questions.length} pour réussir. Relis les explications et réessaie.`}</p>
         <button type="button" id="quiz-encore">🔁 Recommencer</button> ${debloque ? '<button type="button" id="quiz-suivant">Quiz suivant →</button>' : ''}</div>`
       zone.querySelector('#quiz-encore').onclick = () => ouvrirQuiz(nv)
       zone.querySelector('#quiz-suivant')?.addEventListener('click', () => ouvrirQuiz(nv + 1))
@@ -3037,7 +3095,7 @@ if (params.has('clavier')) $('#webcam').checked = false
 if (params.get('mode') === 'course') $('#mode-course').checked = true
 if (params.get('mode') === 'creneau') $('#mode-creneau').checked = true
 
-// Menu des niveaux : débutant → expert, les suivants se débloquent en réussissant l'examen.
+// Menu des niveaux : débutant → expert, tous ouverts ; on te propose le premier que tu n'as pas encore réussi.
 if (VEHICULES[params.get('categorie')]) { categorie = params.get('categorie'); veh = VEHICULES[categorie] }
 const niveauParam = NIVEAUX.find((nv) => nv.id === params.get('niveau'))
 niveau = niveauParam ?? NIVEAUX[niveauDebloque()]
@@ -3114,10 +3172,8 @@ function afficherGarage() {
   liste('#pilotes', pilotesPossibles().map(([p, nom]) => `<button type="button" data-v="${p}" aria-pressed="${p === pilote()}">${portraits[p] ? `<img src="${portraits[p]}" alt="" width="72" height="72">` : ''}<span>${nom}</span></button>`).join(''), (v) => (garage.pilote = v))
 }
 function afficherNiveaux() {
-  const max = niveauDebloque()
-  $('#niveaux').innerHTML = NIVEAUX.map((nv, k) => `<button type="button" data-k="${k}" class="niveau${nv === niveau ? ' choisi' : ''}"
-    ${k > max && nv !== niveauParam ? 'disabled' : ''} aria-pressed="${nv === niveau}">
-    <b>${k > max && nv !== niveauParam ? '🔒' : nv.icone} ${k + 1}. ${nv.nom}</b><small>${nv.resume}</small></button>`).join('')
+  $('#niveaux').innerHTML = NIVEAUX.map((nv, k) => `<button type="button" data-k="${k}" class="niveau${nv === niveau ? ' choisi' : ''}" aria-pressed="${nv === niveau}">
+    <b>${nv.icone} ${k + 1}. ${nv.nom}</b><small>${nv.resume}</small></button>`).join('')
   $('#niveaux').querySelectorAll('button').forEach((b) => (b.onclick = () => { niveau = NIVEAUX[b.dataset.k]; afficherNiveaux(); reglagesDuNiveau() }))
   $('#niveaux').hidden = !$('#mode-auto').checked
   $('#categories').hidden = false

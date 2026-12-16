@@ -234,7 +234,7 @@ function lePlusDroit(piste, cible, rayon = 25) {
 
 /**
  * Les 4 niveaux de formation, du débutant à l'expert : plus de panneaux, plus de chantiers,
- * une voiture plus puissante et un moniteur plus sévère. On débloque le suivant en réussissant l'examen.
+ * une voiture plus puissante et un moniteur plus sévère. Tous sont ouverts.
  */
 export const NIVEAUX = [
   { id: 'debutant', controles: 2, nom: 'Débutant', icone: '🟢', puissance: 0.22, limiteur: 60, tolerance: 10, obstacles: 2, reussite: 6,
@@ -513,6 +513,32 @@ export class Depasseur {
     const [ax, az] = this.position()
     if (!this.choque && !calme && Math.hypot(ax - x, az - z) < (this.type === 'moto' ? 1.6 : 2.4)) { this.choque = true; return 'choc' }
     return evt
+  }
+}
+
+/** Voiture de police qui te prend en chasse : elle te rattrape, reste derrière toi, s'arrête quand tu t'arrêtes, puis reste garée quand c'est fini. */
+export const VITESSE_POLICE = 42 // m/s (151 km/h)
+export class Poursuite extends Depasseur {
+  constructor(piste, ecartArret = 9) { super(piste, 'police', -1); this.ecartArret = ecartArret; this.lat = 3; this.phase = 'chasse'; this.duree = 0 }
+  lancer(i, vitesse) { this.s = (i - 25 + this.piste.n) % this.piste.n; this.v = vitesse; this.lat = 0; this.actif = true; this.phase = 'chasse'; this.duree = 0 }
+  finir() { this.phase = 'garee' }
+  /** Distance (m) qui la sépare du joueur ; négative si elle est devant. */
+  retard(i) { const n = this.piste.n, d = (i - this.s + n) % n; return (d < n / 2 ? d : d - n) * this.ecart }
+  /** Renvoie 'seme' quand tu l'as distancée, sinon null. */
+  maj({ i, lat, vitesse, libre = Infinity }, dt) {
+    if (!this.actif) return null
+    const d = this.retard(i)
+    if (this.phase === 'garee') { this.v = 0; if (Math.abs(d) > 90) this.actif = false; return null }
+    this.duree += dt
+    if (d > 220) { this.actif = false; return 'seme' }
+    if (d < -12) this.s = (i - 25 + this.piste.n) % this.piste.n // dépassée en reculant ou en se replaçant : elle revient derrière
+    const reste = d - this.ecartArret
+    const cible = Math.max(0, Math.min(VITESSE_POLICE, reste > 0 ? Math.min(vitesse + 12, vitesse + reste * 0.6) : vitesse + reste * 2))
+    this.v = versVitesse(this.v, Math.min(cible, vitessePourArret(libre)), 30, 12, dt)
+    this.s = (this.s + Math.min(this.v * dt, Math.max(0, reste + 3)) / this.ecart) % this.piste.n // jamais dans ton coffre
+    const voie = reste > 12 ? 0 : Math.max(-4, Math.min(4, lat)) // au milieu pour doubler les autres, puis dans ta voie
+    this.lat += Math.max(-3 * dt, Math.min(3 * dt, voie - this.lat))
+    return null
   }
 }
 
