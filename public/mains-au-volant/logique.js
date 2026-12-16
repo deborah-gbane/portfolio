@@ -8,6 +8,19 @@ const POINTS_CONTROLE = [
   [260, 90], [300, 30], [270, -60], [190, -90], [120, -50], [60, -110], [10, -80],
 ]
 
+/** Les routes au choix. Toujours 14 points : les panneaux, le péage et le pont se placent en part du tour. `paysage` : voir PAYSAGES (main.js) ; null = celui du permis choisi. */
+export const CIRCUITS = [
+  { id: 'lagune', nom: '🪪 Route du permis', resume: 'Abidjan en voiture ; le paysage change avec le permis', paysage: null, points: POINTS_CONTROLE },
+  { id: 'corniche', nom: '🏖️ Corniche de Bassam', resume: 'grandes courbes au bord de la mer', paysage: 'D',
+    points: [[0, 0], [-5, 110], [25, 200], [95, 235], [170, 215], [235, 235], [310, 205], [335, 130], [300, 60], [320, -20], [270, -95], [180, -110], [95, -95], [20, -85]] },
+  { id: 'montagne', nom: '⛰️ Montagnes de Man', resume: 'virages serrés', paysage: 'C',
+    points: [[0, 0], [0, 100], [-30, 180], [20, 245], [90, 215], [105, 140], [160, 100], [225, 135], [290, 105], [280, 25], [215, -15], [200, -90], [120, -125], [30, -90]] },
+  { id: 'savane', nom: '🌾 Piste de Korhogo', resume: 'longues lignes droites, cases rondes', paysage: 'A',
+    points: [[0, 0], [0, 130], [15, 240], [85, 290], [165, 265], [190, 180], [175, 100], [235, 45], [320, 30], [345, -50], [285, -115], [195, -100], [110, -120], [25, -100]] },
+  { id: 'foret', nom: '🌳 Forêt de Taï', resume: 'grands arbres et brume', paysage: 'F',
+    points: [[0, 0], [10, 110], [-20, 190], [35, 255], [115, 240], [150, 175], [215, 190], [290, 170], [300, 90], [235, 50], [225, -25], [170, -90], [90, -70], [20, -95]] },
+]
+
 /** Courbe fermée (Catmull-Rom) passant par tous les points de contrôle. */
 export function echantillonner(controle = POINTS_CONTROLE, parSegment = 40) {
   const n = controle.length
@@ -24,8 +37,8 @@ export function echantillonner(controle = POINTS_CONTROLE, parSegment = 40) {
 }
 
 export class Piste {
-  constructor() {
-    this.points = echantillonner()
+  constructor(controle) {
+    this.points = echantillonner(controle)
     this.n = this.points.length
     // Vecteur unitaire vers la droite de la piste, en chaque point.
     this.normales = this.points.map((_, i) => {
@@ -246,6 +259,50 @@ export function pontPeage(piste) {
 }
 /** Tarif du péage selon la catégorie (francs CFA, tarifs du jeu). */
 export const TARIFS_PEAGE = { A: 500, B: 1000, C: 3000, D: 2000 }
+/** Ponts qu'on monte : [{ debut, nb (points), haut (m) }]. Le pont de la rivière, puis un viaduc sur la portion la plus droite sans feu, passage, marché ni contrôle. */
+export function ponts(piste) {
+  if (piste.ponts) return piste.ponts
+  const n = piste.n, pas = (i) => { const a = piste.points[i % n], b = piste.points[(i + 1) % n]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }, pp = pontPeage(piste)
+  piste.ponts = [{ debut: pp.debut, nb: (pp.fin - pp.debut + n) % n, haut: 2 }] // provisoire : genererParcours en a besoin
+  const rp = rondPoint(piste), pris = new Uint8Array(n), prendre = (i, avant, apres) => { for (let k = -avant; k <= apres; k++) pris[(i + k + n) % n] = 1 }
+  prendre(0, 12, 14); prendre(pp.peage, 30, 34); prendre(rp.i, 32, 8)
+  piste.points.forEach(([x, z], i) => { if (Math.hypot(x - rp.cx, z - rp.cz) < rp.rayonExt + 8) pris[i] = 1 }) // l'anneau reste au sol
+  for (const nv of NIVEAUX) {
+    const pc = genererParcours(piste, nv), village = pc.panneaux.filter((p) => p.pietons).map((p) => p.i)
+    if (village.length) prendre(Math.min(...village), 18, Math.max(...village) - Math.min(...village) + 12)
+    for (const p of pc.panneaux) { if (p.marche) prendre(p.i, 8, 32); else if (['feu', 'stop', 'pieton', 'cedez', 'ralentisseur', 'bus_scolaire', 'radar'].includes(p.type)) prendre(p.i, 8, 8) }
+    prendre(pc.panneaux.find((p) => p.type === 'police')?.i ?? 0, 8, 14)
+    for (const o of pc.obstacles.filter((x) => x.abime)) prendre(o.i, 4, 4)
+  }
+  let choix = null
+  for (let i = 0; i < n; i++) {
+    let m = 0, nb = 0, c = 0
+    for (; m < 110 && !pris[(i + nb) % n]; nb++) { m += pas(i + nb); c = Math.max(c, Math.abs(courbure(piste, i + nb))) }
+    if (m >= 60 && (!choix || c - m / 300 < choix.c)) choix = { debut: i, nb, c: c - m / 300, m }
+  }
+  if (choix) piste.ponts.push({ debut: choix.debut, nb: choix.nb, haut: choix.m * 0.045, viaduc: true }) // pente maximale : 14 %
+  return piste.ponts
+}
+const surPont = (piste, i, marge = 0) => (piste.ponts ?? []).some((p) => p.viaduc && (i - p.debut + marge + piste.n) % piste.n < p.nb + 2 * marge)
+/** Hauteur de la route (m) au point i (i peut être entre deux points). */
+export function hauteurRoute(piste, i) {
+  for (const p of ponts(piste)) { const u = ((i - p.debut + piste.n) % piste.n) / p.nb; if (u < 1) return p.haut * 0.5 * (1 - Math.cos(2 * Math.PI * u)) }
+  return 0
+}
+/** Hauteur du sol à un endroit quelconque : celle du tablier si on est dessus, 0 sinon. */
+export function hauteurEn(piste, x, z, demi = DEMI_LARGEUR + 4.15) {
+  let d2 = Infinity, u = 0, l = 0, hors = true
+  const { points: P, n } = piste
+  for (const p of ponts(piste)) for (let k = 0; k < p.nb; k++) {
+    const a = P[(p.debut + k) % n], b = P[(p.debut + k + 1) % n], tx = b[0] - a[0], tz = b[1] - a[1], L2 = tx * tx + tz * tz, f = ((x - a[0]) * tx + (z - a[1]) * tz) / L2, g = Math.max(0, Math.min(1, f))
+    const ex = x - a[0] - tx * g, ez = z - a[1] - tz * g, e = ex * ex + ez * ez
+    if (e < d2) { d2 = e; u = p.debut + k + g; l = e; hors = (k === 0 && f < 0) || (k === p.nb - 1 && f > 1) }
+  }
+  return hors || l > demi * demi ? 0 : hauteurRoute(piste, u)
+}
+/** Pente dans la direction `cap` (0,1 = 10 % de montée). */
+export function penteEn(piste, x, z, cap) { const a = Math.sin(cap), b = Math.cos(cap); return (hauteurEn(piste, x + a, z + b) - hauteurEn(piste, x - a, z - b)) / 2 }
+
 /** Route abîmée : nids-de-poule en quinconce à contourner (à tous les niveaux). */
 export function routeAbimee(piste) {
   const n = piste.n, debut = Math.round(n * 0.42)
@@ -315,7 +372,7 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
     if (obstacles.length - trous.length >= niveau.obstacles) return
     const i = lePlusDroit(piste, Math.round(n * f), k < 33 ? 15 : 2) // secours : position presque exacte
     if (Math.abs(police - i) < 30) return
-    if (i > pp.peage - 10 && i < pp.fin + 4) return // péage et pont : pas de chantier
+    if ((i > pp.peage - 10 && i < pp.fin + 4) || surPont(piste, i, 8)) return // péage et ponts : pas de chantier
     if (interdits.some((s) => Math.abs(s - i) < 20) || obstacles.some((o) => Math.abs(o.i - i) < 16)) return
     const type = typeDe(obstacles.length - trous.length) // rotation régulière des types, même si des places sont sautées
     obstacles.push({ i, lat: k % 2 ? 3.2 : -3.2, rayon: RAYONS_OBSTACLES[type], type })
@@ -328,7 +385,7 @@ export function genererParcours(piste, niveau = NIVEAUX.at(-1)) {
   panneaux.sort((x, y) => x.i - y.i)
   // Autres contrôles de police, répartis sur le reste du tour : loin des feux, des STOP, du péage, des chantiers et les uns des autres.
   const ecart = (x, y) => Math.min((x - y + n) % n, (y - x + n) % n), polices = [police]
-  const libre = (i) => !(i > pp.peage - 20 && i < pp.fin + 6) && !obstacles.some((o) => ecart(o.i, i) < 14)
+  const libre = (i) => !(i > pp.peage - 20 && i < pp.fin + 6) && !surPont(piste, i, 10) && !obstacles.some((o) => ecart(o.i, i) < 14)
     && !panneaux.some((p) => ecart(p.i, i) < (['feu', 'stop', 'pieton', 'cedez', 'ralentisseur', 'bus_scolaire'].includes(p.type) || p.marche ? 17 : 6))
   for (let k = 1; a('police') && k < (niveau.controles ?? 1); k++) { // à chaque fois, la place libre la plus éloignée des contrôles déjà posés
     const loin = (i) => Math.min(...polices.map((p) => ecart(p, i)))
@@ -485,12 +542,15 @@ const NOMS_ARRETS = ['La gare routière', 'Le maquis', 'La pharmacie', 'Le stade
 /** Arrêts pour prendre des passagers : bien répartis sur le tour, loin des feux, des passages, des chantiers et du pont. `libre(i)` : le bas-côté est dégagé. */
 export function choisirArrets(piste, parcours, nombre = 5, libre = () => true) {
   const n = piste.n, ecart = (a, b) => Math.min((a - b + n) % n, (b - a + n) % n), pp = parcours.pont ?? pontPeage(piste), arrets = []
-  const convient = (i) => !(i > pp.peage - 12 && i < pp.fin + 5) && Math.abs(courbure(piste, i)) < 0.3
+  let virage = 0.3
+  const convient = (i) => !(i > pp.peage - 12 && i < pp.fin + 5) && !surPont(piste, i, 8) && Math.abs(courbure(piste, i)) < virage
     && parcours.panneaux.every((p) => ecart(p.i, i) >= (['feu', 'stop', 'pieton', 'cedez', 'ralentisseur', 'bus_scolaire', 'police'].includes(p.type) ? 9 : 2))
     && parcours.obstacles.every((o) => ecart(o.i, i) >= 7) && arrets.every((a) => ecart(a.i, i) >= n * 0.09) && libre(i)
-  for (let k = 0; k < nombre; k++) {
+  for (let k = 0; k < 2 * nombre; k++) {
+    if (k >= nombre && arrets.length >= 3) break
+    if (k === nombre) virage = 0.6 // route toute en virages : on accepte un virage doux
     const vise = Math.round(n * (0.05 + k / nombre)), pas = Array.from({ length: n }, (_, q) => (q % 2 ? -1 : 1) * Math.ceil(q / 2))
-    const d = pas.find((q) => convient((vise + q + n) % n)); if (d !== undefined) arrets.push({ i: (vise + d + n) % n, nom: NOMS_ARRETS[k % NOMS_ARRETS.length] })
+    const d = pas.find((q) => convient((vise + q + n) % n)); if (d !== undefined) arrets.push({ i: (vise + d + n) % n, nom: NOMS_ARRETS[arrets.length % NOMS_ARRETS.length] })
   }
   return arrets
 }

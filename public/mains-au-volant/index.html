@@ -7,26 +7,26 @@
   <meta name="author" content="Aïcha Déborah Gbane" />
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js",
-      "./logique.js": "./logique.js?v=a5901fcf",
-      "./sons.js": "./sons.js?v=a5901fcf",
-      "./bilan.js": "./bilan.js?v=a5901fcf",
-      "./quiz.js": "./quiz.js?v=a5901fcf",
-      "./montee.js": "./montee.js?v=a5901fcf",
-      "./realisme.js": "./realisme.js?v=a5901fcf",
-      "./vehicules.js": "./vehicules.js?v=a5901fcf",
-      "./reseau.js": "./reseau.js?v=a5901fcf" } }
+      "./logique.js": "./logique.js?v=39ef2dee",
+      "./sons.js": "./sons.js?v=39ef2dee",
+      "./bilan.js": "./bilan.js?v=39ef2dee",
+      "./quiz.js": "./quiz.js?v=39ef2dee",
+      "./montee.js": "./montee.js?v=39ef2dee",
+      "./realisme.js": "./realisme.js?v=39ef2dee",
+      "./vehicules.js": "./vehicules.js?v=39ef2dee",
+      "./reseau.js": "./reseau.js?v=39ef2dee" } }
   </script>
   <!-- ?v= : numéro changé par ../publier.sh, pour que le navigateur ne mélange jamais anciens et nouveaux fichiers -->
   <link rel="modulepreload" href="./vendor/three.module.js" />
-  <link rel="modulepreload" href="./main.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./logique.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./sons.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./bilan.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./quiz.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./montee.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./realisme.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./vehicules.js?v=a5901fcf" />
-  <link rel="modulepreload" href="./reseau.js?v=a5901fcf" />
+  <link rel="modulepreload" href="./main.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./logique.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./sons.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./bilan.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./quiz.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./montee.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./realisme.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./vehicules.js?v=39ef2dee" />
+  <link rel="modulepreload" href="./reseau.js?v=39ef2dee" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
@@ -119,9 +119,9 @@
     #garage { border: 2px solid #fff6; border-radius: 12px; margin: 10px 0; padding: 8px 14px 12px; text-align: left; }
     #garage canvas { width: 100%; aspect-ratio: 2; border-radius: 10px; background: #20262e; display: block; }
     #garage p { margin: 10px 0 4px; font-size: 15px; }
-    #garage .choix { display: flex; flex-wrap: wrap; gap: 8px; }
-    #garage button { margin: 0; padding: 8px 14px; font-size: 15px; border: 3px solid transparent; border-radius: 10px; background: #ffffffcc; }
-    #garage button[aria-pressed=true] { background: #fff; border-color: #ffb000; }
+    #garage .choix, #routes { display: flex; flex-wrap: wrap; gap: 8px; }
+    #garage button, #routes button { margin: 0; padding: 8px 14px; font-size: 15px; border: 3px solid transparent; border-radius: 10px; background: #ffffffcc; }
+    #garage button[aria-pressed=true], #routes button[aria-pressed=true] { background: #fff; border-color: #ffb000; }
     #garage #couleurs button { width: 40px; height: 40px; padding: 0; border-radius: 50%; border-color: #fff8; }
     #garage #couleurs button[aria-pressed=true] { border-color: #ffb000; box-shadow: 0 0 0 3px #fff; }
     #garage #pilotes button { padding: 4px 4px 6px; display: grid; gap: 4px; justify-items: center; font-size: 14px; }
@@ -131,6 +131,7 @@
     body.en-montee #huds, body.en-montee #retro, body.en-montee #aide, body.en-montee #bouton-pause { display: none !important; }
     body.gros-plan .hud > :not(.frein-btn, .ceinture), body.gros-plan #retro, body.gros-plan #aide, body.gros-plan #message { visibility: hidden !important; }
     #categories { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
+    #routes button { display: grid; gap: 2px; justify-items: center; } #routes small { font-weight: 500; font-size: 12px; }
     #categories .categorie { margin: 0; padding: 8px 6px; font-size: 15px; display: grid; gap: 2px; justify-items: center; background: #ffffffcc; border: 3px solid transparent; }
     #categories .categorie .lettre { font-size: 22px; font-weight: 900; color: #13285c; }
     #categories .categorie small { font-weight: 500; font-size: 12px; }
@@ -357,6 +358,10 @@
         <label style="display:inline;margin:0 10px"><input type="radio" name="mode" id="mode-creneau" /> 🅿️ Créneau (se garer)</label>
       </fieldset>
       <div id="categories" role="group" aria-label="Catégorie du permis"></div>
+      <fieldset id="choix-route" style="border:2px solid #fff6;border-radius:12px;margin:10px 0;padding:8px 14px 12px;text-align:left">
+        <legend>Ta route</legend>
+        <div id="routes" class="choix" role="group" aria-label="Route"></div>
+      </fieldset>
       <fieldset id="garage">
         <legend>Ton véhicule et ton conducteur</legend>
         <p id="etat-chargement" role="status">⏳ Chargement du jeu… (quelques secondes, plus si la connexion est lente)</p>
@@ -413,6 +418,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=a5901fcf"></script>
+  <script type="module" src="./main.js?v=39ef2dee"></script>
 </body>
 </html>

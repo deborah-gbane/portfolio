@@ -1,7 +1,7 @@
 // Mains au Volant, version navigateur : Three.js (3D) + MediaPipe (mains). Logique dans logique.js.
 import * as THREE from 'three'
 import {
-  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, devantPersonne, emprise, choisirArrets, prixCourse, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
+  ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, devantPersonne, emprise, choisirArrets, prixCourse, latPieton, latPietonFeu, latTraversee, Depasseur, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, CIRCUITS, ponts, hauteurRoute, hauteurEn, penteEn, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
   avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
@@ -23,7 +23,9 @@ const $ = (s) => document.querySelector(s)
 const mat3 = (o) => new THREE.MeshStandardMaterial({ roughness: 0.82, ...o })
 
 // Monde 3D : la physique a +x à droite ; Three.js (repère direct) l'aurait à gauche vu de derrière → on inverse x.
-const V3 = (x, y, z) => new THREE.Vector3(-x, y, z)
+// La hauteur est comptée depuis la route : sur un pont, tout ce qu'on pose (voitures, caméras, poteaux) monte avec lui.
+let hauteur = () => 0 // réglée dès que la piste existe
+const V3 = (x, y, z) => new THREE.Vector3(-x, y + hauteur(x, z), z)
 
 /* ---------- Scène ---------- */
 const renderer = new THREE.WebGLRenderer({ canvas: $('#scene'), antialias: true })
@@ -50,7 +52,16 @@ function environnement(haut, milieu, bas) {
 }
 environnement('#5aa0e0', '#d8ecf5', '#6f7f5a')
 
-const piste = new Piste()
+// Route choisie au menu (ou ?route=…). À plusieurs, tout le monde roule sur la première.
+const CLE_ROUTE = 'mains-au-volant-route', adresse = new URLSearchParams(location.search)
+const circuit = CIRCUITS.find((c) => c.id === (adresse.get('route') ?? (adresse.has('salle') ? null : localStorage.getItem(CLE_ROUTE)))) ?? CIRCUITS[0]
+const piste = new Piste(circuit.points)
+hauteur = (x, z) => hauteurEn(piste, x, z)
+/** Pose un véhicule sur la route : position, cap, et nez levé ou baissé dans les pentes. */
+function rouler(modele, x, z, cap) {
+  modele.position.copy(V3(x, 0, z)); modele.rotation.order = 'YXZ'
+  modele.rotation.y = -cap; modele.rotation.x = -Math.atan(penteEn(piste, x, z, cap)) // x inversé → rotation inversée
+}
 const P = piste.points, N = piste.normales
 const centre = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0])
 const sol = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500), matiere('sol', 'leafy_grass', '#4d6b2a', { echelle: 0.28, teinte: 0.8, relief: 1.2 }))
@@ -158,26 +169,29 @@ const loinDeLaRoute = (x, z, marge) => piste.plusProche(x, z)[1] > W + marge && 
 }
 solides.push({ x: rp.cx, z: rp.cz, r: rp.rayonIle }) // îlot du rond-point : on ne le traverse pas
 
-/* Pont sur la rivière, juste après le péage : la route reste à plat, la rivière la coupe en travers. */
+/* Pont sur la rivière, juste après le péage, et viaduc au-dessus d'une autre route : on les monte et on les redescend. */
 const pont = pontPeage(piste)
+/** Jusqu'où aller tout droit de chaque côté du point ic sans recroiser le circuit ni atteindre le rond-point. */
+const portee = (ic) => [1, -1].map((sg) => {
+  let d = 44
+  for (; d < 380; d += 4) {
+    const x = P[ic][0] + N[ic][0] * d * sg, z = P[ic][1] + N[ic][1] * d * sg, [k, dist] = piste.plusProche(x, z)
+    if ((Math.min(Math.abs(k - ic), piste.n - Math.abs(k - ic)) > 20 && dist < W + 25) || Math.hypot(x - rp.cx, z - rp.cz) < rp.rayonExt + 20) break
+  }
+  return d
+})
 const riviere = (() => {
   const nb = (pont.fin - pont.debut + piste.n) % piste.n, ic = (pont.debut + Math.round(nb / 2)) % piste.n
-  // La rivière s'arrête avant de recroiser le circuit ou d'atteindre le rond-point
-  const portee = [1, -1].map((sg) => {
-    let d = 44
-    for (; d < 380; d += 4) {
-      const x = P[ic][0] + N[ic][0] * d * sg, z = P[ic][1] + N[ic][1] * d * sg, [k, dist] = piste.plusProche(x, z)
-      if ((Math.min(Math.abs(k - ic), piste.n - Math.abs(k - ic)) > 20 && dist < W + 25) || Math.hypot(x - rp.cx, z - rp.cz) < rp.rayonExt + 20) break
-    }
-    return d
-  })
-  return { ic, nb, demiLargeur: 16, portee }
+  return { ic, nb, demiLargeur: 16, portee: portee(ic) }
 })()
-/** Point dans la rivière (hors de la route) : on n'y pose ni arbre ni maison. */
-function dansRiviere(x, z, marge = 0) {
+const viaduc = ponts(piste).find((p) => p.viaduc)
+const dessous = viaduc && (() => { const ic = (viaduc.debut + (viaduc.nb >> 1)) % piste.n; return { ic, demiLargeur: 4, portee: portee(ic) } })() // la route qui passe sous le viaduc
+/** Point dans la rivière ou sur la route du dessous : on n'y pose ni arbre ni maison. */
+const dansRiviere = (x, z, marge = 0) => dansCouloir(riviere, x, z, marge) || (!!dessous && dansCouloir(dessous, x, z, marge))
+function dansCouloir(riviere, x, z, marge) {
   const c = P[riviere.ic], n0 = N[riviere.ic], dx = x - c[0], dz = z - c[1]
   const le = dx * n0[0] + dz * n0[1], tr = Math.abs(dx * n0[1] - dz * n0[0])
-  return tr < riviere.demiLargeur + 6 + marge && le > -riviere.portee[1] - marge && le < riviere.portee[0] + marge
+  return tr < riviere.demiLargeur + 6 + marge && le > -riviere.portee[1] - riviere.demiLargeur - marge && le < riviere.portee[0] + riviere.demiLargeur + marge
 }
 const eauMat = new THREE.MeshStandardMaterial({ color: '#1c3b3a', roughness: 0.06, metalness: 0.1, side: THREE.DoubleSide })
 {
@@ -186,8 +200,8 @@ const eauMat = new THREE.MeshStandardMaterial({ color: '#1c3b3a', roughness: 0.0
   for (const sg of [1, -1]) {
     const pos = []
     for (let k = 3; k < riviere.nb - 3; k++) {
-      const i = (pont.debut + k) % n, j = (i + 1) % n, c = (q, off) => V3(P[q][0] + N[q][0] * off * sg, 0.016, P[q][1] + N[q][1] * off * sg)
-      const q = [c(i, W + 4.1), c(i, 44), c(j, 44), c(j, W + 4.1)]
+      const i = (pont.debut + k) % n, j = (i + 1) % n, c = (q, off) => new THREE.Vector3(-P[q][0] - N[q][0] * off * sg, 0.016, P[q][1] + N[q][1] * off * sg) // sans V3 : l'eau reste en bas
+      const q = [c(i, 0), c(i, 44), c(j, 44), c(j, 0)]
       for (const v of [q[0], q[1], q[2], q[0], q[2], q[3]]) pos.push(v.x, v.y, v.z)
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals()
@@ -197,29 +211,75 @@ const eauMat = new THREE.MeshStandardMaterial({ color: '#1c3b3a', roughness: 0.0
       const ux = N[ic][0] * sg, uz = N[ic][1] * sg, m = new THREE.Mesh(new THREE.PlaneGeometry(2 * riviere.demiLargeur, long), eauMat)
       m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-ux, uz) // V3 inverse x
       m.position.copy(V3(P[ic][0] + ux * (42 + long / 2), 0.016, P[ic][1] + uz * (42 + long / 2))); scene.add(m)
+      const bout = new THREE.Mesh(new THREE.CircleGeometry(riviere.demiLargeur, 32), eauMat); bout.rotation.x = -Math.PI / 2; bout.position.copy(V3(P[ic][0] + ux * (42 + long), 0.014, P[ic][1] + uz * (42 + long))); scene.add(bout) // berge arrondie
       for (let k = 0; k < 3; k++) { // pirogues de pêcheurs
         const d = 60 + k * 45; if (d > long + 30) break
         poser(boite, '#6b4423', P[ic][0] + ux * d + uz * (k - 1) * 7, 0.2, P[ic][1] + uz * d - ux * (k - 1) * 7, { ry: -Math.atan2(ux, uz) + 0.4 * k, sx: 1.1, sy: 0.4, sz: 5 })
       }
     }
   }
-  // Tablier : trottoirs en béton, parapets (on ne tombe pas à l'eau), arches et lampadaires
-  bandePartielle(pont.debut, riviere.nb, W, W + 4.1, 0.045, '#b9b6ae')
-  bandePartielle(pont.debut, riviere.nb, -W - 4.1, -W, 0.045, '#b9b6ae')
-  for (let k = 0; k < riviere.nb; k++) for (const lat of [W + 3.9, -W - 3.9]) {
-    const a = repere(pont.debut + k, 0, lat), b = repere(pont.debut + k + 1, 0, lat)
-    const lg = Math.hypot(b.x - a.x, b.z - a.z), cap = Math.atan2(b.x - a.x, b.z - a.z), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2
-    poser(boite, '#e4e0d6', mx, 0.55, mz, { ry: -cap, sx: 0.35, sy: 1.1, sz: lg + 0.06 })
-    poser(boite, '#7f7b72', mx, -0.1, mz, { ry: -cap, sx: 0.9, sy: 0.5, sz: lg + 0.06 }) // bord du tablier au-dessus de l'eau
-    solides.push({ x: mx, z: mz, dl: lg / 2 + 0.05, dp: 0.25, angle: cap })
-  }
   const arche = new THREE.TorusGeometry(W + 3.9, 0.32, 8, 28, Math.PI)
   for (const f of [0.25, 0.75]) { const r = repere(pont.debut + Math.round(riviere.nb * f), 0, 0); poser(arche, '#d8482b', r.x, 0, r.z, { ry: -r.cap }) }
-  const poteau = new THREE.CylinderGeometry(0.08, 0.1, 5, 6)
-  for (const f of [0.1, 0.5, 0.9]) for (const lat of [W + 3.9, -W - 3.9]) {
-    const r = repere(pont.debut + Math.round(riviere.nb * f), 0, lat), l = repere(pont.debut + Math.round(riviere.nb * f), 0, lat - Math.sign(lat) * 1.2)
+}
+/** Le pont lui-même : dalle et trottoirs, parapets pleins (on ne tombe pas), murs sous les rampes, piles et lampadaires. Les morceaux suivent la pente. */
+function construirePont({ debut, nb, haut }) {
+  const n = piste.n, faces = new Map(), H = (k) => hauteurRoute(piste, debut + k), socle = Math.min(2.4, haut * 0.55)
+  const poutre = (lat1, lat2, bas, sommet, couleur, quand = () => true) => { // section rectangulaire entre deux décalages ; bas et sommet dépendent de la hauteur de la route
+    for (let k = 0; k < nb; k++) {
+      const h = [H(k), H(k + 1)]; if (!quand(Math.max(...h))) continue
+      const c = (b, lat, f) => { const q = (debut + k + b) % n; return [-P[q][0] - N[q][0] * lat, f(h[b]), P[q][1] + N[q][1] * lat] }
+      const quad = (A, B, C, D) => { if (!faces.has(couleur)) faces.set(couleur, []); faces.get(couleur).push(...A, ...B, ...C, ...A, ...C, ...D) }
+      for (const [p, q, f, g] of [[lat1, lat2, sommet, sommet], [lat1, lat2, bas, bas], [lat1, lat1, bas, sommet], [lat2, lat2, bas, sommet]]) quad(c(0, p, f), c(0, q, g), c(1, q, g), c(1, p, f))
+    }
+  }
+  bandePartielle(debut, nb, W, W + 4.1, 0.045, '#b9b6ae'); bandePartielle(debut, nb, -W - 4.1, -W, 0.045, '#b9b6ae') // trottoirs
+  poutre(-W - 4.1, W + 4.1, (h) => Math.max(0, h - 0.7), (h) => Math.max(0, h - 0.04), '#8d8a82', (h) => h > 0.1) // dalle
+  for (const sg of [1, -1]) {
+    poutre(sg * (W + 3.72), sg * (W + 4.08), (h) => h, (h) => h + 1.05, '#e4e0d6') // parapet
+    poutre(sg * (W + 3.62), sg * (W + 4.18), (h) => h + 1.05, (h) => h + 1.17, '#b5622f') // main courante
+    poutre(sg * (W + 3.7), sg * (W + 4.05), () => 0, (h) => Math.max(0, h - 0.05), '#a39d90', (h) => h <= socle) // mur sous la rampe
+  }
+  for (const [couleur, pos] of faces) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals()
+    scene.add(new THREE.Mesh(g, mat3({ color: couleur, side: THREE.DoubleSide })))
+  }
+  for (let k = 0; k < nb; k++) for (const lat of [W + 3.9, -W - 3.9]) {
+    const a = repere(debut + k, 0, lat), b = repere(debut + k + 1, 0, lat)
+    solides.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, dl: Math.hypot(b.x - a.x, b.z - a.z) / 2 + 0.05, dp: 0.25, angle: Math.atan2(b.x - a.x, b.z - a.z) })
+  }
+  // Piles rondes sous la dalle, sauf au milieu (la rivière ou la route passe) : jamais des obstacles pour qui roule dessus
+  const pile = new THREE.CylinderGeometry(0.55, 0.55, 1, 14)
+  for (let k = 4; k < nb - 3; k += 5) if (H(k) > socle && Math.abs(k - nb / 2) > 3) for (const lat of [-6.5, 6.5]) {
+    const r = repere(debut + k, 0, lat), h = H(k) - 0.6; poser(pile, '#a39d90', r.x, h / 2 - H(k), r.z, { sy: h })
+  }
+  const poteau = new THREE.CylinderGeometry(0.08, 0.1, 5, 6), boite = new THREE.BoxGeometry(1, 1, 1)
+  for (let f = 0.1; f < 1; f += nb > 30 ? 0.2 : 0.4) for (const lat of [W + 3.9, -W - 3.9]) {
+    const i = debut + Math.round(nb * f), r = repere(i, 0, lat), l = repere(i, 0, lat - Math.sign(lat) * 1.2)
     poser(poteau, '#59606a', r.x, 3.6, r.z); poser(boite, '#fff3c4', l.x, 6, l.z, { sx: 0.5, sy: 0.15, sz: 0.5 })
     lampadaires.push([l.x, l.z])
+  }
+}
+ponts(piste).forEach(construirePont)
+if (dessous) { // la route du dessous, toute droite, au sol
+  const [c, n0] = [P[dessous.ic], N[dessous.ic]], [a, b] = dessous.portee, long = a + b, f = (a - b) / 2
+  for (const [l, y, matiereRoute] of [[7, 0.045, bitumeMat], [0.16, 0.055, mat3({ color: '#e8e8e8' })]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(l, long), matiereRoute)
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-n0[0], n0[1]); m.position.set(-c[0] - n0[0] * f, y, c[1] + n0[1] * f); m.receiveShadow = true; scene.add(m)
+  }
+}
+/** Voitures qui passent sous le viaduc, dans les deux sens (elles ne croisent jamais la route du joueur). */
+const passantes = []
+function peuplerDessous() {
+  if (!dessous) return
+  for (const [k, type] of ['berline', 'minibus', 'suv', 'compacte'].entries()) { const m = voiture(type, ['#c9d2da', '#1f7a4c', '#8f1f1f', '#f07f13'][k]); if (m) { scene.add(m); passantes.push({ m, sens: k % 2 ? -1 : 1, s: k * 0.27 }) } }
+}
+function majDessous(dt) {
+  if (!dessous) return
+  const [c, n0] = [P[dessous.ic], N[dessous.ic]], [a, b] = dessous.portee
+  for (const p of passantes) {
+    p.s = (p.s + (dt * 11) / (a + b)) % 1
+    const d = p.sens > 0 ? -b + p.s * (a + b) : a - p.s * (a + b), l = 1.8 * p.sens
+    p.m.position.set(-c[0] - n0[0] * d - n0[1] * l, 0, c[1] + n0[1] * d - n0[0] * l); p.m.rotation.y = -Math.atan2(n0[0] * p.sens, n0[1] * p.sens)
   }
 }
 const autour = (r) => [centre[0] + (hasard() - 0.5) * r, centre[1] + (hasard() - 0.5) * r]
@@ -238,17 +298,28 @@ const autour = (r) => [centre[0] + (hasard() - 0.5) * r, centre[1] + (hasard() -
 const lateriteMat = matiere('accotement', 'red_laterite_soil_stones', '#9a5230', { echelle: 0.3, teinte: 0.35 })
 bande(-W - 5.5, W + 5.5, 0.012, null, 1, 1, 0, lateriteMat) // terre rouge qui se fond dans l'herbe
 
+/** Forme d'une colline : dôme, ou vraie montagne (sommet pointu et crêtes) sur la route de Man. */
+function relief(k) {
+  const g = new THREE.SphereGeometry(1, 36, 14, 0, 2 * Math.PI, 0, Math.PI / 2), p = g.attributes.position
+  if (circuit.paysage !== 'C') return g
+  for (let q = 0; q < p.count; q++) {
+    const x = p.getX(q), z = p.getZ(q), loin = Math.min(1, Math.hypot(x, z)), a = Math.atan2(z, x)
+    p.setY(q, Math.max(0, (1 - loin) ** 1.3 * 1.15 + loin * (1 - loin) * (0.45 * Math.sin(a * 5 + k) + 0.28 * Math.sin(a * 11 + k * 2))))
+  }
+  g.computeVertexNormals(); return g
+}
 // Collines au loin (dans la brume)
 for (let k = 0; k < 26; k++) {
   const a = (k / 26) * 2 * Math.PI + hasard() * 0.2, r = 440 + hasard() * 70 // circuit : rayon ~180 m
   const h = 25 + hasard() * 45
-  poser(new THREE.SphereGeometry(1, 36, 14, 0, 2 * Math.PI, 0, Math.PI / 2), k % 2 ? '#4f7f4a' : '#5c8c52',
+  poser(relief(k), k % 2 ? '#4f7f4a' : '#5c8c52',
     centre[0] + Math.cos(a) * r, 0, centre[1] + Math.sin(a) * r, { sx: 60 + hasard() * 50, sy: h, sz: 50 + hasard() * 40 })
   solides.push({ x: centre[0] + Math.cos(a) * r, z: centre[1] + Math.sin(a) * r, r: 45 })
 }
 
 // Palmiers : tronc courbé en segments, palmes retombantes
-for (let k = 0; k < 55; k++) {
+const foret = circuit.paysage === 'F', savane = circuit.paysage === 'A'
+for (let k = 0; k < (foret || savane ? 12 : circuit.paysage === 'D' ? 130 : 55); k++) {
   const [x, z] = autour(480)
   if (!loinDeLaRoute(x, z, 6)) continue
   const n = 5 + Math.floor(hasard() * 3); hasard(); hasard() // deux tirages gardés : le reste du décor reste à la même place
@@ -257,13 +328,13 @@ for (let k = 0; k < 55; k++) {
 }
 
 // Arbres ronds et flamboyants (fleurs rouge-orangé)
-for (let k = 0; k < 60; k++) {
+for (let k = 0; k < (foret ? 420 : 60); k++) {
   const [x, z] = autour(520)
   if (!loinDeLaRoute(x, z, 7)) continue
-  const h = 2.5 + hasard() * 2.5, flamboyant = k % 6 === 0
-  const r = 1.8 + hasard() * 1.4
+  const h = (2.5 + hasard() * 2.5) * (foret ? 2 : savane ? 1.4 : 1), flamboyant = k % 6 === 0 && !foret && !savane
+  const r = (1.8 + hasard() * 1.4) * (foret ? 1.5 : savane ? 1.3 : 1)
   solides.push({ x, z, r: Math.max(0.6, r) })
-  plantes.arbres.push({ p: V3(x, h + r * 0.5, z), e: new THREE.Vector3(r * 1.45, r * 1.05, r * 1.45), c: flamboyant ? '#b8401f' : ['#2f6b2a', '#3c8a34', '#4f9a3a'][k % 3] })
+  plantes.arbres.push({ p: V3(x, h + r * 0.5, z), e: new THREE.Vector3(r * 1.45, r * (savane ? 0.45 : 1.05), r * 1.45), c: flamboyant ? '#b8401f' : ['#2f6b2a', '#3c8a34', '#4f9a3a'][k % 3] })
 }
 // Buissons le long de la route
 for (let k = 0; k < 120; k++) {
@@ -285,6 +356,12 @@ for (let k = 0, posees = 0; k < 200 && posees < 32; k++) {
   const l = 5 + hasard() * 4, p = 4 + hasard() * 3, h = 3 + hasard() * 1.5 // l le long de la route, p en profondeur
   const s = P[(i + 1) % piste.n], ry = -Math.atan2(s[0] - P[i][0], s[1] - P[i][1]) // x local = travers, z local = le long
   solides.push({ x, z, dl: l / 2, dp: p / 2, angle: -ry })
+  if (savane) { // cases rondes au toit de paille
+    poser(new THREE.CylinderGeometry(0.5, 0.5, 1, 20), k % 2 ? '#d98e5f' : '#e9d8a6', x, h * 0.4, z, { sx: p, sy: h * 0.8, sz: p })
+    poser(new THREE.ConeGeometry(0.72, 1, 20), '#a8823f', x, h * 0.8 + 1.3, z, { sx: p, sy: 2.8, sz: p })
+    poser(cube, '#5a3a22', x - N[i][0] * cote * p / 2, 0.9, z - N[i][1] * cote * p / 2, { ry, sx: 0.12, sy: 1.8, sz: 0.9 })
+    continue
+  }
   poser(cube, murs[k % murs.length], x, h / 2, z, { ry, sx: p, sy: h, sz: l })
   poser(toit, k % 3 ? '#9aa3ab' : '#a84a2a', x, h + 1, z, { ry, sx: p * 0.78, sy: 2, sz: l * 0.78 })
   // Façade tournée vers la route : porte + 2 fenêtres
@@ -299,7 +376,7 @@ for (let k = 0, posees = 0; k < 200 && posees < 32; k++) {
 // Lampadaires d'un côté de la route
 const poteauL = new THREE.CylinderGeometry(0.09, 0.12, 6, 6), bras = new THREE.BoxGeometry(0.12, 0.12, 2)
 for (let i = 10; i < piste.n; i += 35) {
-  if ((i - pont.debut + piste.n) % piste.n < riviere.nb) continue // le pont a ses propres lampadaires
+  if (ponts(piste).some((p) => (i - p.debut + piste.n) % piste.n < p.nb)) continue // les ponts ont leurs propres lampadaires
   const d = -W - 2.6
   const x = P[i][0] + N[i][0] * d, z = P[i][1] + N[i][1] * d
   poser(poteauL, '#7d838a', x, 3, z)
@@ -423,7 +500,7 @@ function appliquerAmbiance() {
   }
 }
 /** Un paysage par permis : A savane du Nord, B Abidjan et la lagune (décor de base), C montagnes de l'Ouest, D bord de mer. */
-const PAYSAGES = {
+const PAYSAGES = { // (F et les autres : aussi choisis par la route, voir CIRCUITS)
   A: { nom: '🌾 Savane du Nord', sol: ['#b59a4f', '#a88a42', '#c7ad5f', '#9c7f3a', '#8f9a45'], ciel: ['#3d86c9', '#f2c48a', '#f7e2bc'], brume: '#f0d9b0', terre: '#8a6a3a', soleil: '#ffe3b0', eau: '#4f8fa8',
     couleurs: { '#4f7f4a': '#b0703c', '#5c8c52': '#c4854a', '#2f6b2a': '#6f7a26', '#3c8a34': '#8a8f2e', '#4f9a3a': '#a39a3a', '#3d7a33': '#8c7f35', '#4b8c3a': '#a08d3e', '#2f8a3a': '#5d8a2a', '#3fa045': '#76983a' } },
   B: { nom: '🌴 Abidjan et la lagune Ébrié' },
@@ -431,6 +508,8 @@ const PAYSAGES = {
     couleurs: { '#4f7f4a': '#2e5a2c', '#5c8c52': '#3a6b36', '#2f6b2a': '#1f4f1d', '#3c8a34': '#2c6a28', '#4f9a3a': '#3a7a30' }, collines: 2.6, brumeProche: [160, 900] },
   D: { nom: '🏖️ Bord de mer (Grand-Bassam)', sol: ['#e6d3a3', '#dcc894', '#efdeb2', '#d6c08a', '#b9c27a'], ciel: ['#1f8fe0', '#8fd0f5', '#e9f6fb'], brume: '#dff1f8', terre: '#c9b07a', soleil: '#fff6e0', eau: '#1fb3c4',
     couleurs: { '#4f7f4a': '#e2cf9c', '#5c8c52': '#d8c38c', '#3d7a33': '#5f9a3a', '#4b8c3a': '#6fa845' }, collines: 0.35, mer: true },
+  F: { nom: '🌳 Forêt de Taï', sol: ['#1f4a1e'], brume: '#b9cdbb', terre: '#26351d', soleil: '#f3f6dc', eau: '#3b4f2c',
+    couleurs: { '#4f7f4a': '#1f4a1e', '#5c8c52': '#2a5a27', '#2f6b2a': '#1c4a1a', '#3c8a34': '#28602a', '#4f9a3a': '#3a7a30', '#3d7a33': '#2c6426', '#4b8c3a': '#397530' }, collines: 1.2, brumeProche: [30, 420] },
 }
 function paysage(cat) {
   const p = PAYSAGES[cat]
@@ -442,7 +521,7 @@ function paysage(cat) {
   if (p.brumeProche) [scene.fog.near, scene.fog.far] = p.brumeProche
   ciel.groundColor.set(p.terre); soleil.color.set(p.soleil); eauMat.color.set(p.eau)
   if (p.mer) { // l'océan au-delà des dunes
-    const mer = new THREE.Mesh(new THREE.RingGeometry(400, 2000, 64), mat3({ color: '#1f9ed8' }))
+    const mer = new THREE.Mesh(new THREE.RingGeometry(Math.min(400, Math.max(...P.map((p) => Math.hypot(p[0] - centre[0], p[1] - centre[1]))) + 75), 2000, 96), new THREE.MeshStandardMaterial({ color: '#17788f', roughness: 0.12 }))
     mer.rotation.x = -Math.PI / 2; mer.position.copy(V3(centre[0], 0.03, centre[1])); scene.add(mer)
   }
   return p
@@ -1059,10 +1138,10 @@ for (const p of parcours.panneaux) {
   const lat = W + 2.6 // bord droit de la route, dans le sens de circulation
   const base = V3(P[p.i][0] + N[p.i][0] * lat, 0, P[p.i][1] + N[p.i][1] * lat)
   const poteau = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3), poteauMat)
-  poteau.position.copy(base).setY(1.5)
+  poteau.position.copy(base).setY(base.y + 1.5)
   const face = new THREE.Sprite(new THREE.SpriteMaterial({ map: texturePanneau(p) }))
   face.scale.set(2.4, 2.4, 1)
-  face.position.copy(base).setY(3.6)
+  face.position.copy(base).setY(base.y + 3.6)
   scene.add(poteau, face)
   solides.push({ x: P[p.i][0] + N[p.i][0] * lat, z: P[p.i][1] + N[p.i][1] * lat, r: 0.25 })
   if (p.type === 'stop') bande(-W, W, 0.06, () => '#ffffff', piste.n, 1, p.i) // ligne d'arrêt
@@ -1078,7 +1157,7 @@ for (const p of parcours.panneaux) {
     const cabine = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.9), radarMat)
     cabine.position.copy(V3(P[k][0] + N[k][0] * l, 2.2, P[k][1] + N[k][1] * l))
     const pied = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.7), poteauMat)
-    pied.position.copy(cabine.position).setY(0.85)
+    pied.position.copy(cabine.position).setY(cabine.position.y - 1.35)
     scene.add(cabine, pied)
     solides.push({ x: P[k][0] + N[k][0] * l, z: P[k][1] + N[k][1] * l, r: 0.6 })
   }
@@ -1456,7 +1535,7 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
   // Le conducteur choisi au menu : il rejoint le véhicule à pied au départ (voir montee.js), puis reste au volant
   const ancien = j.modele.userData.corps && j.modele.userData.pilote; if (ancien) ancien.removeFromParent()
   j.modele.userData.casque = ancien ? null : j.modele.userData.casque
-  j.modele.position.copy(V3(j.v.x, 0, j.v.z)); j.modele.rotation.y = -j.v.cap
+  rouler(j.modele, j.v.x, j.v.z, j.v.cap)
   j.montee = monter(j.modele, categorie === 'B' ? garage.voiture : categorie, pilote(), num === 0 ? garage.couleur : couleur)
   j.regard = 'poursuite' // poursuite | cockpit (touche C) | interieur (2,5 s quand on attache la ceinture)
   if (POSTE[categorie]) { j.habitacle = habitacle3d(categorie, num === 0 ? garage.couleur : couleur); j.habitacle.userData.fixe = true; j.modele.add(j.habitacle) } // fixe : la portière du passager ne l'emporte pas
@@ -1749,6 +1828,7 @@ function majJoueur(j, cv, dt) {
   const bride = autoEcole ? (Math.abs(vLong(v) * 3.6) > niveau.limiteur ? 0 : niveau.puissance) : 1
   if (j.embarque) { c.gaz = c.frein = 0; v.vx = v.vz = 0; v.rapport = 'D'; j.regulActif = false; j.reculDepuis = null } // quelqu'un monte ou descend
   pas(v, c.volant, c.gaz * bride, c.frein, c.freinMain, c.nitro, surPiste, dt, meteo.pluie ? 0.55 : 1, veh)
+  if (Math.abs(vLong(v)) > 1) { const g = 6.9 * penteEn(piste, v.x, v.z, v.cap) * dt; v.vx -= Math.sin(v.cap) * g; v.vz -= Math.cos(v.cap) * g } // la montée freine, la descente pousse (70 % du vrai poids : un camion débutant doit passer)
   j.indice = i
   if (j.num === 0) { stats.km += (vitesse(v) * dt) / 1000; stats.minutes += dt / 60 } // sauvés à chaque examen et toutes les 10 s
   // Décor solide : arbres, maisons, poteaux. On rebondit dessus au lieu de passer au travers.
@@ -1780,7 +1860,7 @@ function majJoueur(j, cv, dt) {
     const r = avancerIA(tx.ia, gens, { x: v.x, z: v.z, i, vitesse: Math.abs(vLong(v)), t: tempsJeu }, dt)
     const [px2, pz2, pcap] = tx.ia.position()
     tx.modele.visible = tx.ia.actif
-    tx.modele.position.copy(V3(px2, 0, pz2)); tx.modele.rotation.y = -pcap
+    rouler(tx.modele, px2, pz2, pcap)
     const arret = tx.ia.etat === 'arret'
     const client = tx.modele.userData.client, [ca, sa] = [Math.cos(pcap), Math.sin(pcap)] // il attend 2,2 m à droite du taxi, sauf si ta voiture est à cette place
     const fait = arret && tx.ia.v < 2 && !collisionDecor([emprise([v.x, v.z, v.cap], LONGUEUR[categorie] / 2, LARGEUR[categorie])], px2 + ca * 2.2 + sa, pz2 - sa * 2.2 + ca, 0.4)
@@ -1807,7 +1887,7 @@ function majJoueur(j, cv, dt) {
     d.modele.visible = d.ia.actif
     if (!d.ia.actif) continue
     const [dx, dz, dcap] = d.ia.position()
-    d.modele.position.copy(V3(dx, 0, dz)); d.modele.rotation.y = -dcap
+    rouler(d.modele, dx, dz, dcap)
     const dist = Math.hypot(dx - v.x, dz - v.z)
     if (d.ia.type === 'ambulance') sirene = dist; else moto = dist
     const amb = d.ia.type === 'ambulance'
@@ -1835,8 +1915,7 @@ function majJoueur(j, cv, dt) {
     if (r === 'choc' || (r === 'esquive' && attaque !== 'choc')) attaque = r
     const [cx, cz, ccap] = ch.ia.position()
     ch.modele.visible = ch.ia.actif
-    ch.modele.position.copy(V3(cx, 0, cz))
-    ch.modele.rotation.y = -ccap
+    rouler(ch.modele, cx, cz, ccap)
     if (ch.ia.actif && ((ch.ia.s - i + piste.n) % piste.n) < 70) procheEnFace = true
   }
   // Les autres véhicules sont solides : on ne passe plus au travers, on est repoussé (le choc lui-même est géré au-dessus).
@@ -1914,8 +1993,7 @@ function majJoueur(j, cv, dt) {
     if (j.moniteur) finExamen(j)
   }
 
-  j.modele.position.copy(V3(v.x, 0, v.z))
-  j.modele.rotation.y = -v.cap // x inversé → rotation inversée
+  rouler(j.modele, v.x, v.z, v.cap)
   for (const r of j.modele.userData.avant) r.rotation.y = -c.volant * 0.5 // les roues avant braquent avec le volant
   if (j.modele.userData.corps) j.modele.userData.corps.rotation.z = c.volant * 0.35 * Math.min(1, vitesse(v) / 8) // la moto se penche
   if (arrets.length) majPassagers(j, kmh, latJ, dt)
@@ -2236,7 +2314,7 @@ function majReplay(dt) {
   const r = replay
   r.k = Math.min(r.trace.length - 1, r.k + dt * 10 * r.vitesse)
   const [x, z, cap, kmh] = r.trace[Math.floor(r.k)], ax = Math.sin(cap), az = Math.cos(cap)
-  r.fantome.position.copy(V3(x, 0, z)); r.fantome.rotation.y = -cap
+  rouler(r.fantome, x, z, cap)
   r.cam.position.lerp(V3(x - ax * 18, 34, z - az * 18), Math.min(1, dt * 3)); r.cam.lookAt(V3(x + ax * 8, 0, z + az * 8))
   const f = r.fautes.filter((q) => q.k <= r.k && r.k - q.k < 40).at(-1)
   $('#replay-barre').style.width = `${(r.k / Math.max(1, r.trace.length - 1)) * 100}%`
@@ -2400,6 +2478,7 @@ async function envoyerSalle(salle, etat) {
 /** Salle d'attente : lien d'invitation, joueurs prêts, départ commun avec compte à rebours. */
 async function ouvrirSalon(code) {
   const salle = nettoyerCode(code) || nouveauCode()
+  if (circuit !== CIRCUITS[0]) { location.href = `${location.pathname}?salle=${salle}`; return } // à plusieurs : même route pour tous, on recharge la première
   history.replaceState(null, '', `?salle=${salle}`)
   $('#salon').hidden = false; $('#salon-code').textContent = salle
   const info = await fetch(api('adresse')).then((r) => r.json()).catch(() => ({ reseau: false }))
@@ -2481,7 +2560,7 @@ function lancerReseau(j, salle) {
       const f = Math.min(1, dt * 10)
       a.x += (a.cible.x - a.x) * f; a.z += (a.cible.z - a.z) * f
       a.cap += Math.atan2(Math.sin(a.cible.cap - a.cap), Math.cos(a.cible.cap - a.cap)) * f
-      a.modele.position.copy(V3(a.x, 0, a.z)); a.modele.rotation.y = -a.cap
+      rouler(a.modele, a.x, a.z, a.cap)
     }
   }
 }
@@ -2509,15 +2588,17 @@ function lancer(nbJoueurs, salle, voie) {
   meteo.nuit = $('#moment').value === 'nuit'
   meteo.pluie = $('#temps').value === 'pluie'
   meteo.soir = $('#moment').value === 'soir'
-  const decor = paysage(categorie) // avant l'ambiance : la nuit et la pluie passent par-dessus
+  const decor = paysage(circuit.paysage ?? categorie) // avant l'ambiance : la nuit et la pluie passent par-dessus
   appliquerAmbiance()
   reglages = { obstacles: Number($('#nb-obstacles').value), typeObstacles: $('#type-obstacles').value, chauffard: CHAUFFARDS[$('#chauffard').value], nbChauffards: Number($('#nb-chauffards').value), nbTaxis: Number($('#nb-taxis').value) }
   if (modeCreneau) Object.assign(reglages, { obstacles: 0, nbChauffards: 0, chauffard: null, nbTaxis: 0 })
   const complet = genererParcours(piste, { ...niveau, ...reglages })
   construireParcours(autoEcole ? complet : { panneaux: [], obstacles: modeCreneau ? [] : complet.obstacles }) // course : chantiers sans panneaux
+  if (!autoEcole && !modeCreneau) for (const p of complet.panneaux) if (p.type === 'police') construirePolice(p.i) // course : la police est là, sans contrôle
+  peuplerDessous()
   majPluieSon(meteo.pluie)
   let consigne = null // messages de départ, affichés une fois le conducteur installé
-  if (autoEcole) { consigne = () => message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\nPaysage : ${decor.nom}. ${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
+  if (autoEcole) { consigne = () => message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\nRoute : ${circuit.paysage ? circuit.nom : decor.nom}. ${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
   $('#accueil').remove()
   document.body.classList.toggle('deux', deux)
   $('#separation').style.display = deux ? 'block' : 'none'
@@ -2599,7 +2680,7 @@ function lancer(nbJoueurs, salle, voie) {
     if (Math.floor(tempsJeu / 10) !== Math.floor((tempsJeu - dt) / 10)) sauverStats()
     majFeux(tempsJeu)
     majPieton(tempsJeu, enPause ? 0 : dt)
-    majGyrophares(tempsJeu); majPostes(tempsJeu)
+    majGyrophares(tempsJeu); majPostes(tempsJeu); majDessous(dt)
     majClignotantsDecor(tempsJeu)
     if (!enPause) {
       const cmd = modeVision && vision.actif ? vision.commandes : joueurs.map(commandesVides)
@@ -2960,6 +3041,14 @@ if (params.get('mode') === 'creneau') $('#mode-creneau').checked = true
 if (VEHICULES[params.get('categorie')]) { categorie = params.get('categorie'); veh = VEHICULES[categorie] }
 const niveauParam = NIVEAUX.find((nv) => nv.id === params.get('niveau'))
 niveau = niveauParam ?? NIVEAUX[niveauDebloque()]
+/** Choix de la route : le décor est construit au chargement, donc on recharge la page en gardant les autres choix. */
+$('#routes').innerHTML = CIRCUITS.map((c) => `<button type="button" data-v="${c.id}" aria-pressed="${c === circuit}"><b>${c.nom}</b><small>${c.resume}</small></button>`).join('')
+$('#routes').querySelectorAll('button').forEach((b) => (b.onclick = () => {
+  if (b.dataset.v === circuit.id) return
+  localStorage.setItem(CLE_ROUTE, b.dataset.v)
+  const mode = $('#mode-course').checked ? 'course' : $('#mode-creneau').checked ? 'creneau' : 'auto'
+  location.href = `${location.pathname}?${new URLSearchParams({ route: b.dataset.v, mode, categorie, ...($('#webcam').checked ? {} : { clavier: 1 }) })}#routes`
+}))
 function afficherCategories() {
   const permis = lirePermis()
   $('#categories').innerHTML = CATS.map((cat) => {
