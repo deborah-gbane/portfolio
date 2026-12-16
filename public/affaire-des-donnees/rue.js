@@ -135,10 +135,10 @@ export async function rue(scene, { heure = 'jour' } = {}) {
   fusionner(scene, gardes); scene.add(b)
 
   /* palmiers et voitures : arrivent quand ils sont chargés, la rue n'attend pas */
-  const autos = []; let fini = false
+  const autos = [], palmes = [], oiseaux = []; let fini = false, temps = 0
   fichier('palmiers').then(({ scene: pal }) => {
     const m = { tronc: mat('#6d563f'), palme: new THREE.MeshStandardMaterial({ color: nuit ? '#3c5526' : '#5f7d33', side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 }) }; if (fini) return
-    for (const [k, x, z, e] of [[0, -22.5, -5, 1], [1, -12.05, -5.4, 1], [2, -3.1, -0.95, 0.9], [0, 8.45, -5.6, 1.05], [1, 19.6, -5.4, 0.95], [2, -14.6, -0.95, 0.92], [1, 27, -0.95, 1], [2, 17.1, -0.95, 0.92]]) { const o = pal.getObjectByName(`palmier${k}`).clone(); o.traverse((q) => { if (q.isMesh) { q.material = m[q.material.name.replace(/\d+$/, '')] ?? m.palme; q.castShadow = q.receiveShadow = true } }); o.position.set(x, 0, z); o.rotation.y = x; o.scale.setScalar(e); scene.add(o) }
+    for (const [k, x, z, e] of [[0, -22.5, -5, 1], [1, -12.05, -5.4, 1], [2, -3.1, -0.95, 0.9], [0, 8.45, -5.6, 1.05], [1, 19.6, -5.4, 0.95], [2, -14.6, -0.95, 0.92], [1, 27, -0.95, 1], [2, 17.1, -0.95, 0.92]]) { const o = pal.getObjectByName(`palmier${k}`).clone(); o.traverse((q) => { if (q.isMesh) { q.material = m[q.material.name.replace(/\d+$/, '')] ?? m.palme; q.castShadow = q.receiveShadow = true } }); o.position.set(x, 0, z); o.rotation.y = x; o.scale.setScalar(e); scene.add(o); palmes.push(o) }
   }).catch(() => {})
   a.murs.push([-3.25, -2.95, -1.1, -0.8], [-14.75, -14.45, -1.1, -0.8], [16.95, 17.25, -1.1, -0.8])
   const lampes = (v) => { if (!nuit && !soir) return; for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), v.phare); p.position.set(v.long / 2 - 0.05, 0.62, s * 0.6); const q = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), v.stop); q.position.set(-v.long / 2 + 0.05, 0.75, s * 0.6); v.g.add(p, q) } }
@@ -146,11 +146,20 @@ export async function rue(scene, { heure = 'jour' } = {}) {
   voiture('berline', '#d8731f').then((v) => { const t = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.56), lumineux('#fff2c4', 1.1)); t.position.set(-0.1, new THREE.Box3().setFromObject(v.g).max.y + 0.07, 0); v.g.add(t); ajouter(v, { x: 19.6, z: 0.55, s: 1, vit: 0 }) }).catch(() => {})
   ;[['berline', 0, -16, 1, 7.5], ['minibus', 5, 14, 1, 6.4], ['suv', 2, 4, -1, 8.2], ['berline', 1, 27, -1, 7.2], ['suv', 3, -34, 1, 7]].forEach(([t, c, x, s, vit]) => voiture(t, PEINTURES[c]).then((v) => ajouter(v, { x, z: s > 0 ? 3 : 6.2, s, vit })).catch(() => {}))
 
+  // quelques oiseaux traversent la rue, le jour
+  if (!nuit) {
+    const aile = new THREE.BufferGeometry(); aile.setAttribute('position', new THREE.Float32BufferAttribute([0.09, 0, 0, -0.09, 0, 0, -0.07, 0, 0.36], 3))
+    const plume = new THREE.MeshBasicMaterial({ color: '#f3f1ea', side: THREE.DoubleSide })
+    for (let k = 0; k < 5; k++) { const g = new THREE.Group(), ailes = [1, -1].map((c) => { const m = new THREE.Mesh(aile, plume); m.scale.z = c; g.add(m); return m }); g.position.set(-26 - Math.abs(k - 2) * 0.9, 5.1 + (k % 3) * 0.28, -2.4 + k * 0.55); scene.add(g); oiseaux.push({ g, ailes, y: g.position.y, k }) }
+  }
+
   const P = PORTES, depart = {}; for (const [id, x] of Object.entries(P)) depart[id] = [x + 0.7, -2.6]
   return {
     large: L, murs: a.murs, depart: depart.commissariat, departs: depart, zmin: -4.1, zmax: -0.75, vitesse: 3.1, camera: { y: 3.3, d: 11.5, regard: 1.9, cote: 5.5 }, portes: Object.fromEntries(Object.entries(P).map(([id, x]) => [id, [x, id === 'port' ? -1.1 : -3.75]])),
     gens: {}, finir() { fini = true },
     anime(dt, moi) {
+      temps += dt; palmes.forEach((o, k) => { o.rotation.z = Math.sin(temps * 0.9 + k * 1.7) * 0.014 + Math.sin(temps * 2.3 + k) * 0.005 })
+      for (const { g, ailes, y, k } of oiseaux) { g.position.x += 3.4 * dt; if (g.position.x > 34) g.position.x -= 68; g.position.y = y + Math.sin(temps * 1.1 + k) * 0.2; ailes.forEach((m, i) => { m.rotation.x = (i ? 1 : -1) * Math.sin(temps * 11 + k) * 0.65 }) }
       soleil.target.position.set(moi.x, 0, -2); soleil.position.copy(soleil.target.position).add(cap)
       for (const v of autos) if (v.vit) { v.g.position.x += v.s * v.vit * dt; if (v.g.position.x * v.s > 40) v.g.position.x = -40 * v.s; for (const r of v.roues) r.rotation.x -= v.vit * dt / v.rayon }
     },

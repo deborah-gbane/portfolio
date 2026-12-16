@@ -1,11 +1,11 @@
 // Affaire 4 : l'argent qui tourne (banque, niveau avancé : nettoyer, suivre un réseau, lire un histogramme)
 import { argent } from './donnees.js'
 import * as D from './donnees3.js'
-import { el, svg, petit, segments, tableau, panier, basculer, largeur } from './outils.js'
+import { el, svg, petit, segments, tableau, panier, basculer, largeur, bouge, defiler } from './outils.js'
 
 /* ---------- Étape 1 : nettoyer ---------- */
 function nettoyer(zone, { gagner, rater }) {
-  const pris = new Set(), chiffres = el('div.chiffres.trois', { 'aria-live': 'polite' }), epingler = (v) => { basculer(pris, v); maj() }
+  let vuReste = 0, vuEcart = 0; const pris = new Set(), chiffres = el('div.chiffres.trois', { 'aria-live': 'polite' }), epingler = (v) => { basculer(pris, v); maj() }
   const t = tableau([['Réf.', (v) => v.ref], ['Date', (v) => (petit.matches ? v.d.replace(' mars', '/03') : v.d), (v) => parseInt(v.d)], ['Client', (v) => v.client || '(vide)'], ['Montant', (v) => (petit.matches ? argent(v.montant).slice(0, -2) : argent(v.montant)), (v) => v.montant, 'n']], { pris: (v) => pris.has(v), epingler, fichier: 'virements_mars.csv' })
   const lot = panier((v) => `${v.ref}, ${v.client || 'sans nom'}`, epingler, () => {
     const copie = (v) => D.VIREMENTS_SALES.filter((x) => x.ref === v.ref).length > 1, faux = [...pris].find((v) => !v.sale && !copie(v)), deux = ['V-103', 'V-115'].find((r) => [...pris].filter((v) => v.ref === r).length > 1)
@@ -18,7 +18,7 @@ function nettoyer(zone, { gagner, rater }) {
   function maj() {
     // une seule des deux copies suffit : retirer l'une ou l'autre revient au même
     const reste = D.total(D.VIREMENTS_SALES.filter((v) => !pris.has(v))), ecart = reste - D.OFFICIEL
-    chiffres.replaceChildren(...[[argent(reste), 'total de ton fichier'], [argent(D.OFFICIEL), 'vrai total, vérifié par la banque'], [ecart ? argent(ecart) : 'Aucun', 'écart entre les deux', ecart ? 'mal' : 'bon']].map(([v, l, c]) => el('div' + (c ? '.' + c : ''), {}, el('b', {}, v), l))); t.montrer(D.VIREMENTS_SALES); lot.montrer([...pris])
+    chiffres.replaceChildren(...[[argent(reste), 'total de ton fichier'], [argent(D.OFFICIEL), 'vrai total, vérifié par la banque'], [ecart ? argent(ecart) : 'Aucun', 'écart entre les deux', ecart ? 'mal' : 'bon']].map(([v, l, c]) => el('div' + (c ? '.' + c : ''), {}, el('b', {}, v), l))); const [b1, , b3] = chiffres.querySelectorAll('b'); defiler(b1, vuReste || reste, reste, argent); if (ecart) defiler(b3, vuEcart || ecart, ecart, argent); vuReste = reste; vuEcart = ecart; t.montrer(D.VIREMENTS_SALES); lot.montrer([...pris])
   }
   maj()
 }
@@ -49,6 +49,7 @@ function reseau(zone, { gagner, rater }) {
     for (const f of traits) {
       const [a, b] = f, x1 = X(a), y1 = Y(a), x2 = X(b), y2 = Y(b), d = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / d, uy = (y2 - y1) / d, c = 4, mx = (x1 + x2) / 2 + uy * c, my = (y1 + y2) / 2 - ux * c, la = dessus(f)
       s.append(svg('path', { d: `M${x1 + ux * 3} ${y1 + uy * 3}Q${mx} ${my} ${x2 - ux * 4} ${y2 - uy * 4}`, fill: 'none', stroke: la ? '#ffd6a0' : '#4f8a75', 'stroke-width': 0.25 + f[3] / 1e7 * 1.1, opacity: la ? 1 : 0.75, 'marker-end': `url(#fl${la ? 'r' : 'n'})`, class: la ? 'flux' : '' }))
+      if (bouge) s.append(svg('circle', { r: 0.5 + f[3] / 1e7 * 0.6, fill: la ? '#fff3df' : '#ffd6a0', class: 'piece' }, svg('animateMotion', { dur: `${(d / 14).toFixed(1)}s`, repeatCount: 'indefinite', path: `M${x1 + ux * 3} ${y1 + uy * 3}Q${mx} ${my} ${x2 - ux * 4} ${y2 - uy * 4}` }))) // l'argent qui voyage
       if (la) sommes.push(svg('text', { x: mx + uy * 1.5, y: my - ux * 1.5, 'text-anchor': petit.matches ? 'middle' : uy > 0.5 ? 'start' : uy < -0.5 ? 'end' : 'middle', class: 'somme' }, `${f[2]} mars, ${court(f[3])}`))
     }
     // sur grand écran, les noms vont vers l'extérieur du dessin, loin des flèches
@@ -65,7 +66,7 @@ function reseau(zone, { gagner, rater }) {
 
 /* ---------- Étape 3 : l'histogramme ---------- */
 function marches(zone, { gagner, rater }) {
-  let agence = 'Plateau', pas = 400000, choisie = null; const place = el('div.ecran'), dit = el('span'), TAILLES = [400000, 200000, 100000, 50000], note = el('p.note', { role: 'status' })
+  let agence = 'Plateau', pas = 400000, choisie = null, dessine; const place = el('div.ecran'), dit = el('span'), TAILLES = [400000, 200000, 100000, 50000], note = el('p.note', { role: 'status' })
   const montrer = el('button.fort', { type: 'button', onclick: () => {
     if (agence === 'Marché') return rater(10, 'mariam', 'Il y a bien un pic au Marché, mais à 500 000 F tout rond : ce sont les frais d’école, tout le monde paie la même somme. Cherche un pic collé à la limite.')
     if (agence !== D.FAUTIVE) return rater(10, 'mariam', `Les dépôts de l’agence ${agence} descendent doucement avant la limite, sans paquet bizarre. Compare avec les autres agences.`)
@@ -76,10 +77,10 @@ function marches(zone, { gagner, rater }) {
   zone.append(el('div.outils', {}, el('div.champ', {}, 'Agence', segments(D.AGENCES_DEPOT.map((a) => [a, a]), agence, (a) => { agence = a; choisie = null; maj() })), el('label', {}, dit, el('input', { type: 'range', min: 0, max: 3, step: 1, value: 0, oninput: (e) => { pas = TAILLES[+e.target.value]; choisie = null; maj() } }))), place, note, montrer)
   function maj() {
     dit.textContent = `Tranches de ${argent(pas)}`; montrer.disabled = !choisie
-    const t = D.tranches(agence, pas).filter((x) => x.de < 1200000), W = largeur(), H = 320, b = 30, max = Math.max(...t.map((x) => x.n)) * 1.14, X = (v) => 8 + v / 1200000 * (W - 16), Y = (n) => H - b - n / max * (H - b - 16), s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'group', 'aria-label': `Dépôts de l’agence ${agence}` })
+    const t = D.tranches(agence, pas).filter((x) => x.de < 1200000), W = largeur(), H = 320, b = 30, max = Math.max(...t.map((x) => x.n)) * 1.14, X = (v) => 8 + v / 1200000 * (W - 16), Y = (n) => H - b - n / max * (H - b - 16), s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'group', class: dessine === agence + pas ? '' : 'monte', 'aria-label': `Dépôts de l’agence ${agence}` }); dessine = agence + pas
     s.append(svg('line', { x1: X(D.LIMITE), x2: X(D.LIMITE), y1: 4, y2: H - b, stroke: '#ffd6a0', 'stroke-width': 2.5, 'stroke-dasharray': '7 5' }), svg('text', { x: X(D.LIMITE) + 6, y: 16, class: 'bulle' }, petit.matches ? 'Limite' : 'Limite : 1 million'))
     for (const x of t) {
-      const la = choisie?.de === x.de, dire = `${x.n} dépôts entre ${argent(x.de)} et ${argent(x.a)}`, r = svg('g', { tabindex: 0, role: 'button', 'aria-label': dire, class: 'colonne-h' }, svg('rect', { x: X(x.de), y: 0, width: X(x.a) - X(x.de), height: H - b, fill: 'transparent' }), svg('rect', { x: X(x.de) + 1.5, y: Y(x.n), width: X(x.a) - X(x.de) - 3, height: H - b - Y(x.n), rx: 3, fill: la ? '#ff6b57' : '#3fae8a' }), svg('text', { x: (X(x.de) + X(x.a)) / 2, y: Y(x.n) - 5, 'text-anchor': 'middle' }, x.n ? String(x.n) : ''))
+      const la = choisie?.de === x.de, dire = `${x.n} dépôts entre ${argent(x.de)} et ${argent(x.a)}`, r = svg('g', { tabindex: 0, role: 'button', 'aria-label': dire, class: 'colonne-h' }, svg('rect', { x: X(x.de), y: 0, width: X(x.a) - X(x.de), height: H - b, fill: 'transparent' }), svg('rect', { x: X(x.de) + 1.5, y: Y(x.n), width: X(x.a) - X(x.de) - 3, height: H - b - Y(x.n), rx: 3, class: 'haut', fill: la ? '#ff6b57' : '#3fae8a' }), svg('text', { x: (X(x.de) + X(x.a)) / 2, y: Y(x.n) - 5, 'text-anchor': 'middle' }, x.n ? String(x.n) : ''))
       r.onclick = () => { choisie = x; note.textContent = dire + '.'; maj() }; r.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); r.onclick() } }; s.append(r)
     }
     for (const v of petit.matches ? [0, 300000, 600000, 1000000] : [0, 200000, 400000, 600000, 800000, 1000000]) s.append(svg('text', { x: Math.max(6, X(v)), y: H - 9, 'text-anchor': v ? 'middle' : 'start' }, v === 1000000 ? '1 M' : v ? `${v / 1000} 000` : '0'))

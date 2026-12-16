@@ -6,7 +6,7 @@ import { ETAPES as ARGENT } from './affaire4.js'
 import { ETAPES as FORMATION } from './formation.js'
 import { AIDES } from './aides.js'
 import { argent, TOTAL_VOLE } from './donnees.js'
-import { racine, el } from './outils.js'
+import { racine, el, confettis } from './outils.js'
 import { GENS, parler, taire, sonActif, reglerSon, jouerSon } from './voix.js'
 
 /* ---------- Les affaires ---------- */
@@ -32,7 +32,7 @@ const CLE = 'affaire-des-donnees'
 let etat = { affaire: 0, etape: 0, rep: 100, finies: {} }, ETAPES = AFFAIRES[0].etapes
 const lire = () => { try { const e = JSON.parse(localStorage.getItem(CLE)), a = AFFAIRES[e?.affaire ?? 0]; return a && e && a.etapes[e.etape] && Number.isFinite(e.rep) ? { affaire: e.affaire ?? 0, etape: e.etape, rep: e.rep, finies: e.finies ?? {} } : null } catch { return null } }
 const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(etat)) } catch { /* navigation privée */ } }
-const perdre = (n) => { etat.rep = Math.max(0, etat.rep - n); garder(); peindreBarre() }
+const perdre = (n) => { etat.rep = Math.max(0, etat.rep - n); garder(); peindreBarre(); if (n) barre.querySelector('.rep').classList.add('chute') }
 
 let barre, temoin, atelier
 function peindreBarre() {
@@ -40,6 +40,7 @@ function peindreBarre() {
     el('span.etapes', { role: 'img', 'aria-label': `Étape ${etat.etape + 1} sur ${ETAPES.length}` }, ETAPES.map((_, k) => el('i' + (k < etat.etape ? '.fait' : k === etat.etape ? '.ici' : '')))),
     el('span.rep', {}, 'Réputation ', el('b', {}, String(etat.rep))),
     el('button', { type: 'button', onclick: revoirMission }, 'Ma mission'),
+    el('button', { type: 'button', onclick: accueil }, 'Menu'),
     el('button', { type: 'button', 'aria-pressed': String(sonActif()), onclick: () => { reglerSon(!sonActif()); peindreBarre() } }, sonActif() ? 'Voix : oui' : 'Voix : non'))
 }
 /* ---------- La mission, expliquée avant de commencer ---------- */
@@ -70,8 +71,9 @@ function dire(qui, texte, ...suite) {
 const tactile = matchMedia('(pointer: coarse)').matches, touche = tactile ? '' : ' (E)'
 let monde = null, sans3D = false, bouton3D, dialogue, quete
 const aNom = (id) => (id === 'kacou' ? 'au commandant Kacou' : `à ${GENS[id][0]}`), liste = (l) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' et ' + l.at(-1) : l[0])
-async function visiter(E, apres, dehors = null) {
-  const vus = new Set(), paroles = dehors ? [] : E.intro, libres = (dehors ? E.rue : E.libres) ?? {}, requis = [...new Set(paroles.map(([q]) => q))], ids = [...new Set([...requis, ...Object.keys(libres)])], reste = () => requis.filter((q) => !vus.has(q))
+/** deja : on revient de l'ordinateur, tout le monde a déjà parlé. */
+async function visiter(E, apres, dehors = null, deja = false) {
+  const paroles = dehors ? [] : E.intro, libres = (dehors ? E.rue : E.libres) ?? {}, requis = [...new Set(paroles.map(([q]) => q))], ids = [...new Set([...requis, ...Object.keys(libres)])], vus = new Set(deja ? ids : []), reste = () => requis.filter((q) => !vus.has(q))
   const cadre = el('div.monde', { tabIndex: -1 }), attente = el('p.attente', { role: 'status' }, dehors ? 'Tu sors dans la rue…' : 'Tu entres…')
   const aller = el('div.rang.direct', { role: 'group', 'aria-label': 'Aller vers' }); quete = el('p.quete', { 'aria-live': 'polite' }); bouton3D = el('button.fort.agir', { type: 'button', hidden: true }); dialogue = el('div.dialogue', { hidden: true })
   racine.replaceChildren(barre, cadre); cadre.append(attente)
@@ -97,7 +99,8 @@ async function visiter(E, apres, dehors = null) {
     }
     suite(0)
   }
-  if (!(await monde.entrer(dehors ? 'rue' : E.lieu3d, ids, { ...dehors, gens: E.places }))) return
+  if (!cadre.isConnected || !(await monde.entrer(dehors ? 'rue' : E.lieu3d, ids, { ...dehors, gens: E.places }))) return
+  if (!cadre.isConnected) return monde.pause(true) // retour au menu pendant le chargement
   attente.remove(); majQuete(); cadre.append(el('p.touches', {}, tactile ? 'Touche le sol pour marcher, ou une personne pour aller lui parler.' : 'Marche avec Z Q S D ou les flèches, ou clique où tu veux aller.'))
   const suivante = dehors ? E : ETAPES[etat.etape + 1]; if (suivante) preparer([...new Set([...suivante.intro.map(([q]) => q), ...Object.keys(suivante.libres ?? {})])]).catch(() => {}) // le lieu suivant s'ouvrira plus vite
 }
@@ -120,14 +123,17 @@ function jouer() {
     return el('button', { type: 'button', onclick: () => { if (!fini) return dire(...E.indices[aide++], indice()); if (aide === n) { perdre(10); aide++ } dire(E.guide ?? 'kacou', aideIci().reponse, indice()) } }, !fini ? `Indice ${aide + 1} sur ${n}` : aide === n ? 'Voir la réponse (−10)' : 'Revoir la réponse')
   }
   const gagner = (plus = []) => {
-    taire(); jouerSon('juste'); const bilan = el('div.bilan', { tabIndex: -1 }, el('span.tampon', { 'aria-hidden': 'true' }, 'Résolu'), el('h2', {}, E.bravo), [...E.preuve, ...plus].map((t) => el('p', {}, t)), el('p.tech', {}, el('strong', {}, 'Ce que tu viens de faire : '), E.technique),
+    taire(); jouerSon('juste'); confettis(); const bilan = el('div.bilan', { tabIndex: -1 }, el('span.tampon', { 'aria-hidden': 'true' }, 'Résolu'), el('h2', {}, E.bravo), [...E.preuve, ...plus].map((t) => el('p', {}, t)), el('p.tech', {}, el('strong', {}, 'Ce que tu viens de faire : '), E.technique),
       el('button.fort', { type: 'button', onclick: () => { etat.etape++; if (etat.etape < ETAPES.length) { garder(); jouer() } else verdict() } }, etat.etape < ETAPES.length - 1 ? 'Étape suivante' : 'Lire le verdict'))
     atelier.replaceChildren(bilan); bilan.focus({ preventScroll: true }); if (innerWidth <= 900) scrollTo(0, 0); dire(...E.fin)
   }
   const rater = (cout, qui, texte) => { jouerSon('faux'); atelier.classList.remove('secoue'); void atelier.offsetWidth; atelier.classList.add('secoue'); perdre(cout); dire(qui, texte, indice()); if (innerWidth <= 900) scrollTo({ top: 0, behavior: 'smooth' }) }
+  // quitter l'ordinateur puis y revenir : l'écran est gardé tel quel, avec les preuves
+  const reprendre = () => { racine.replaceChildren(barre, scene); scrollTo(0, 0) }
   const enqueter = () => {
+    const retour = sans3D ? '' : el('button.retour', { type: 'button', onclick: () => { taire(); visiter(E, reprendre, null, true).catch(reprendre) } }, '← Retour au jeu')
     scene.classList.remove('entretien'); racine.replaceChildren(barre, scene); scrollTo(0, 0)
-    atelier.replaceChildren(el('h2', {}, E.titre), el('p.objectif', {}, E.objectif), el('details.emploi', { open: innerWidth > 900 }, el('summary', {}, 'Comment faire'), modeEmploi())); dire(E.guide ?? 'kacou', E.consigne, indice())
+    atelier.replaceChildren(retour, el('h2', {}, E.titre), el('p.objectif', {}, E.objectif), el('details.emploi', { open: innerWidth > 900 }, el('summary', {}, 'Comment faire'), modeEmploi())); dire(E.guide ?? 'kacou', E.consigne, indice())
     E.monter(atelier, { gagner, rater, dire })
   }
   const enPortraits = () => { scene.classList.add('entretien'); racine.replaceChildren(barre, scene); conversation(E.intro, enqueter) }
@@ -150,10 +156,10 @@ function verdict() {
 function ouvrir(k, reprise) { etat = reprise ?? { affaire: k, etape: 0, rep: 100, finies: etat.finies }; ETAPES = AFFAIRES[etat.affaire].etapes; garder(); jouer() }
 
 function accueil() {
-  taire(); scrollTo(0, 0); const garde = lire(); if (garde) etat = garde
+  taire(); monde?.pause(true); scrollTo(0, 0); const garde = lire(); if (garde) etat = garde
   const voix = el('button', { type: 'button', onclick: () => { reglerSon(!sonActif()); voix.textContent = sonActif() ? 'Voix : oui' : 'Voix : non' } }, sonActif() ? 'Voix : oui' : 'Voix : non')
   racine.replaceChildren(el('div.titre', {}, el('div', {}, el('h1', {}, "L'Affaire des Données"), el('p.accroche', {}, 'Une rue, une banque, un opérateur télécom. Marche, interroge, puis fouille leurs fichiers pour trouver la vérité.'), el('p.accroche', {}, 'Choisis une affaire. Avant chaque étape, on t’explique ta mission.'),
-    garde?.etape ? el('div.rang', {}, el('button.fort', { type: 'button', onclick: () => ouvrir(garde.affaire, garde) }, `Reprendre « ${AFFAIRES[garde.affaire].titre} », étape ${garde.etape + 1}`)) : null,
+    garde && (garde.etape || garde.finies[garde.affaire] == null) ? el('div.rang', {}, el('button.fort', { type: 'button', onclick: () => ouvrir(garde.affaire, garde) }, `Reprendre « ${AFFAIRES[garde.affaire].titre} », étape ${garde.etape + 1}`)) : null,
     el('div.affaires', {}, ORDRE.map((k) => [AFFAIRES[k], k]).map(([A, k]) => el('button', { type: 'button', onclick: () => ouvrir(k) }, el('span.sujet', {}, A.sujet), el('strong', {}, A.titre), el('span', {}, A.resume), el('span.etat', {}, etat.finies[k] == null ? A.etapes.length > 1 ? `${A.etapes.length} étapes` : '5 exercices' : `Résolue, ${etat.finies[k]} sur 100`)))),
     el('div.rang', {}, voix), el('p.petit', {}, 'Un jeu créé par ', el('strong', {}, 'Aïcha Déborah Gbane'), '. Personnes, entreprises, numéros et montants sont inventés. Personnages : Microsoft Rocketbox (MIT). Ciels et matières : Poly Haven. 3D : Three.js.'))))
 }
