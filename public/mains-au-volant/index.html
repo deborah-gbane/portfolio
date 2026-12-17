@@ -11,26 +11,26 @@
   </script>
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js",
-      "./logique.js": "./logique.js?v=11b69a23",
-      "./sons.js": "./sons.js?v=11b69a23",
-      "./bilan.js": "./bilan.js?v=11b69a23",
-      "./quiz.js": "./quiz.js?v=11b69a23",
-      "./montee.js": "./montee.js?v=11b69a23",
-      "./realisme.js": "./realisme.js?v=11b69a23",
-      "./vehicules.js": "./vehicules.js?v=11b69a23",
-      "./reseau.js": "./reseau.js?v=11b69a23" } }
+      "./logique.js": "./logique.js?v=0f307ecc",
+      "./sons.js": "./sons.js?v=0f307ecc",
+      "./bilan.js": "./bilan.js?v=0f307ecc",
+      "./quiz.js": "./quiz.js?v=0f307ecc",
+      "./montee.js": "./montee.js?v=0f307ecc",
+      "./realisme.js": "./realisme.js?v=0f307ecc",
+      "./vehicules.js": "./vehicules.js?v=0f307ecc",
+      "./reseau.js": "./reseau.js?v=0f307ecc" } }
   </script>
   <!-- ?v= : numéro changé par ../publier.sh, pour que le navigateur ne mélange jamais anciens et nouveaux fichiers -->
   <link rel="modulepreload" href="./vendor/three.module.js" />
-  <link rel="modulepreload" href="./main.js?v=11b69a23" />
-  <link rel="modulepreload" href="./logique.js?v=11b69a23" />
-  <link rel="modulepreload" href="./sons.js?v=11b69a23" />
-  <link rel="modulepreload" href="./bilan.js?v=11b69a23" />
-  <link rel="modulepreload" href="./quiz.js?v=11b69a23" />
-  <link rel="modulepreload" href="./montee.js?v=11b69a23" />
-  <link rel="modulepreload" href="./realisme.js?v=11b69a23" />
-  <link rel="modulepreload" href="./vehicules.js?v=11b69a23" />
-  <link rel="modulepreload" href="./reseau.js?v=11b69a23" />
+  <link rel="modulepreload" href="./main.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./logique.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./sons.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./bilan.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./quiz.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./montee.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./realisme.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./vehicules.js?v=0f307ecc" />
+  <link rel="modulepreload" href="./reseau.js?v=0f307ecc" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
@@ -299,6 +299,9 @@
     #etat-chargement { position: absolute; bottom: 100%; left: 0; right: 0; margin: 0; padding: 4px 12px; text-align: center; font-size: 14px; background: #0c2f38d0; }
     #accueil .depart button { font-size: 18px; padding: 14px 24px; } #accueil button:disabled { opacity: .5; cursor: default; }
     #accueil #solo { background: #fff; border: 0; color: var(--encre); font-weight: 800; border-radius: 12px; font-size: 22px; padding: 14px 48px; } #accueil #solo:hover { background: #d9f2dc; }
+    #accueil.charge #solo { opacity: 1; } #accueil.charge .depart button:not(#solo) { visibility: hidden; }
+    #accueil.charge #solo::before { content: ''; display: inline-block; width: .8em; height: .8em; margin-right: .5em; vertical-align: -.08em; border: 3px solid #0c2a3040; border-top-color: var(--encre); border-radius: 50%; animation: rond 1s linear infinite; }
+    @keyframes rond { to { transform: rotate(360deg); } }
     .cam { display: block; font-size: 16px; } .cam input { accent-color: var(--vif); width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
     #e-gestes p { margin: 0 0 14px; } #e-gestes .pas { color: var(--doux); font-size: 16px; } #accueil #e-gestes h2 { margin-bottom: 8px; }
     .mains { font-size: 84px; line-height: 1; min-height: 104px; display: flex; justify-content: center; align-items: center; gap: 26px; margin: 8px 0 12px; }
@@ -528,6 +531,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js?v=11b69a23"></script>
+  <script type="module" src="./main.js?v=0f307ecc"></script>
 </body>
 </html>

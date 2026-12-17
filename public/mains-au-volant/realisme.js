@@ -295,10 +295,6 @@ const POSITIONS = {
   volant: { dos: [-0.3, -0.28, -0.2, 0.05], cuisse: [0.16, 0.16, 0.98], mollet: [0.02, -0.72, 0.7], pied: [0.05, 0.35, 0.95], bras: [0.22, -0.72, 0.66], avantBras: [-0.14, 0.3, 0.94] },
   passager: { dos: [-0.3, -0.28, -0.2, 0.05], cuisse: [0.14, 0.12, 0.98], mollet: [0.02, -0.85, 0.5], pied: [0.05, -0.05, 0.98], bras: [0.16, -0.9, 0.36], avantBras: [-0.22, -0.2, 0.95] },
   motoP: { dos: [0.15, 0.2, 0.25, 0.15], cuisse: [0.42, -0.1, 0.9], mollet: [0.02, -0.9, -0.3], pied: [0, -0.2, 1], bras: [0.3, -0.75, 0.6], avantBras: [-0.35, -0.2, 0.9] },
-  bord: { dos: [0.3, 0.3, 0.25, 0.1], cuisse: [0.14, -0.08, 1], mollet: [0.02, -0.98, 0.15], pied: [0.05, -0.3, 0.95], bras: [0.35, -0.9, 0.2], avantBras: [0.1, -0.75, 0.65] },
-  rentre: { dos: [0.34, 0.34, 0.28, 0.12], cuisse: [0.1, 0.62, 0.8], mollet: [0.02, -0.8, 0.45], pied: [0.05, 0.05, 1], bras: [0.3, -0.85, 0.35], avantBras: [-0.05, -0.2, 0.95] }, // genoux levés : les pieds passent au-dessus du bas de caisse
-  enjambe: { dos: [0.55, 0.6, 0.6, 0.3], cuisse: [0.1, -1, 0.1], mollet: [0, -1, -0.05], pied: [0.05, -0.3, 0.95], bras: [0.3, -0.7, 0.7], avantBras: [-0.1, -0.4, 0.9], R: { cuisse: [0.8, -0.1, -0.6], mollet: [0.45, -0.35, -0.8], pied: [0.2, -0.5, -0.3] } },
-  enjambeP: { dos: [0.55, 0.6, 0.6, 0.3], cuisse: [0.1, -1, 0.1], mollet: [0, -1, -0.05], pied: [0.05, -0.3, 0.95], bras: [0.3, -0.7, 0.7], avantBras: [-0.1, -0.4, 0.9], L: { cuisse: [0.8, -0.1, -0.6], mollet: [0.45, -0.35, -0.8], pied: [0.2, -0.5, -0.3] } }, // le passager monte par la droite
 }
 for (const n of ['volant', 'passager']) POSITIONS[`${n}Bas`] = { ...POSITIONS[n], cuisse: [0.14, 0.42, 0.9], mollet: [0.02, -0.66, 0.75] } // coupé : assis bas, genoux hauts, au-dessus du bord du siège
 /** Met le corps dans une position (il doit être sans rotation dans son parent direct pour le calcul). `recul` couche le dossier. */

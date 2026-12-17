@@ -2,6 +2,7 @@
  * Sons du jeu, fabriqués en direct avec Web Audio (aucun fichier à télécharger).
  * Le navigateur n'autorise le son qu'après un clic : demarrerSon() est appelé au clic sur « Jouer ».
  */
+navigator.mediaDevices?.enumerateDevices?.().catch(() => {}) // réveille le son de l'ordinateur en avance, sans rien demander : sinon le premier AudioContext fige la page
 let ac = null, sortie = null, moteur = null, pluie = null, sirene = null, motoSon = null
 export const son = { actif: localStorage.getItem('mains-au-volant-son') !== 'off' }
 

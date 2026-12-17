@@ -31,6 +31,7 @@ const V3 = (x, y, z) => new THREE.Vector3(-x, y + hauteur(x, z), z)
 /* ---------- Scène ---------- */
 const renderer = new THREE.WebGLRenderer({ canvas: $('#scene'), antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+renderer.debug.checkShaderErrors = false // vérification pour développer seulement : elle fige le départ
 renderer.toneMapping = THREE.ACESFilmicToneMapping // couleurs plus douces et plus réalistes
 renderer.toneMappingExposure = 1.15
 const scene = new THREE.Scene()
@@ -1489,8 +1490,7 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
   j.modele.userData.casque = ancien ? null : j.modele.userData.casque
   rouler(j.modele, j.v.x, j.v.z, j.v.cap)
   j.montee = monter(j.modele, categorie === 'B' ? garage.voiture : categorie, pilote(), num === 0 ? garage.couleur : couleur)
-  j.montee?.passer()
-  j.regard = 'poursuite' // poursuite | cockpit (touche C) | passager (quelqu'un monte ou descend)
+  j.regard = 'poursuite' // poursuite | cockpit (touche C)
   if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis, ...j.depasseurs]) ajouterLueur(ch.modele) }
   for (const d of j.depasseurs) d.modele.visible = false
   // Bouton FREIN à l'écran : on appuie (souris ou doigt) tant qu'on veut freiner.
@@ -1580,7 +1580,7 @@ const MONITEUR = { nom: 'Moniteur', rang: 1 }, policier = (agent) => ({ nom: 'Po
 const conducteur = (j) => { const k = PILOTES.findIndex(([n]) => n === pilote()); return { nom: PILOTES[k][1], femme: /Female/.test(PILOTES[k][0]), perso: j.montee?.pilote, rang: 3 + k } }
 const BAVARDAGES = ['Il fait chaud aujourd’hui, hein !', 'La route est bonne ici. Merci de conduire doucement.', 'Vous avez votre permis depuis longtemps ?', 'Attention aux nids-de-poule, il y en a partout !', 'Au marché, l’attiéké est très bon.', 'J’aime bien quand on respecte les feux.']
 const LAT_ARRET = W + 1.3
-const arrets = [] // { i, nom, client } ; client : { perso, nom, femme, rang, x, z, trajet, dest, etat }
+const arrets = [] // { i, nom, client } ; client : { perso, nom, femme, rang, x, z, trajet (à bord), dest }
 const unSur = (l) => l[Math.floor(Math.random() * l.length)]
 function construireArrets() {
   const libre = (i) => { const r = repere(i, 0, LAT_ARRET); return !solides.some((s) => Math.hypot(s.x - r.x, s.z - r.z) < 1.8 + (s.r ?? Math.max(s.dl, s.dp))) }
@@ -1617,7 +1617,7 @@ function lancerChasse(j, i, kmh, motif) {
 }
 function majChasse(j, i, kmh, c, dt) {
   const h = j.chasse; if (!h) return
-  const { ia, agent } = h, v = j.v, occupe = j.controle || j.embarque, qui = policier(agent), absent = sansEquipement()
+  const { ia, agent } = h, v = j.v, occupe = j.controle, qui = policier(agent), absent = sansEquipement()
   h.repos -= dt
   if (!enChasse(j)) {
     if (agent.g.visible && majAgent(agent, dt, null, false)) agent.g.visible = false // il est remonté dans sa voiture
@@ -1657,7 +1657,6 @@ function gensSurRoute() {
   const ici = (x, z) => { const [i] = piste.plusProche(x, z); return { i, lat: decalageLateral(piste, i, x, z), x, z } }
   const monde = [...pietons.map((p) => { const [x, z] = positionPieton(p, p.l ?? 99); return { i: p.i, lat: p.l ?? 99, x, z } }), ...agents.filter((a) => Math.hypot(a.x - a.base[0], a.z - a.base[1]) > 1).map((a) => ici(a.x, a.z))]
   for (const { chasse } of enJeu) if (chasse?.agent?.g.visible) monde.push(ici(chasse.agent.x, chasse.agent.z))
-  for (const { client: c } of arrets) if (c?.etat === 'marche') monde.push(ici(c.x, c.z))
   return monde.filter((g) => Math.abs(g.lat) < W + 0.5)
 }
 /** Point de ton véhicule le plus proche de l'autre, sur sa longueur : le choc a lieu au pare-chocs, pas au milieu du camion. */
@@ -1665,38 +1664,14 @@ function pointProche(v, ia) {
   const [ax, az] = avant(v), [x, z] = ia.position(), m = Math.max(0, LONGUEUR[categorie] / 2 - 1.5), u = Math.max(-m, Math.min(m, (x - v.x) * ax + (z - v.z) * az))
   return { x: v.x + ax * u, z: v.z + az * u }
 }
-/** Après être descendu, il rejoint le trottoir en contournant la voiture. */
-function rejoindreTrottoir(c, dt) {
-  const dx = c.but.x - c.x, dz = c.but.z - c.z, d = Math.hypot(dx, dz)
-  if (d < 0.15) { c.etat = null; c.perso.anime('attente'); c.perso.g.rotation.y = -c.but.cap + Math.PI / 2; return }
-  const pasM = Math.min(d, 1.4 * dt); c.x += (dx / d) * pasM; c.z += (dz / d) * pasM
-  const h = collisionDecor(voituresEnJeu(), c.x, c.z, 0.35); if (h) { c.x += h.nx * h.enfoncement; c.z += h.nz * h.enfoncement }
-  c.perso.anime('marche', 1); c.perso.g.position.copy(V3(c.x, 0, c.z)); c.perso.g.rotation.y = -Math.atan2(dx, dz)
-}
 const local = new THREE.Vector3()
 function majPassagers(j, kmh, latJ, dt) {
   const n = piste.n, i = j.indice, devant = (a) => (a.i - i + n) % n, metres = (a) => Math.round((devant(a) * ECART) / 10) * 10
-  const h = j.hud.course, calme = !j.controle && !enChasse(j) && ['poursuite', 'cockpit'].includes(j.regard), recompense = stats.passagers ? `\n💰 ${stats.gains.toLocaleString('fr-FR')} F · ${stats.passagers} passager${stats.passagers > 1 ? 's' : ''}` : ''
-  for (const { client: c } of arrets) if (c?.etat === 'marche') rejoindreTrottoir(c, dt)
+  const h = j.hud.course, calme = !j.controle && !enChasse(j), recompense = stats.passagers ? `\n💰 ${stats.gains.toLocaleString('fr-FR')} F · ${stats.passagers} passager${stats.passagers > 1 ? 's' : ''}` : ''
   const a = j.passager // l'arrêt où la personne est montée
-  if (a && j.embarque) { // montée ou descente en cours, filmée du côté droit
-    const c = a.client; j.modele.updateMatrixWorld(true); c.trajet.maj(dt, j.regard === 'passager' ? j.cam : null)
-    h.textContent = j.embarque === 'monte' ? `🚪 ${c.nom} monte… reste à l’arrêt.` : `🚪 ${c.nom} descend… reste à l’arrêt.`
-    const monte = j.embarque === 'monte' && c.trajet.fini, descendu = j.embarque === 'descend' && c.trajet.dehors
-    if (!monte && !descendu) return
-    portiere(); j.embarque = null; if (j.regard === 'passager') j.regard = 'poursuite'
-    if (monte) { c.fautes = j.moniteur.fautes.length; c.depart = i; c.bavarde = 12; dire(c, `Merci ! Je vais ici : ${c.dest.nom}.`); dire(conducteur(j), 'Très bien, c’est parti !'); return }
-    // descendu : il paie, et prendra sa place au bord de la route
-    scene.attach(c.perso.g); c.trajet = null; c.x = -c.perso.g.position.x; c.z = c.perso.g.position.z; c.etat = 'marche'; c.but = repere(c.dest.i, -1.6, LAT_ARRET); j.passager = null
-    const sansFaute = j.moniteur.fautes.length === c.fautes, prix = prixCourse(((c.dest.i - c.depart + n) % n) * ECART, sansFaute)
-    stats.passagers = (stats.passagers ?? 0) + 1; stats.gains = (stats.gains ?? 0) + prix; sauverStats()
-    dire(c, `Voici ${prix} francs. ${sansFaute ? 'Vous conduisez très bien, merci !' : 'Merci, au revoir !'}`)
-    j.hud.alerte.textContent = `💰 ${c.nom} te paie ${prix.toLocaleString('fr-FR')} F CFA${sansFaute ? ' (pourboire : aucune faute !)' : ''}`; j.messageJusqua = performance.now() + 3500
-    c.repos = performance.now() + 20000; j.repart = true; return
-  }
   if (kmh > 15) j.repart = false // il faut avoir roulé avant de prendre quelqu'un d'autre
   if (!a) { // personne à bord : le prochain arrêt où quelqu'un attend
-    const p = arrets.filter((x) => x.client && !x.client.etat && !(x.client.repos > performance.now())).sort((x, y) => (devant(x.client.ou ?? x) + 5) % n - (devant(y.client.ou ?? y) + 5) % n)[0]; if (!p) { h.textContent = recompense.trim(); return }
+    const p = arrets.filter((x) => x.client && !(x.client.repos > performance.now())).sort((x, y) => (devant(x.client.ou ?? x) + 5) % n - (devant(y.client.ou ?? y) + 5) % n)[0]; if (!p) { h.textContent = recompense.trim(); return }
     const c = p.client, ou = c.ou ?? p, proche = devant(ou) < 22 || devant(ou) > n - 5
     c.perso.bras = proche ? BRAS_HAUT : null
     for (const x of arrets) if (x !== p && x.client && !x.client.trajet) x.client.perso.bras = null
@@ -1708,7 +1683,7 @@ function majPassagers(j, kmh, latJ, dt) {
       const autresArrets = arrets.filter((x) => x !== ou).sort((x, y) => devant(x) - devant(y))
       c.dest = autresArrets[Math.min(autresArrets.length - 1, 1 + Math.floor(Math.random() * 2))]; c.perso.bras = null
       c.trajet = monter(j.modele, categorie === 'B' ? garage.voiture : categorie, c.modele, '#e3b505', c.perso)
-      if (c.trajet) { j.passager = p; j.embarque = 'monte'; j.regard = 'passager'; dire(conducteur(j), `Bonjour ! Montez, et mettez ${veh.equipement === 'casque' ? 'le casque' : 'la ceinture'}.`) }
+      if (c.trajet) { j.passager = p; portiere(); c.fautes = j.moniteur.fautes.length; c.depart = i; c.bavarde = 12; dire(c, `Merci ! Je vais ici : ${c.dest.nom}.`); dire(conducteur(j), 'Très bien, c’est parti !') }
     }
     return
   }
@@ -1721,7 +1696,14 @@ function majPassagers(j, kmh, latJ, dt) {
     c.dest = arrets.filter((x) => x !== c.dest).sort((x, y) => devant(x) - devant(y))[0]; c.prevenu = false
     dire(c, `Vous avez dépassé mon arrêt ! Déposez-moi au prochain : ${c.dest.nom}.`)
   }
-  if (kmh < 3 && calme && latJ > 1 && latJ < W && (d <= 5 || d >= n - 4)) { c.ou = c.dest; c.prevenu = false; j.embarque = 'descend'; j.regard = 'passager'; c.trajet.sortir(); dire(c, 'C’est ici. Merci beaucoup !') }
+  if (kmh < 3 && calme && latJ > 1 && latJ < W && (d <= 5 || d >= n - 4)) { // arrivé : il est sur le trottoir et il paie
+    const but = repere(c.dest.i, -1.6, LAT_ARRET); c.trajet.descendre(); c.trajet = null; scene.attach(c.perso.g); c.perso.g.position.copy(V3(but.x, 0, but.z)); c.perso.g.rotation.set(0, -but.cap + Math.PI / 2, 0)
+    Object.assign(c, { x: but.x, z: but.z, ou: c.dest, prevenu: false, repos: performance.now() + 20000 }); j.passager = null; j.repart = true; portiere()
+    const sansFaute = j.moniteur.fautes.length === c.fautes, prix = prixCourse(((c.dest.i - c.depart + n) % n) * ECART, sansFaute)
+    stats.passagers = (stats.passagers ?? 0) + 1; stats.gains = (stats.gains ?? 0) + prix; sauverStats()
+    dire(c, `C’est ici. Voici ${prix} francs. ${sansFaute ? 'Vous conduisez très bien, merci !' : 'Merci, au revoir !'}`)
+    j.hud.alerte.textContent = `💰 ${c.nom} te paie ${prix.toLocaleString('fr-FR')} F CFA${sansFaute ? ' (pourboire : aucune faute !)' : ''}`; j.messageJusqua = performance.now() + 3500
+  }
 }
 
 function majJoueur(j, cv, dt) {
@@ -1808,7 +1790,6 @@ function majJoueur(j, cv, dt) {
   j.surDos = dos
   // Auto-école : voiture bridée selon le niveau, avec limiteur (au-dessus de 90 possible : le moniteur sanctionne).
   const bride = autoEcole ? (Math.abs(vLong(v) * 3.6) > niveau.limiteur ? 0 : niveau.puissance) : 1
-  if (j.embarque) { c.gaz = c.frein = 0; v.vx = v.vz = 0; v.rapport = 'D'; j.regulActif = false; j.reculDepuis = null } // quelqu'un monte ou descend
   pas(v, c.volant, c.gaz * bride, c.frein, c.freinMain, c.nitro, surPiste, dt, meteo.pluie ? 0.55 : 1, veh)
   if (Math.abs(vLong(v)) > 1) { const g = 6.9 * penteEn(piste, v.x, v.z, v.cap) * dt; v.vx -= Math.sin(v.cap) * g; v.vz -= Math.cos(v.cap) * g } // la montée freine, la descente pousse (70 % du vrai poids : un camion débutant doit passer)
   j.indice = i
@@ -1866,7 +1847,7 @@ function majJoueur(j, cv, dt) {
   let sirene = null, moto = null
   const latJ = decalageLateral(piste, i, v.x, v.z)
   for (const d of j.depasseurs) {
-    const r = avancerIA(d.ia, gens, voisins, { x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)), calme: !!j.controle || !!j.embarque }, dt)
+    const r = avancerIA(d.ia, gens, voisins, { x: v.x, z: v.z, i, lat: latJ, vitesse: Math.abs(vLong(v)), calme: !!j.controle }, dt)
     d.modele.visible = d.ia.actif
     if (!d.ia.actif) { if (r === 'seme') finirChasse(j, 'seme'); continue }
     const [dx, dz, dcap] = d.ia.position()
@@ -1895,7 +1876,7 @@ function majJoueur(j, cv, dt) {
   // Chauffard à contresens : il fonce sur toi, à toi de l'esquiver.
   let attaque = null, procheEnFace = false
   for (const ch of j.chauffards) {
-    const r = avancerIA(ch.ia, gens, voisins, { ...pointProche(v, ch.ia), i, calme: !!j.controle || !!j.embarque }, dt) // au contrôle de police, personne ne te fonce dessus
+    const r = avancerIA(ch.ia, gens, voisins, { ...pointProche(v, ch.ia), i, calme: !!j.controle }, dt) // au contrôle de police, personne ne te fonce dessus
     if (r === 'choc' || (r === 'esquive' && attaque !== 'choc')) attaque = r
     const [cx, cz, ccap] = ch.ia.position()
     ch.modele.visible = ch.ia.actif
@@ -1992,7 +1973,6 @@ function majJoueur(j, cv, dt) {
     j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), coupe ? 1 : Math.min(1, dt * 5)) // changement de vue : on coupe, sans traverser le décor
     j.cam.lookAt(V3(v.x + ax * 4, 1.2, v.z + az * 4))
     if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.4 }
-  } else if (j.regard === 'passager') { // la caméra est placée par la montée du passager
   } else {
     j.cam.position.copy(V3(v.x + ax * 0.2, 1.6, v.z + az * 0.2))
     j.cam.lookAt(V3(v.x + ax * 10, 1.3, v.z + az * 10))
@@ -2383,7 +2363,6 @@ function enregistrerPermis(nv, pts) {
   localStorage.setItem(CLE_PERMIS, JSON.stringify(permis))
 }
 
-
 /* ---------- Interface commune ---------- */
 let minuterieMessage
 function message(texte, duree = 0) {
@@ -2535,17 +2514,21 @@ function lancerReseau(j, salle) {
 }
 
 let enRoute = false
+const souffler = () => new Promise((r) => setTimeout(r, 60)) // laisse la page se dessiner
 async function demarrer(nbJoueurs, salle = '', voie = 0) {
   if (enRoute) return
   enRoute = true
-  const bouton = $('#solo'), texte = bouton?.textContent
+  const bouton = $('#solo')
   meteo.nuit = $('#moment').value === 'nuit'; meteo.pluie = $('#temps').value === 'pluie'; meteo.soir = $('#moment').value === 'soir'
-  const suivi = setInterval(() => { if (bouton) bouton.textContent = `Chargement ${Math.round(avancement() * 100)} %` }, 150)
+  const charge = (t) => { if (bouton) bouton.textContent = t }
+  if (bouton) { bouton.disabled = true; $('#accueil').classList.add('charge') }
+  charge('Chargement…'); await souffler(); demarrerSon() // le message s'affiche avant les calculs, et le son part tant que le clic compte encore
+  const suivi = setInterval(() => charge(`Chargement ${Math.round(avancement() * 100)} %`), 150)
   try { await modelesPrets; if (nbJoueurs > 1 || salle || (categorie === 'B' && garage.voiture === 'concept')) await demander('concept'); cielPhoto = nomCiel() ? await chargerCiel(nomCiel()) : null } catch (e) { console.warn('Ciel photo absent, dégradé à la place', e) }
-  clearInterval(suivi); if (bouton) bouton.textContent = texte
+  clearInterval(suivi); charge('Préparation de la route…'); await souffler()
   lancer(nbJoueurs, salle, voie)
 }
-function lancer(nbJoueurs, salle, voie) {
+async function lancer(nbJoueurs, salle, voie) {
   const deux = nbJoueurs === 2
   const webcam = $('#webcam').checked // lu avant de retirer l'écran d'accueil qui contient la case
   autoEcole = $('#mode-auto').checked
@@ -2553,7 +2536,6 @@ function lancer(nbJoueurs, salle, voie) {
   document.body.classList.toggle('auto-ecole', autoEcole)
   for (const m of vibreurs) m.visible = !autoEcole && !modeCreneau
   jeuLance = true
-  demarrerSon()
   meteo.nuit = $('#moment').value === 'nuit'
   meteo.pluie = $('#temps').value === 'pluie'
   meteo.soir = $('#moment').value === 'soir'
@@ -2568,7 +2550,7 @@ function lancer(nbJoueurs, salle, voie) {
   majPluieSon(meteo.pluie)
   let consigne = null // message de départ
   if (autoEcole) { consigne = () => message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\nRoute : ${circuit.paysage ? circuit.nom : decor.nom}. ${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
-  $('#accueil').remove()
+  await souffler()
   document.body.classList.toggle('deux', deux)
   $('#separation').style.display = deux ? 'block' : 'none'
   $('#aide').textContent = aide(deux)
@@ -2583,10 +2565,6 @@ function lancer(nbJoueurs, salle, voie) {
     preparerCreneau(joueurs[0])
     consigne = () => message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\n' + (tactile ? 'Bouton « D / R »' : 'G') + ' = marche avant / arrière' + (tactile ? '' : ' (ou les deux pouces 👍 / 👎)') + '. Chaque contact coûte 2 points.', 7000)
   }
-  for (const j of joueurs) j.debutTour = performance.now()
-  consigne?.()
-  if (autoEcole) dire(MONITEUR, `Bonjour ${nomJoueur()} ! ${equip().mettre === 'Attachez-la' ? 'Attache ta ceinture' : 'Mets ton casque'}, et en route.`)
-  $('#aide').hidden = true; setTimeout(() => ($('#aide').hidden = joueurs.some((j) => vitesse(j.v) > 2.8)), 6500); setTimeout(() => ($('#aide').hidden = true), 14000) // après le message de départ, puis place au moniteur ; H pour la revoir
   document.body.classList.toggle('avec-retro', retroActif && !deux)
   if (webcam) { if (vision.detecteur) pip.hidden = false; else demarrerVision(nbJoueurs) } // déjà ouverte par l'entraînement
   const majFantomes = salle && !deux ? lancerReseau(joueurs[0], salle) : null
@@ -2637,17 +2615,17 @@ function lancer(nbJoueurs, salle, voie) {
   $('#recommencer').onclick = () => { basculerPause(); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyN' })); appuyees.delete('KeyN') }
 
   if (!meteo.nuit) activerOmbres() // une fois tout le décor posé
-  let avantT = performance.now()
+  await preparerMatieres(joueurs[0].cam)
   $('#bouton-pause').hidden = false
   $('#bouton-son').hidden = false
   $('#bouton-pause').onclick = (e) => { basculerPause(); e.currentTarget.blur() }
   $('#reprendre').onclick = () => basculerPause()
   $('#menu').onclick = () => { location.href = location.pathname + (salle ? `?salle=${salle}` : '') }
   // Une erreur dans une image ne doit pas figer tout le jeu : on la signale une fois et on continue.
-  let erreurVue = false
-  renderer.setAnimationLoop(() => {
+  let erreurVue = false, avantT = performance.now()
+  const dessiner = () => {
     try { image() } catch (e) { console.error(e); if (!erreurVue) { erreurVue = true; message(`Petit souci technique (le jeu continue) : ${e.message}`, 5000) } }
-  })
+  }
   const image = () => {
     const maintenant = performance.now()
     const dt = Math.min((maintenant - avantT) / 1000, 1 / 20)
@@ -2698,6 +2676,22 @@ function lancer(nbJoueurs, salle, voie) {
     }
     if (retroActif && !deux) dessinerRetro(joueurs[0], L, H)
   }
+  dessiner() // la première image est la plus longue : on la fait derrière l'accueil
+  await souffler(); $('#accueil').remove(); avantT = performance.now()
+  for (const j of joueurs) j.debutTour = performance.now()
+  consigne?.()
+  if (autoEcole) dire(MONITEUR, `Bonjour ${nomJoueur()} ! ${equip().mettre === 'Attachez-la' ? 'Attache ta ceinture' : 'Mets ton casque'}, et en route.`)
+  $('#aide').hidden = true; setTimeout(() => ($('#aide').hidden = joueurs.some((j) => vitesse(j.v) > 2.8)), 6500); setTimeout(() => ($('#aide').hidden = true), 14000) // après le message de départ, puis place au moniteur ; H pour la revoir
+  renderer.setAnimationLoop(dessiner)
+}
+/** Prépare toutes les matières (shaders) sans figer la page, avec les réglages de la vue de jeu (rendue dans une texture). */
+async function preparerMatieres(cam) {
+  const cible = new THREE.WebGLRenderTarget(1, 1)
+  renderer.setRenderTarget(cible)
+  let pret
+  try { pret = renderer.compileAsync(scene, cam) } catch (e) { console.warn('Préparation sautée', e) }
+  renderer.setRenderTarget(null); cible.dispose()
+  await Promise.race([pret, new Promise((r) => setTimeout(r, 15000))]) // au pire, la première image finit le travail
 }
 
 /** Un véhicule qui passe sur la caméra (ambulance qui double, voiture croisée) remplirait l'écran d'un coup : on ne le dessine pas, son ombre reste. */
@@ -2789,11 +2783,11 @@ function dessinerRetro(j, L, H) {
   }
   j.retro.aspect = rw / rh; j.retro.updateProjectionMatrix()
   if (numImage === 1 || !ombres || neuf) {
-    j.modele.visible = false // on ne se voit pas soi-même dans le rétro
+    const caches = j.modele.children.filter((o) => o.visible && !o.isLight); for (const o of caches) o.visible = false // on ne se voit pas soi-même ; les phares restent : sans eux, toutes les matières seraient recalculées
     renderer.setScissorTest(false); renderer.setRenderTarget(retro.cible)
     renderer.render(scene, j.retro)
     renderer.setRenderTarget(null)
-    j.modele.visible = true
+    for (const o of caches) o.visible = true
   }
   renderer.setScissorTest(true)
   const x = Math.round((L - rw) / 2), y = H - haut - rh
@@ -2816,7 +2810,7 @@ function fermerFenetre() {
   apresFermeture?.(); apresFermeture = null
 }
 $('#fermer-fenetre').onclick = fermerFenetre
-$('#fenetre').onkeydown = (e) => e.key === 'Escape' && fermerFenetre()
+$('#fenetre').onkeydown = (e) => { if (e.key === 'Escape') fermerFenetre() }
 
 /* Quiz du code : 4 niveaux, 8 questions, 6 bonnes réponses pour réussir ; tous ouverts */
 const imagePanneau = (p) => texturePanneau(p).image.toDataURL()
@@ -3058,12 +3052,12 @@ $('#solo').onclick = () => {
 }
 $('#passer-gestes').onclick = () => { geste++; montrerGeste(); $('#avant-geste').focus() }
 $('#retour').onclick = () => { if (etapeVue === 'gestes' && geste) { geste--; montrerGeste(); $('#avant-geste').focus() } else allerEtape(ETAPES[ETAPES.indexOf(etapeVue) - 1]) }
-$('#prenom').onkeydown = (e) => e.key === 'Enter' && $('#solo').click()
+$('#prenom').onkeydown = (e) => { if (e.key === 'Enter') $('#solo').click() }
 $('#webcam').onchange = montrerGeste
 addEventListener('hashchange', montrerEtape)
 $('#creer-salle').onclick = () => ouvrirSalon(nouveauCode())
 $('#distance').onclick = () => { if (nettoyerCode($('#salle').value)) ouvrirSalon($('#salle').value); else $('#salle').focus() }
-$('#salle').onkeydown = (e) => e.key === 'Enter' && $('#distance').click()
+$('#salle').onkeydown = (e) => { if (e.key === 'Enter') $('#distance').click() }
 // Lien direct : ?joueurs=2&clavier pour sauter l'accueil.
 const params = new URLSearchParams(location.search)
 if (params.has('clavier') || tactile) $('#webcam').checked = false
@@ -3330,17 +3324,17 @@ $('#prenom').oninput = () => { localStorage.setItem('mains-au-volant-prenom', pr
 montrerEtape()
 $('#ouvrir-permis').onclick = async () => { $('#permis').hidden = false; await dessinerPermis($('#carte-permis')); $('#fermer-permis').focus() }
 $('#fermer-permis').onclick = () => { $('#permis').hidden = true; $('#ouvrir-permis').focus() }
-$('#permis').onkeydown = (e) => e.key === 'Escape' && $('#fermer-permis').click()
+$('#permis').onkeydown = (e) => { if (e.key === 'Escape') $('#fermer-permis').click() }
 $('#telecharger-permis').onclick = () => {
   const a = document.createElement('a'); a.download = 'permis-virtuel.png'; a.href = $('#carte-permis').toDataURL('image/png'); a.click()
 }
 $('#ouvrir-code').onclick = () => { $('#code').hidden = false; $('#fermer-code').focus() }
 $('#fermer-code').onclick = () => { $('#code').hidden = true; $('#ouvrir-code').focus() }
-$('#code').onkeydown = (e) => e.key === 'Escape' && $('#fermer-code').click()
+$('#code').onkeydown = (e) => { if (e.key === 'Escape') $('#fermer-code').click() }
 $('#refaire-tuto').onclick = () => { localStorage.removeItem(CLE_TUTO); $('#refaire-tuto').textContent = '✓ Le tutoriel se lancera au prochain départ' }
 $('#ouvrir-gestes').onclick = () => { $('#gestes').hidden = false; $('#fermer-gestes').focus({ preventScroll: true }) } // s'ouvre en haut de la liste
 $('#fermer-gestes').onclick = () => { $('#gestes').hidden = true; $('#ouvrir-gestes').focus() }
-$('#gestes').onkeydown = (e) => e.key === 'Escape' && $('#fermer-gestes').click()
+$('#gestes').onkeydown = (e) => { if (e.key === 'Escape') $('#fermer-gestes').click() }
 $('#mode-auto').onchange = $('#mode-course').onchange = $('#mode-creneau').onchange = afficherNiveaux
 // Le jeu à plusieurs a besoin de serveur.py (/salle) ; en ligne (site statique), on l'explique au lieu de le proposer.
 const serveurSalles = fetch(api('adresse')).then((r) => r.ok && (r.headers.get('content-type') || '').includes('json')).catch(() => false) // un site statique renvoie une page HTML
