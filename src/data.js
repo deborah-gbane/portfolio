@@ -124,6 +124,7 @@ export const projects = [
   },
   {
     id: "cogniface", year: "2026", cat: "vision", viz: "knn",
+    repo: "https://github.com/deborah-gbane/cogniface",
     title: { fr: "Cogniface — présences par reconnaissance faciale", en: "Cogniface — face-recognition attendance" },
     summary: {
       fr: "API qui enregistre automatiquement les arrivées en reconnaissant les visages filmés par une caméra.",
@@ -139,10 +140,12 @@ export const projects = [
       { fr: "Décision : identification si la similarité dépasse 0,45, sinon visage inconnu.", en: "Decision: identified if similarity exceeds 0.45, otherwise unknown face." },
       { fr: "API REST FastAPI (personnes, ajout de visages, arrivées) et stockage dans PostgreSQL.", en: "FastAPI REST API (people, face enrolment, arrivals) with PostgreSQL storage." },
       { fr: "Tableau de bord de suivi des présences.", en: "Attendance monitoring dashboard." },
+      { fr: "Évaluation sur 13 233 photos publiques de 5 749 personnes, pour vérifier le seuil de décision.", en: "Evaluation on 13,233 public photos of 5,749 people, to verify the decision threshold." },
     ],
     results: [
-      { fr: "Identification en temps réel depuis la caméra", en: "Real-time identification from the camera" },
-      { fr: "Seuil de décision calibré à 0,45", en: "Decision threshold calibrated at 0.45" },
+      { fr: "99,65 % des inscrits reconnus (863 sur 866 photos de test du jeu public LFW), aucun confondu avec un autre", en: "99.65% of enrolled people recognised (863 of 866 test photos from the public LFW dataset), none mistaken for another" },
+      { fr: "0,07 % d'inconnus acceptés à tort (2 sur 2 718) au seuil de 0,45", en: "0.07% of strangers wrongly accepted (2 of 2,718) at the 0.45 threshold" },
+      { fr: "Analyse d'une image en 33 ms au lieu de 156 ms, sans carte graphique", en: "One image analysed in 33 ms instead of 156 ms, without a GPU" },
     ],
     stack: ["FastAPI", "InsightFace", "FAISS", "PostgreSQL"],
     fig: { fr: "Espace d'embeddings projeté en 2D : une requête et ses 3 plus proches voisins.", en: "Embedding space projected to 2D: a query and its 3 nearest neighbours." },
