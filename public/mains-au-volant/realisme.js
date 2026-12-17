@@ -251,6 +251,13 @@ async function preparerPerso(nom, gltf) {
     let t; habits.push(new Promise((ok) => { t = tl.load(`${R}persos/${o.material.name}.webp`, ok, undefined, ok) })); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4
     const tete = o.material.name.endsWith('head'), ajour = o.material.name.endsWith('opacity')
     o.material = new THREE.MeshStandardMaterial({ name: ajour ? 'cheveux' : '', map: t, roughness: tete ? 0.55 : 0.82, ...(ajour ? { alphaTest: 0.4, side: THREE.DoubleSide } : {}) })
+    if (ajour) { // mèches : éclairées comme la tête qu'elles recouvrent (normales vers l'extérieur, des deux côtés), sinon le soleil bas y dessine des rayures claires
+      o.geometry.computeBoundingBox(); const centre = o.geometry.boundingBox.getCenter(new THREE.Vector3()), P = o.geometry.attributes.position, n = new Float32Array(P.count * 3), v = new THREE.Vector3()
+      for (let i = 0; i < P.count; i++) v.fromBufferAttribute(P, i).sub(centre).normalize().toArray(n, i * 3)
+      o.geometry.setAttribute('normal', new THREE.BufferAttribute(n, 3)); o.material.roughness = 1
+      o.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')) }
+    }
+    if (tete) o.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1.0, roughnessFactor, smoothstep(0.04, 0.16, dot(diffuseColor.rgb, vec3(0.333))));') } // les cheveux du crâne ne brillent pas comme la peau
   })
   await Promise.all(habits)
   modeles[nom] = gltf.scene
@@ -289,6 +296,7 @@ const POSITIONS = {
   passager: { dos: [-0.3, -0.28, -0.2, 0.05], cuisse: [0.14, 0.12, 0.98], mollet: [0.02, -0.85, 0.5], pied: [0.05, -0.05, 0.98], bras: [0.16, -0.9, 0.36], avantBras: [-0.22, -0.2, 0.95] },
   motoP: { dos: [0.15, 0.2, 0.25, 0.15], cuisse: [0.42, -0.1, 0.9], mollet: [0.02, -0.9, -0.3], pied: [0, -0.2, 1], bras: [0.3, -0.75, 0.6], avantBras: [-0.35, -0.2, 0.9] },
   bord: { dos: [0.3, 0.3, 0.25, 0.1], cuisse: [0.14, -0.08, 1], mollet: [0.02, -0.98, 0.15], pied: [0.05, -0.3, 0.95], bras: [0.35, -0.9, 0.2], avantBras: [0.1, -0.75, 0.65] },
+  rentre: { dos: [0.34, 0.34, 0.28, 0.12], cuisse: [0.1, 0.62, 0.8], mollet: [0.02, -0.8, 0.45], pied: [0.05, 0.05, 1], bras: [0.3, -0.85, 0.35], avantBras: [-0.05, -0.2, 0.95] }, // genoux levés : les pieds passent au-dessus du bas de caisse
   enjambe: { dos: [0.55, 0.6, 0.6, 0.3], cuisse: [0.1, -1, 0.1], mollet: [0, -1, -0.05], pied: [0.05, -0.3, 0.95], bras: [0.3, -0.7, 0.7], avantBras: [-0.1, -0.4, 0.9], R: { cuisse: [0.8, -0.1, -0.6], mollet: [0.45, -0.35, -0.8], pied: [0.2, -0.5, -0.3] } },
   enjambeP: { dos: [0.55, 0.6, 0.6, 0.3], cuisse: [0.1, -1, 0.1], mollet: [0, -1, -0.05], pied: [0.05, -0.3, 0.95], bras: [0.3, -0.7, 0.7], avantBras: [-0.1, -0.4, 0.9], L: { cuisse: [0.8, -0.1, -0.6], mollet: [0.45, -0.35, -0.8], pied: [0.2, -0.5, -0.3] } }, // le passager monte par la droite
 }
@@ -321,7 +329,7 @@ export function majRealisme(dt, cam) {
   for (const p of persos) {
     if (!p.g.parent) continue
     p.g.getWorldPosition(va); const d = va.distanceTo(cam.position), loin = d > 170
-    for (const o of p.peaux) { o.visible = !loin && !o.userData.cache; o.castShadow = d < 45 }
+    for (const o of p.peaux) { o.visible = !loin && !o.userData.cache; o.castShadow = d < 45 && o.material.name !== 'cheveux' }  // l'ombre des mèches rayait le crâne
     if (loin || d > 90 || !visible(p.g)) continue
     if (!p.fige) p.mixer.update(dt) // figé : assis au volant ou passager
     bouche(p)

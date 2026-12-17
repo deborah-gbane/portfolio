@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import {
   ANGLE_MAX_VOLANT, Classifieur, parRegles, CompteTours, DEMI_LARGEUR as W, Chauffard, CHAUFFARDS, CONSEILS_OBSTACLES, EXPLICATIONS, collisionDecor, devantPersonne, emprise, choisirArrets, prixCourse, latPieton, latPietonFeu, latTraversee, Depasseur, Poursuite, decalageLateral, rondPoint, VEHICULES, categorieDebloquee, Taxi, MAX_OBSTACLES, pontPeage, CIRCUITS, ponts, hauteurRoute, hauteurEn, penteEn, TARIFS_PEAGE, Moniteur, NIVEAUX, POINTS_PERMIS, Piste, RESERVE_NITRO_S,
-  avant, calculerCommandes, commandesVides, etatFeu, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
+  avant, calculerCommandes, commandesVides, etatFeu, gazDoux, genererParcours, nouvelleVoiture, obstacleTouche, pas, positionObstacle, repartir,
   vLat, vLong, vitesse,
 } from './logique.js'
 import { son, demarrerSon, basculerSon, pauseSon, majRoute, portiere, dire, majMoteur, majFreinSon, clignotant, sifflet, klaxon, declic, choc as sonChoc, majPluieSon, majSirene, majMotoSon } from './sons.js'
@@ -20,6 +20,7 @@ const LIAISONS = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8]
   [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]]
 const LISSAGE = 0.35
 const $ = (s) => document.querySelector(s)
+const tactile = matchMedia('(hover: none) and (pointer: coarse)').matches // téléphone ou tablette : touches à l'écran, pas de webcam
 const mat3 = (o) => new THREE.MeshStandardMaterial({ roughness: 0.82, ...o })
 
 // Monde 3D : la physique a +x à droite ; Three.js (repère direct) l'aurait à gauche vu de derrière → on inverse x.
@@ -1713,7 +1714,7 @@ function majChasse(j, i, kmh, c, dt) {
       dire(qui, `Bonjour. ${{ vitesse: `Vous rouliez à ${h.kmh} kilomètres heure, c’est trop vite`, ceinture: `Vous roulez ${absent}, c’est dangereux`, refus: `Vous avez refusé de vous arrêter au contrôle${j.ceinture ? '' : `, et vous roulez ${absent}`}` }[h.motif]}. Amende : ${a.amende.toLocaleString('fr-FR')} francs.`, { presse: true })
     }
     a.t += dt
-    j.hud.alerte.textContent = j.ceinture ? `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. Attends la fin du contrôle…` : `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. ${veh.equipement === 'casque' ? 'Mets ton casque' : 'Attache ta ceinture'} pour repartir (bouton ou touche B) !`
+    j.hud.alerte.textContent = j.ceinture ? `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. Attends la fin du contrôle…` : `👮🏾 Amende : ${a.amende.toLocaleString('fr-FR')} F. ${veh.equipement === 'casque' ? 'Mets ton casque' : 'Attache ta ceinture'} pour repartir (${tactile ? 'bouton orange' : 'bouton ou touche B'}) !`
     if (a.t > 6 && j.ceinture) { finirChasse(j); dire(qui, 'C’est bon, vous pouvez repartir. Respectez le code de la route !'); j.hud.alerte.textContent = '✓ Tu peux repartir. Roule doucement !'; j.messageJusqua = performance.now() + 2500; return }
   }
   j.messageJusqua = performance.now() + 300
@@ -1803,7 +1804,9 @@ function majPassagers(j, kmh, latJ, dt) {
 function majJoueur(j, cv, dt) {
   const v = j.v, cl = clavier(j)
   // Le clavier reste utilisable en même temps que les mains.
-  const c = { volant: cl.volant || cv.volant, gaz: Math.max(cl.gaz, cv.gaz), frein: Math.max(cl.frein, cv.frein),
+  const kmhAvant = Math.abs(vLong(v) * 3.6), puissance = veh.puissance * (autoEcole ? niveau.puissance : 1)
+  const doux = (gaz, vMax = modeCreneau ? 16 : autoEcole ? 60 : 100) => gazDoux(gaz, kmhAvant, cl.nitro || cv.nitro ? vMax * 1.4 : vMax, puissance)
+  const c = { volant: cl.volant || cv.volant, gaz: Math.max(tactile ? doux(cl.gaz) : cl.gaz, doux(cv.gaz)), frein: Math.max(cl.frein, cv.frein),
     freinMain: cl.freinMain || cv.freinMain, nitro: (cl.nitro || cv.nitro) && !autoEcole }
   if (cv.rapport && Math.abs(vLong(v)) < 4) v.rapport = cv.rapport
   // Ceinture aux gestes : en auto-école le nitro est coupé, donc 3 doigts tendus gardés ½ s l'attachent.
@@ -1812,7 +1815,6 @@ function majJoueur(j, cv, dt) {
 
   const [i, dist] = piste.plusProche(v.x, v.z)
   const surPiste = dist < W + 1.6
-  const kmhAvant = Math.abs(vLong(v) * 3.6)
   if (j.freinBouton) c.frein = 1
   // Reculer sans geste de rapport (le pouce vers le bas est dur à faire après un accrochage) :
   // arrêté, on garde le frein (mains ouvertes, ↓, bouton FREIN) → marche arrière, le frein fait reculer ;
@@ -1820,10 +1822,10 @@ function majJoueur(j, cv, dt) {
   if (!modeCreneau) {
     const lent = Math.abs(vLong(v)) < 0.5
     j.reculDepuis = lent && c.frein > 0.3 && !c.gaz && v.rapport === 'D' ? (j.reculDepuis ?? performance.now()) : null
-    if (j.reculDepuis && performance.now() - j.reculDepuis > 700) { j.reculDepuis = null; v.rapport = 'R'; j.hud.alerte.textContent = '↩ Marche arrière : garde les mains ouvertes pour reculer, ✊ pour repartir'; j.messageJusqua = performance.now() + 2500 }
+    if (j.reculDepuis && performance.now() - j.reculDepuis > 700) { j.reculDepuis = null; v.rapport = 'R'; j.hud.alerte.textContent = '↩ Marche arrière : garde ' + (tactile ? '↓ pour reculer, ↑ pour repartir' : 'les mains ouvertes pour reculer, ✊ pour repartir'); j.messageJusqua = performance.now() + 2500 }
     if (v.rapport === 'R') {
       if (c.gaz > 0) { if (Math.abs(vLong(v)) < 4) v.rapport = 'D'; else { c.frein = 1; c.gaz = 0 } } // on freine d'abord si on recule vite
-      else { c.gaz = c.frein; c.frein = 0 }
+      else { c.gaz = tactile || (cv.frein && !cl.frein && !j.freinBouton) ? doux(c.frein, 16) : c.frein; c.frein = 0 }
     }
   }
 
@@ -1868,7 +1870,7 @@ function majJoueur(j, cv, dt) {
         j.hud.alerte.textContent = kmhAvant >= 3 ? `👮🏾 CONTRÔLE DE POLICE : freine et arrête-toi !${j.chasse ? ' Sinon la police te poursuit.' : ''}`
           : cibleAgent === 'en route' ? '👮🏾 L’agent s’approche de ta portière… reste arrêté·e.'
           : j.ceinture ? `👮🏾 Contrôle : ${equip().nom} OK, permis ${veh.lettre} en règle… Vous pouvez repartir.`
-          : `👮🏾 Vous roulez ${equip().sans} : −3 points. ${equip().mettre} (bouton ou touche B) pour repartir.`
+          : `👮🏾 Vous roulez ${equip().sans} : −3 points. ${equip().mettre} (${tactile ? 'bouton orange' : 'bouton ou touche B'}) pour repartir.`
         j.messageJusqua = performance.now() + 300
       }
     }
@@ -2007,7 +2009,7 @@ function majJoueur(j, cv, dt) {
       j.messageJusqua = performance.now() + 3500
       if (fautes.some((f) => f.texte.includes('radar'))) declic()
       dire(MONITEUR, fautes.at(-1).texte.replace(/[^\p{L}\p{N}\p{P} ]/gu, ''), { presse: true })
-    } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? 'Permis perdu ! Touche N pour recommencer.' : ''
+    } else if (performance.now() > j.messageJusqua) j.hud.alerte.textContent = m.points === 0 ? `Permis perdu ! ${tactile ? 'Bouton Pause, puis « Recommencer »' : 'Touche N pour recommencer'}.` : ''
     if (m.controle === 'ok') {
       m.controle = null
       j.hud.alerte.textContent = `👮🏾 Contrôle OK : ${equip().nom} en place. Bonne route !`; j.messageJusqua = performance.now() + 3000
@@ -2026,11 +2028,11 @@ function majJoueur(j, cv, dt) {
     const devant = (o) => (o.i - i + piste.n) % piste.n
     const obst = parcours.obstacles.filter((o) => devant(o) <= 40).sort((a, b) => devant(a) - devant(b))[0]
     if (police && kmh < 3 && (police.i - i + piste.n) % piste.n <= 25 && performance.now() > j.messageJusqua) {
-      j.hud.alerte.textContent = j.ceinture ? `👮🏾 Le policier vérifie… ${equip().nom} OK, tu peux repartir.` : `👮🏾 Le policier regarde ton ${equip().nom}… (touche B !)`
+      j.hud.alerte.textContent = j.ceinture ? `👮🏾 Le policier vérifie… ${equip().nom} OK, tu peux repartir.` : `👮🏾 Le policier regarde ton ${equip().nom}… (${tactile ? 'bouton Ceinture' : 'touche B'} !)`
       j.messageJusqua = performance.now() + 400
     }
     j.hud.conseil.textContent = tropPres ? '🚕 Moniteur : trop près du taxi ! Lâche le gaz et laisse 2 secondes d’écart (un poteau = « un… deux… »).'
-      : !j.ceinture && kmh > 3 ? `🔔 Moniteur : ${veh.equipement === 'casque' ? 'mets ton casque' : 'attache ta ceinture'} (3 doigts levés, bouton ou touche B) !`
+      : !j.ceinture && kmh > 3 ? `🔔 Moniteur : ${veh.equipement === 'casque' ? 'mets ton casque' : 'attache ta ceinture'} (${tactile ? 'bouton orange' : '3 doigts levés, bouton ou touche B'}) !`
       : obst && (!prochain || devant(obst) < devant(prochain)) ? `Moniteur : ${CONSEILS_OBSTACLES[obst.type]}`
       : prochain?.type === 'feu' ? `Moniteur : ${conseilFeu(etatFeu(tempsJeu + (prochain.decalage ?? 0)))}${prochain.pietons ? ' 🚶🏾 Passage piéton juste après : au rouge, les piétons traversent.' : ''}`
       : prochain ? `Moniteur : ${EXPLICATIONS[prochain.type](prochain)}` : ''
@@ -2158,6 +2160,7 @@ const pip = $('#pip'), ctx = pip.getContext('2d')
 // Le suivi des mains (~17 Mo : moteur + modèle) se charge dès l'ouverture de la page, pendant le menu :
 // au départ de la course il est déjà prêt, on n'attend plus que la webcam.
 const detecteurPromis = modelesPrets.then(async () => { // après le décor : les deux ensemble se volaient la connexion
+  if (tactile) return null // jamais de webcam : 17 Mo de moins à télécharger
   const { FilesetResolver, HandLandmarker } = await import(`${MP}/vision_bundle.mjs`)
   const fichiers = await FilesetResolver.forVisionTasks(`${MP}/wasm`)
   // CPU : le délégué GPU peut se bloquer sans erreur sur certains Mac ; le CPU suffit pour du 640×480.
@@ -2263,7 +2266,7 @@ function actionDesGestes(g) {
   if (nb('deux')) return 'FREIN À MAIN'
   if (g.every((x) => x === 'pouce_haut')) return 'MARCHE AVANT'
   if (g.every((x) => x === 'pouce_bas')) return 'MARCHE ARRIÈRE'
-  if (nb('poing')) return nb('poing') === g.length ? 'ACCÉLÈRE' : 'accélère (moitié)'
+  if (nb('poing')) return nb('poing') > 1 ? 'ACCÉLÈRE' : 'avance doucement'
   return '… geste pas reconnu'
 }
 
@@ -2325,7 +2328,7 @@ function finExamen(j) {
   if (pts >= niveau.reussite) {
     enregistrerPermis(niveau, pts)
     if (suivant && niveauDebloque() <= k) localStorage.setItem(cleProgres(categorie), String(k + 1))
-    message(`🎓 ${j.prefixe}Examen ${niveau.nom} réussi : ${pts}/${POINTS_PERMIS} !\n🪪 Ton permis virtuel est à jour (Échap → « Mon permis »).\n${suivant ? `Prochain niveau : ${suivant.nom}.` : 'Tu as ton permis expert !'}`, 8000)
+    message(`🎓 ${j.prefixe}Examen ${niveau.nom} réussi : ${pts}/${POINTS_PERMIS} !\n🪪 Ton permis virtuel est à jour (${tactile ? 'Pause → Menu' : 'Échap'} → « Mon permis »).\n${suivant ? `Prochain niveau : ${suivant.nom}.` : 'Tu as ton permis expert !'}`, 8000)
   } else {
     message(`${j.prefixe}Examen ${niveau.nom} raté : ${pts}/${POINTS_PERMIS}, il fallait ${niveau.reussite}.\nNouvel essai sur ce tour.`, 7000)
   }
@@ -2416,10 +2419,10 @@ function majCreneau(j, kmh, dt) {
   if (k.fini) return
   j.hud.conseil.textContent = dedans ? '✅ Tu es dans la place : freine et reste immobile 2 secondes.'
     : v.rapport === 'D' && ds < 5.5 ? '1️⃣ Avance doucement et arrête-toi à hauteur de la voiture bleue (la place est à ta droite).'
-    : v.rapport === 'D' ? '2️⃣ Arrêté·e ? Passe la marche arrière : touche G, ou les deux pouces vers le bas 👎.'
+    : v.rapport === 'D' ? '2️⃣ Arrêté·e ? Passe la marche arrière : ' + (tactile ? 'bouton « D / R ».' : 'touche G, ou les deux pouces vers le bas 👎.')
     : dl < -1.3 ? '3️⃣ Recule doucement en braquant à DROITE, vers le trottoir. Surveille la voiture grise derrière.'
     : dl < -0.4 ? '4️⃣ L’arrière est entré : braque à GAUCHE pour redresser la voiture.'
-    : '5️⃣ Ajuste : avance (pouces en haut 👍 ou G) ou recule pour te centrer entre les deux voitures.'
+    : '5️⃣ Ajuste : avance ou recule (' + (tactile ? 'bouton « D / R »' : '👍 👎 ou G') + ') pour te centrer entre les deux voitures.'
   if (k.immobile > 1.5) {
     k.fini = true
     const pts = Math.max(0, 12 - 2 * j.touchesCreneau - (t > 90 ? 2 : 0) - (Math.abs(angle) > 0.1 ? 1 : 0))
@@ -2427,7 +2430,7 @@ function majCreneau(j, kmh, dt) {
     const meilleur = Math.max(pts, Number(localStorage.getItem('mains-au-volant-creneau')) || 0)
     localStorage.setItem('mains-au-volant-creneau', String(meilleur))
     j.hud.conseil.textContent = ''
-    message(`🅿️ Créneau réussi : ${pts}/12 en ${fmt(t)}, ${j.touchesCreneau} contact${j.touchesCreneau > 1 ? 's' : ''} (−2 chacun).\nMeilleur score : ${meilleur}/12. Touche N pour recommencer, Échap pour le menu.`, 9000)
+    message(`🅿️ Créneau réussi : ${pts}/12 en ${fmt(t)}, ${j.touchesCreneau} contact${j.touchesCreneau > 1 ? 's' : ''} (−2 chacun).\nMeilleur score : ${meilleur}/12. ${tactile ? 'Bouton Pause : recommencer ou menu.' : 'Touche N pour recommencer, Échap pour le menu.'}`, 9000)
     envoyerScore({ nom: nomJoueur(), cat: categorie, niveau: 'creneau', points: pts, temps: Math.round(t) })
   }
 }
@@ -2671,7 +2674,7 @@ function lancer(nbJoueurs, salle, voie) {
   if (!modeCreneau && !deux && !salle) preparerChasse(joueurs[0])
   if (modeCreneau) {
     preparerCreneau(joueurs[0])
-    consigne = () => message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\nG = marche avant / arrière (ou les deux pouces 👍 / 👎). Chaque contact coûte 2 points.', 7000)
+    consigne = () => message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\n' + (tactile ? 'Bouton « D / R »' : 'G') + ' = marche avant / arrière' + (tactile ? '' : ' (ou les deux pouces 👍 / 👎)') + '. Chaque contact coûte 2 points.', 7000)
   }
   // Le conducteur monte dans le véhicule, puis la partie commence (à distance, tout le monde part en même temps : il est déjà assis)
   const montant = () => joueurs.some((j) => j.montee && !j.montee.fini)
@@ -2718,6 +2721,23 @@ function lancer(nbJoueurs, salle, voie) {
   })
   addEventListener('keyup', (e) => appuyees.delete(e.code))
   addEventListener('blur', () => appuyees.clear())
+  // Touches à l'écran (téléphone) : elles appuient sur les mêmes touches que le clavier. Le doigt peut glisser de ← à → sans se lever.
+  const doigts = new Map(), majDoigts = () => document.querySelectorAll('#touches [data-code]').forEach((b) => {
+    const on = [...doigts.values()].includes(b.dataset.code); b.classList.toggle('actif', on); appuyees[on ? 'add' : 'delete'](b.dataset.code)
+  })
+  if (tactile) {
+    $('#touches').hidden = false; $('#touche-nitro').hidden = autoEcole || modeCreneau; $('#touche-rapport').hidden = !modeCreneau
+    const suivre = (e) => { const code = document.elementFromPoint(e.clientX, e.clientY)?.closest('#touches [data-code]')?.dataset.code; if (code) doigts.set(e.pointerId, code); else doigts.delete(e.pointerId); majDoigts() }
+    $('#touches').onpointerdown = (e) => { e.target.releasePointerCapture?.(e.pointerId); suivre(e) }
+    addEventListener('pointermove', (e) => { if (doigts.has(e.pointerId)) suivre(e) })
+    for (const fin of ['pointerup', 'pointercancel']) addEventListener(fin, (e) => { if (doigts.delete(e.pointerId)) majDoigts() })
+    addEventListener('blur', () => { doigts.clear(); majDoigts() })
+    $('#touche-rapport').onclick = () => joueurs.forEach(changerRapport)
+    $('#touches').oncontextmenu = (e) => e.preventDefault()
+  }
+  $('#replacer').onclick = () => { joueurs.forEach(replacer); basculerPause() }
+  $('#recommencer').hidden = !autoEcole && !modeCreneau
+  $('#recommencer').onclick = () => { basculerPause(); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyN' })); appuyees.delete('KeyN') }
 
   if (!meteo.nuit) activerOmbres() // une fois tout le décor posé
   let avantT = performance.now()
@@ -2757,7 +2777,7 @@ function lancer(nbJoueurs, salle, voie) {
       const premier = joueurs.reduce((a, b) => (b.tours.tours * piste.n + b.indice > a.tours.tours * piste.n + a.indice ? b : a))
       joueurs.forEach((j) => { j.hud.place.textContent = j === premier ? '1er' : '2e' })
     }
-    $('#vision').textContent = !webcam ? 'MODE CLAVIER'
+    $('#vision').textContent = tactile ? '' : !webcam ? 'MODE CLAVIER'
       : vision.erreur || (!vision.pret ? `${vision.etape || 'Ouverture de la webcam…'}\nLe clavier marche déjà.`
       : `${modeVision ? 'VISION' : 'CLAVIER'} | règles\n${vision.fps.toFixed(1)} img/s  ${vision.ms.toFixed(1)} ms  `
         + vision.commandes.map((c, k) => `${deux ? `J${k + 1} : ` : 'mains : '}${c.mains} ${c.gestes.join(' ')}`).join(' | '))
@@ -2861,7 +2881,7 @@ function rendreCine(j, L, H, dt) {
 }
 
 /* ---------- Rétroviseur : la vue arrière est rendue dans une petite image, puis affichée en miroir en haut de l'écran ---------- */
-let retroActif = true, jeuLance = false
+let retroActif = !tactile, jeuLance = false
 const retro = { cible: null, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2), quad: null }
 function dessinerRetro(j, L, H) {
   const rw = Math.round(Math.min(380, L * 0.32)), rh = Math.round(rw / 3.3), haut = 84
@@ -3096,7 +3116,7 @@ const GESTES_DEPART = [ // [titre, mains, texte mains, touches, texte clavier]
   ['Freiner', '✋✋', 'Ouvre les deux mains. Garde-les ouvertes jusqu’à l’arrêt.', ['↓'], 'Garde la flèche du bas appuyée jusqu’à l’arrêt.'],
   ['Ralentir', '✋✊', 'Une main ouverte et l’autre fermée : la voiture ralentit doucement.', ['↑'], 'Lâche la flèche du haut : la voiture ralentit toute seule.'],
   ['Reculer', '✋✋', 'À l’arrêt, garde les deux mains ouvertes 1 seconde. Ferme le poing pour repartir en avant.', ['↓'], 'À l’arrêt, garde la flèche du bas 1 seconde. La flèche du haut repart en avant.'],
-  ['Mettre ta ceinture', '🤟', 'Lève 3 doigts une demi-seconde. Sans ceinture, la police te poursuit !', ['B'], 'Appuie sur B. Sans ceinture, la police te poursuit !'],
+  ['Mettre ta ceinture', '🤟', 'Lève 3 doigts une demi-seconde. Sans ceinture, la police te poursuit !', [tactile ? '🔓' : 'B'], tactile ? 'Touche le bouton orange à l’écran. Sans ceinture, la police te poursuit !' : 'Appuie sur B. Sans ceinture, la police te poursuit !'],
 ]
 function avantDepart(suite) {
   const nom = () => $('#prenom').value.trim(), boite = $('#avant'), clavierSeul = !$('#webcam').checked
@@ -3132,7 +3152,8 @@ $('#distance').onclick = () => { if (nettoyerCode($('#salle').value)) ouvrirSalo
 $('#salle').onkeydown = (e) => e.key === 'Enter' && $('#distance').click()
 // Lien direct : ?joueurs=2&clavier pour sauter l'accueil.
 const params = new URLSearchParams(location.search)
-if (params.has('clavier')) $('#webcam').checked = false
+if (params.has('clavier') || tactile) $('#webcam').checked = false
+if (tactile) { document.body.classList.add('tactile'); $('.accroche').textContent = 'Conduis avec les touches de l’écran : ← → pour tourner, ↑ pour avancer, ↓ pour freiner.' }
 if (params.get('mode') === 'course') $('#mode-course').checked = true
 if (params.get('mode') === 'creneau') $('#mode-creneau').checked = true
 
@@ -3168,9 +3189,9 @@ async function preparerApercu() {
   let complet = false; modelesPrets.then(() => { complet = true })
   await choixPret
   const c = $('#apercu')?.getContext('2d'); if (!c || jeuLance) return
-  const s = apercu.scene; s.background = new THREE.Color('#2b323b'); s.fog = new THREE.Fog('#2b323b', 9, 24); s.add(new THREE.HemisphereLight('#dfe9f5', '#4a4038', 1.1))
+  const s = apercu.scene; s.background = new THREE.Color('#3a1f70'); s.fog = new THREE.Fog('#3a1f70', 9, 24); s.add(new THREE.HemisphereLight('#dfe9f5', '#4a4038', 1.1))
   const l = new THREE.DirectionalLight('#fff2dc', 2.6); l.position.set(5, 7, 6); s.add(l)
-  const sol = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3a4048', roughness: 0.55 })); s.add(sol)
+  const sol = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3d2470', roughness: 0.55 })); s.add(sol)
   chargerCiel('jour').then((t) => { if (!jeuLance) { s.environment = pmrem.fromEquirectangular(t).texture; s.environmentIntensity = 0.9 } }).catch(() => {}) // les reflets arrivent après la voiture
   if (jeuLance) return
   const portrait = (nom) => { // dès que la personne est chargée

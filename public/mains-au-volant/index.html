@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Mains au Volant</title>
   <meta name="author" content="Aïcha Déborah Gbane" />
   <script>
@@ -11,26 +11,26 @@
   </script>
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js",
-      "./logique.js": "./logique.js?v=8842fa4a",
-      "./sons.js": "./sons.js?v=8842fa4a",
-      "./bilan.js": "./bilan.js?v=8842fa4a",
-      "./quiz.js": "./quiz.js?v=8842fa4a",
-      "./montee.js": "./montee.js?v=8842fa4a",
-      "./realisme.js": "./realisme.js?v=8842fa4a",
-      "./vehicules.js": "./vehicules.js?v=8842fa4a",
-      "./reseau.js": "./reseau.js?v=8842fa4a" } }
+      "./logique.js": "./logique.js?v=9b8dbed2",
+      "./sons.js": "./sons.js?v=9b8dbed2",
+      "./bilan.js": "./bilan.js?v=9b8dbed2",
+      "./quiz.js": "./quiz.js?v=9b8dbed2",
+      "./montee.js": "./montee.js?v=9b8dbed2",
+      "./realisme.js": "./realisme.js?v=9b8dbed2",
+      "./vehicules.js": "./vehicules.js?v=9b8dbed2",
+      "./reseau.js": "./reseau.js?v=9b8dbed2" } }
   </script>
   <!-- ?v= : numéro changé par ../publier.sh, pour que le navigateur ne mélange jamais anciens et nouveaux fichiers -->
   <link rel="modulepreload" href="./vendor/three.module.js" />
-  <link rel="modulepreload" href="./main.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./logique.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./sons.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./bilan.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./quiz.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./montee.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./realisme.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./vehicules.js?v=8842fa4a" />
-  <link rel="modulepreload" href="./reseau.js?v=8842fa4a" />
+  <link rel="modulepreload" href="./main.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./logique.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./sons.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./bilan.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./quiz.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./montee.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./realisme.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./vehicules.js?v=9b8dbed2" />
+  <link rel="modulepreload" href="./reseau.js?v=9b8dbed2" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
@@ -201,9 +201,40 @@
     #tuto button { margin-top: 12px; font: inherit; padding: 8px 14px; border: 0; border-radius: 10px; background: #e4e7ee; color: #1d2333; cursor: pointer; }
     #apres-resume { flex-basis: 100%; text-align: left; max-width: 620px; font-size: 15px; } #apres-resume h3 { margin: 2px 0 6px; font-size: 18px; } #apres-resume ul { margin: 0 0 6px; padding-left: 20px; } #apres-resume li { margin: 3px 0; } #apres-resume small { color: #4a5263; }
     #message { position: absolute; left: 50%; bottom: 50%; transform: translateX(-50%); background: #000c; padding: 14px 20px; border-radius: 12px; font-size: 18px; display: none; text-align: center; white-space: pre-line; }
+    /* ---------- Téléphone et tablette : touches à l'écran, pas de webcam ---------- */
+    #touches[hidden], #touches button[hidden], #recommencer[hidden] { display: none; }
+    #touches { position: absolute; inset: auto 0 0; z-index: 2; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
+      padding: 0 max(10px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    #touches div { display: flex; gap: 8px; align-items: flex-end; }
+    #touches button { pointer-events: auto; touch-action: none; width: clamp(76px, 21vw, 104px); height: 92px; padding: 0; border: 2px solid #fff; border-radius: 18px; background: #000a; color: #fff; font: 800 34px/1 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    #touches small { display: block; font-size: 13px; margin-top: 6px; }
+    #touches .gaz { background: #137a35cc; height: 112px; } #touches .frein { background: #b01818cc; }
+    #touches .actif { background: #fff; color: #17120e; }
+    #touches .petite { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: 146px; height: 56px; font-size: 17px; }
+    body.tactile { touch-action: manipulation; -webkit-user-select: none; user-select: none; } body.tactile input { -webkit-user-select: text; user-select: text; }
+    body.tactile :is(.cam, #ouvrir-gestes, #ouvrir-entrainement, #aide, #vision, #pip, .hud .volant, .hud .barres, .hud .frein-btn, .hud .regul) { display: none !important; }
+    body.tactile .hud .tour { font-size: 13px; left: 10px; }
+    body.tactile .hud .score { left: auto; right: 10px; transform: none; font-size: 13px; white-space: nowrap; }
+    body.tactile #bouton-pause { left: auto; right: 10px; top: 34px; bottom: auto; transform: none; font-size: 15px; padding: 9px 12px; }
+    body.tactile #bouton-son { left: auto; right: 142px; top: 34px; bottom: auto; width: 40px; height: 40px; font-size: 18px; }
+    body.tactile .hud .course { top: 62px; left: 10px; max-width: 46vw; font-size: 13px; }
+    body.tactile .hud .conseil { top: 158px; width: max-content; max-width: 92vw; font-size: 15px; }
+    body.tactile .hud .alerte { top: 33%; width: max-content; max-width: 92vw; font-size: 18px; }
+    body.tactile .hud .ceinture { left: 10px; right: auto; bottom: 146px; height: 56px; }
+    body.tactile .hud .vitesse { left: 10px; right: auto; bottom: 212px; font-size: 34px; } body.tactile.auto-ecole .hud .panneau-limite { width: 46px; height: 46px; font-size: 19px; margin-right: 8px; } body.tactile .hud .rapport { margin-right: 8px; }
+    body.tactile .hud .nitro { right: 10px; bottom: 208px; width: 104px; } body.tactile:has(#touche-nitro[hidden]) .hud .nitro, body.tactile .hud .progres-examen { display: none; }
+    body.tactile .hud .cligno, body.tactile #dialogue { bottom: 278px; } body.tactile #dialogue { width: max-content; max-width: 92vw; font-size: 16px; }
+    body.tactile #message { width: max-content; max-width: 92vw; font-size: 16px; }
+    body.tactile #apres-examen { z-index: 5; width: 94vw; } body:is(.en-montee, .en-replay) #touches { display: none; }
+    @media (orientation: landscape) and (max-height: 560px) {
+      body.tactile .hud .vitesse { left: 50%; transform: translateX(-50%); bottom: 12px; white-space: nowrap; }
+      body.tactile .hud .ceinture, #touches .petite { bottom: 138px; } body.tactile .hud .nitro { bottom: 200px; }
+      body.tactile .hud .cligno, body.tactile #dialogue { bottom: 66px; } body.tactile #dialogue { max-width: 44vw; }
+      body.tactile .hud .conseil { top: 8px; max-width: 46vw; } body.tactile .hud .alerte { top: 76px; max-width: 46vw; } body.tactile .hud .course { max-width: 24vw; }
+    }
     /* ---------- Accueil ---------- */
-    #accueil, #avant { --encre: #17120e; --carte: #1d1712e0; --trait: #fff3e02b; --clair: #fbf3e7; --doux: #d3c5b3; --orange: #ff8a1f; --ligne: #ffd23f; }
-    #accueil { position: absolute; inset: 0; overflow: auto; color: var(--clair); background: linear-gradient(#17120e66, #17120ecc 62vh, #17120e 100vh), url(./realiste/accueil/fond.webp) center / cover fixed #17120e; }
+    #accueil, #avant { --encre: #190936; --carte: #26114de0; --trait: #eee0ff2b; --clair: #f8f3ff; --doux: #cfbdf0; --violet: #b388ff; --ligne: #ffd23f; }
+    #accueil { position: absolute; inset: 0; overflow: auto; color: var(--clair); background: linear-gradient(#4a1a9080, #2a0f57d9 62vh, #190936 100vh), url(./realiste/accueil/fond.webp) center / cover fixed #190936; }
     #accueil > * { max-width: 1240px; margin-inline: auto; padding-inline: clamp(14px, 3vw, 32px); }
     #accueil h1 { font-size: clamp(52px, 8.5vw, 116px); line-height: .88; letter-spacing: -.045em; font-weight: 900; margin: 6px 0 0; padding-bottom: 22px; text-shadow: 0 3px 24px #0007;
       background: repeating-linear-gradient(90deg, var(--ligne) 0 44px, transparent 44px 72px) left bottom / min(332px, 100%) 7px no-repeat; }
@@ -213,27 +244,27 @@
     .tete { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; align-items: end; padding-top: clamp(24px, 7vh, 72px); padding-bottom: 28px; }
     .auteur { margin: 0; font-size: 16px; text-shadow: 0 1px 6px #000a; }
     .accroche { max-width: 46ch; font-size: 18px; line-height: 1.45; margin: 16px 0 0; text-shadow: 0 1px 8px #000c; }
-    #accueil button { font: inherit; color: var(--clair); cursor: pointer; background: #fff3e014; border: 1.5px solid var(--trait); border-radius: 10px; padding: 9px 14px; font-size: 15px; font-weight: 600; transition: background .15s, border-color .15s; }
-    #accueil button:hover, #modes label:hover { background: #fff3e026; border-color: #fff3e066; }
+    #accueil button { font: inherit; color: var(--clair); cursor: pointer; background: #eee0ff14; border: 1.5px solid var(--trait); border-radius: 10px; padding: 9px 14px; font-size: 15px; font-weight: 600; transition: background .15s, border-color .15s; }
+    #accueil button:hover, #modes label:hover { background: #eee0ff26; border-color: #eee0ff66; }
     #accueil :is(button, input, select, summary, a):focus-visible, #modes label:has(:focus-visible), #avant :is(button, input):focus-visible { outline: 3px solid var(--ligne); outline-offset: 2px; }
     .outils { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-    #accueil .outils button { background: #1d1712c7; }
+    #accueil .outils button { background: #26114dc7; }
     .colonnes { display: grid; grid-template-columns: 1.08fr 1fr; gap: 18px; align-items: start; }
     .pile { display: grid; gap: 18px; }
     .carte { background: var(--carte); border: 1px solid var(--trait); border-radius: 16px; padding: 18px; min-width: 0; }
-    #garage #apercu { display: block; width: calc(100% + 36px); margin: 0 -18px 14px; aspect-ratio: 2; background: #20262e; }
+    #garage #apercu { display: block; width: calc(100% + 36px); margin: 0 -18px 14px; aspect-ratio: 2; background: #2b1752; }
     .choix { display: flex; flex-wrap: wrap; gap: 8px; }
     #categories { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     #categories .categorie { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; }
     #categories .lettre { font-size: 22px; font-weight: 900; line-height: 1.1; }
-    #accueil :is(#garage, #routes, #niveaux) button:is([aria-pressed=true], .choisi), #modes label:has(:checked) { background: #ff8a1f2e; border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); }
+    #accueil :is(#garage, #routes, #niveaux) button:is([aria-pressed=true], .choisi), #modes label:has(:checked) { background: #a970ff3d; border-color: var(--violet); box-shadow: inset 0 0 0 1px var(--violet); }
     #garage #couleurs button { width: 38px; height: 38px; padding: 0; border-radius: 50%; border: 2px solid #fff6; }
-    #garage #couleurs button[aria-pressed=true] { border-color: var(--encre); box-shadow: 0 0 0 3px var(--orange); }
+    #garage #couleurs button[aria-pressed=true] { border-color: var(--encre); box-shadow: 0 0 0 3px var(--violet); }
     #pilotes { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
     #garage #pilotes button { padding: 4px 4px 6px; display: grid; gap: 4px; justify-items: center; font-size: 14px; }
     #pilotes img { width: 100%; height: auto; border-radius: 7px; display: block; }
     #modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    #modes label { position: relative; display: grid; gap: 2px; align-content: start; padding: 12px; border: 1.5px solid var(--trait); border-radius: 10px; background: #fff3e014; cursor: pointer; font-size: 16px; }
+    #modes label { position: relative; display: grid; gap: 2px; align-content: start; padding: 12px; border: 1.5px solid var(--trait); border-radius: 10px; background: #eee0ff14; cursor: pointer; font-size: 16px; }
     #modes input { position: absolute; opacity: 0; }
     #niveaux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     #niveaux[hidden] { display: none; }
@@ -245,9 +276,9 @@
     #ambiance { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; } #ambiance h2 { grid-column: 1 / -1; }
     #accueil :is(#ambiance, #reglages) label { display: block; font-size: 15px; } #reglages label { margin-top: 14px; }
     #accueil select { display: block; width: 100%; margin-top: 5px; }
-    #accueil :is(select, input:not([type=range], [type=checkbox], [type=radio])) { font: inherit; font-size: 16px; color: var(--clair); background: #2c241d; border: 1.5px solid #fff3e04d; border-radius: 9px; padding: 8px 10px; }
-    #accueil input::placeholder { color: #b5a794; }
-    #reglages input[type=range] { width: 100%; accent-color: var(--orange); }
+    #accueil :is(select, input:not([type=range], [type=checkbox], [type=radio])) { font: inherit; font-size: 16px; color: var(--clair); background: #351c66; border: 1.5px solid #eee0ff4d; border-radius: 9px; padding: 8px 10px; }
+    #accueil input::placeholder { color: #b3a0d8; }
+    #reglages input[type=range] { width: 100%; accent-color: var(--violet); }
     summary { font-size: 18px; font-weight: 700; cursor: pointer; }
     #distance-bloc { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; font-size: 15px; line-height: 1.45; } #distance-bloc p { margin: 0; }
     #accueil #salle { width: 6em; text-transform: uppercase; }
@@ -255,22 +286,22 @@
     #progression .ligne { display: flex; justify-content: space-between; font-size: 15px; } #progression .ligne span { font-weight: 700; color: var(--ligne); }
     #progression .cat-ligne { display: grid; grid-template-columns: 54px 1fr 34px; gap: 8px; align-items: center; font-size: 14px; }
     .credits { font-size: 12px; color: var(--doux); padding-block: 20px; } .credits a { color: inherit; }
-    #accueil > .depart { position: sticky; bottom: 0; z-index: 1; max-width: none; display: flex; gap: 12px 24px; align-items: center; justify-content: center; padding-block: 12px; background: #17120ef2; border-top: 1px solid var(--trait); font-size: 16px; }
-    .depart .qui input { width: 10em; margin-left: 8px; } .cam input { accent-color: var(--orange); width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
-    #accueil #solo, #avant button { font: inherit; background: var(--orange); border: 0; color: #1c1005; font-weight: 800; border-radius: 12px; cursor: pointer; }
-    #accueil #solo { font-size: 24px; padding: 13px 48px; } #accueil #solo:hover, #avant button:hover { background: #ffa149; }
-    #avant { width: min(520px, 94vw); border: 1px solid var(--trait); border-radius: 20px; padding: 28px; background: #1d1712; color: var(--clair); text-align: center; font-size: 18px; line-height: 1.45; }
-    #avant::backdrop { background: #0d0a08d9; }
+    #accueil > .depart { position: sticky; bottom: 0; z-index: 1; max-width: none; display: flex; gap: 12px 24px; align-items: center; justify-content: center; padding-block: 12px; background: #190936f2; border-top: 1px solid var(--trait); font-size: 16px; }
+    .depart .qui input { width: 10em; margin-left: 8px; } .cam input { accent-color: var(--violet); width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
+    #accueil #solo, #avant button { font: inherit; background: #7c3aed; border: 0; color: #fff; font-weight: 800; border-radius: 12px; cursor: pointer; }
+    #accueil #solo { font-size: 24px; padding: 13px 48px; } #accueil #solo:hover, #avant button:hover { background: #8f52f5; }
+    #avant { width: min(520px, 94vw); border: 1px solid var(--trait); border-radius: 20px; padding: 28px; background: #26114d; color: var(--clair); text-align: center; font-size: 18px; line-height: 1.45; }
+    #avant::backdrop { background: #0d0520d9; }
     #avant h2 { font-size: 30px; letter-spacing: -.02em; line-height: 1.1; margin: 0 0 8px; outline: 0; } #avant p { margin: 0 0 18px; }
-    #avant input { font: inherit; font-size: 24px; text-align: center; width: 100%; box-sizing: border-box; padding: 12px; border-radius: 12px; border: 2px solid #fff3e04d; background: #2c241d; color: inherit; margin-bottom: 14px; }
+    #avant input { font: inherit; font-size: 24px; text-align: center; width: 100%; box-sizing: border-box; padding: 12px; border-radius: 12px; border: 2px solid #eee0ff4d; background: #351c66; color: inherit; margin-bottom: 14px; }
     #avant button { font-size: 19px; padding: 13px 24px; flex: 1; } #avant form button { width: 100%; }
-    #avant button.discret { background: #fff3e01f; color: var(--clair); flex: 0 1 auto; } #avant button:disabled { opacity: .45; cursor: default; }
+    #avant button.discret { background: #eee0ff1f; color: var(--clair); flex: 0 1 auto; } #avant button:disabled { opacity: .45; cursor: default; }
     #avant .pas { color: var(--doux); font-size: 15px; margin-bottom: 4px; }
     #avant .mains { font-size: 84px; line-height: 1; min-height: 104px; display: flex; justify-content: center; align-items: center; gap: 26px; margin: 8px 0 12px; }
     #avant .mains.volant { margin: 34px 0 30px; animation: tourner 2s ease-in-out infinite; }
-    #avant .mains kbd { font: 800 40px/1 system-ui, sans-serif; background: var(--clair); color: var(--encre); border-radius: 12px; padding: 16px 20px; box-shadow: 0 5px 0 #a89882; }
+    #avant .mains kbd { font: 800 40px/1 system-ui, sans-serif; background: var(--clair); color: var(--encre); border-radius: 12px; padding: 16px 20px; box-shadow: 0 5px 0 #9d86cc; }
     #avant #avant-texte { min-height: 4.4em; }
-    #avant .points { display: flex; justify-content: center; gap: 7px; margin-bottom: 18px; } #avant .points i { width: 28px; height: 5px; border-radius: 2px; background: #fff3e033; } #avant .points i.vu { background: var(--ligne); }
+    #avant .points { display: flex; justify-content: center; gap: 7px; margin-bottom: 18px; } #avant .points i { width: 28px; height: 5px; border-radius: 2px; background: #eee0ff33; } #avant .points i.vu { background: var(--ligne); }
     #avant .suite { display: flex; gap: 10px; }
     body:has(#tuto:not([hidden])) #aide { display: none !important; } /* l'entraînement d'abord */
     @keyframes tourner { 0%, 100% { rotate: -24deg; } 50% { rotate: 24deg; } }
@@ -286,6 +317,11 @@
   <div id="classement" class="ombre" aria-live="polite"></div>
   <div id="aide" class="ombre"></div>
   <div id="vision" class="ombre"></div>
+  <div id="touches" hidden>
+    <div><button type="button" data-code="ArrowLeft" aria-label="Tourner à gauche">←</button><button type="button" data-code="ArrowRight" aria-label="Tourner à droite">→</button></div>
+    <button type="button" id="touche-nitro" class="petite" data-code="ShiftLeft">⚡ Nitro</button><button type="button" id="touche-rapport" class="petite" aria-label="Marche avant ou arrière">D / R</button>
+    <div><button type="button" class="frein" data-code="ArrowDown">↓<small>Freiner</small></button><button type="button" class="gaz" data-code="ArrowUp">↑<small>Avancer</small></button></div>
+  </div>
   <canvas id="pip" width="320" height="240" hidden></canvas>
   <div id="retro" aria-hidden="true"></div>
   <div id="dialogue" class="ombre" aria-live="polite" hidden></div>
@@ -318,8 +354,8 @@
   <button id="passer" type="button" hidden>Passer ⏭</button>
   <button id="bouton-pause" type="button" hidden>⏸ Pause</button>
   <div id="pause" hidden>
-    <div class="boite"><h2>⏸ Pause</h2><p>Le jeu est arrêté. Touche P pour reprendre.</p>
-      <button id="reprendre" type="button">▶ Reprendre</button> <button id="menu" type="button">Menu</button></div>
+    <div class="boite"><h2>⏸ Pause</h2><p>Le jeu est arrêté.</p>
+      <button id="reprendre" type="button">▶ Reprendre</button> <button id="replacer" type="button">↻ Revenir sur la route</button> <button id="recommencer" type="button">Recommencer</button> <button id="menu" type="button">Menu</button></div>
   </div>
   <div id="code" hidden></div>
   <div id="gestes" hidden role="dialog" aria-modal="true" aria-labelledby="gestes-titre">
@@ -486,6 +522,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="./main.js?v=8842fa4a"></script>
+  <script type="module" src="./main.js?v=9b8dbed2"></script>
 </body>
 </html>

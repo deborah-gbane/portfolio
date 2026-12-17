@@ -138,6 +138,10 @@ export function pas(v, volant, gaz, frein, freinMain, nitro, surPiste, dt, mouil
   return v
 }
 
+/** Conduite douce (mains, écran tactile) : le geste choisit une vitesse (moitié = vMax / 2, plein = vMax) et la voiture y va tranquillement,
+    avec la même poussée (4,5 m/s²) quelle que soit la puissance du moteur. */
+export const gazDoux = (gaz, kmh, vMax, puissance) => Math.min(1, 4.5 / (PUISSANCE * puissance)) * Math.max(0, Math.min(1, (gaz * vMax - kmh) / 10))
+
 /* ---------- Gestes (21 points MediaPipe, y vers le bas) ---------- */
 const DOIGTS = [[8, 6], [12, 10], [16, 14], [20, 18]]
 
@@ -198,7 +202,7 @@ export function calculerCommandes(mains, gestes) {
   c.volant = Math.max(-1, Math.min(1, angle / ANGLE_MAX_VOLANT))
   const n = mains.length
   const nb = (g) => gestes.filter((x) => x === g).length
-  c.gaz = gestes.includes('ouverte') ? 0 : nb('poing') / n
+  c.gaz = gestes.includes('ouverte') ? 0 : Math.min(1, nb('poing') / 2) // un seul poing = moitié, même si l'autre main n'est pas vue
   // 2 mains ouvertes = freinage fort ; 1 ouverte sur 2 = ralentir doucement ; une seule main visible et ouverte = frein
   c.frein = nb('ouverte') === 0 ? 0 : nb('ouverte') >= 2 || n === 1 ? 1 : 0.35
   c.freinMain = gestes.includes('deux')
