@@ -11,7 +11,7 @@ export const VOITURES = [['concept', 'Coupé sport'], ['berline', 'Berline'], ['
 const portiere = ({ zf, zt, zq, b, t }) => { const m = -(zt + zq) / 2 - 0.02; return [[-zf - 0.2, 0.34], [-zf - 0.18, b], [-zf - 0.1, b + 0.02], [-zt - 0.02, t - 0.08], [m, t - 0.06], [m, 0.34]] }
 const auto = (type, assise, o = {}) => ({ porte: portiere(DIMS[type]), ceinture: DIMS[type].b + 0.01, x: DIMS[type].w - 0.29, xDur: DIMS[type].w - 0.05, large: DIMS[type].w, assise, recul: 0.2, cam: [[3.9, 1.5, 3.1], [3.1, 1.75, -2.6], [0.7, 0.95, -0.1]], ...o })
 const PLACES = {
-  concept: { ceinture: 0.86, tole: 1.13, xPorte: 0.94, /* juste derrière la garniture neuve (0,934) : ses garnitures d'origine, coupées en lambeaux, ne suivent pas */ porte: [[0.97, 0.4], [1.0, 0.88], [0.3, 1.09], [-0.5, 1.12], [-0.62, 0.9], [-0.6, 0.4]], x: 0.7, large: 1, assise: [0, 0.25, 0.54], bord: 0.6, recul: 0.46, volant: [0, 0.655, 0.94, 0.145, 0.355], oeil: [-0.66, 0.98, 0.9], vise: [0, 0.63, 0.4], /* trois places : on conduit au milieu */ bas: true, assiseP: [-0.43, 0.28, 0.26], cam: [[3.9, 1.4, 3.2], [3.0, 1.65, -2.5], [0.7, 0.8, 0]] },
+  concept: { ceinture: 0.86, tole: 1.13, xPorte: 0.94, /* juste derrière la garniture neuve (0,934) : ses garnitures d'origine, coupées en lambeaux, ne suivent pas */ porte: [[0.97, 0.4], [1.0, 0.88], [0.3, 1.09], [-0.5, 1.12], [-0.62, 0.9], [-0.6, 0.4]], x: 0.7, large: 1, assise: [0, 0.25, 0.54], bord: 0.6, recul: 0.46, volant: [0, 0.655, 0.94, 0.145, 0.355], /* trois places : on conduit au milieu */ bas: true, assiseP: [-0.43, 0.28, 0.26], cam: [[3.9, 1.4, 3.2], [3.0, 1.65, -2.5], [0.7, 0.8, 0]] },
   berline: auto('berline', [0.38, 0.58, 0.16]), compacte: auto('compacte', [0.36, 0.59, 0.18]), suv: auto('suv', [0.4, 0.82, 0.24]),
   minibus: auto('minibus', [0.42, 0.95, 1.24], { porte: [[1.2, 0.34], [1.24, 0.6], [1.5, 0.84], [1.95, 0.9], ...portiere(DIMS.minibus).slice(1)], cam: [[4.1, 1.6, 4.2], [3.5, 1.9, -1.9], [0.7, 1.2, 0.8]] }),
   C: { porte: [[3.85, 1.17], [3.85, 3.09], [2.5, 3.09], [2.5, 1.17]], x: 0.9, large: 1.2, assise: [0.6, 1.72, 2.95], sol: 1.2, vitre: [[3.75, 2.15], [3.75, 3.0], [2.6, 3.0], [2.6, 2.15]], cam: [[5.4, 1.9, 7.4], [4.9, 2.4, 0.4], [0.9, 1.7, 3.2]] },
@@ -107,19 +107,6 @@ function ouvrable(modele, pl, cote = 1) { // cote : 1 = conducteur (gauche), -1 
   fini.porte.position.set(-charniere.x, 0, -charniere.z); battant.add(fini.porte); modele.add(fini.caisse); ajoutes.push(fini.caisse)
   modele.add(battant); ajoutes.push(battant)
   return { battant, remettre() { for (const [o, m] of refaire) { o.material.dispose(); o.material = m } for (const o of ajoutes) o.removeFromParent() } }
-}
-
-/** Intérieur sombre de la carrosserie, montré seulement quand la caméra est dans la cabine. */
-function interieur(modele, pl) {
-  modele.updateMatrixWorld(true)
-  const inv = modele.matrixWorld.clone().invert(), g = new THREE.Group(), [x, y, z] = pl.assise, zone = new THREE.Box3(new THREE.Vector3(-1.4, y - 0.4, z - 1.2), new THREE.Vector3(1.4, y + 1.4, z + 1.4))
-  modele.traverse((o) => {
-    if (!o.isMesh || o.isSkinnedMesh || o.material.transparent || o.material.side !== THREE.FrontSide) return
-    const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), b = new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(M)
-    if (!b.intersectsBox(zone) || b.max.x - b.min.x < 1.5) return // seulement les grands volumes : caisse, toit
-    const d = new THREE.Mesh(o.geometry, pl.vitre ? couper(doublure, M, { porte: pl.vitre, x: -9 }, false) : doublure); d.matrixAutoUpdate = false; d.matrix.copy(M); g.add(d)
-  })
-  g.visible = false; g.userData.fixe = true; modele.add(g); return g
 }
 
 /* ---------- Corps : positions assises calculées os par os, puis mélange ---------- */
@@ -324,22 +311,13 @@ export function monter(modele, place, nom, couleur = '#9c0f0f', passager = null)
     }
     for (const o of vitres) o.material.opacity = 0.62
     if (pl.moto) { const c = poserCasque(p, hote, couleur), geste = casqueAnime(p, hote, assis, c); c.visible = false; if (nom === 'Male_Adult_04') c.groupe.scale.setScalar(1.14) // coiffure haute
-      r.equipement = { duree: DUREE_CASQUE, maj: geste, set visible(v) { c.visible = v } } }
-    else { const c = ceinture(p, hote, assis); r.equipement = { duree: DUREE_CEINTURE, maj: c.maj, set visible(v) { c.visible = v } }; garniture = pl.sol ? interieur(modele, pl) : null }
+      r.equipement = { maj: geste, set visible(v) { c.visible = v } } }
+    else { const c = ceinture(p, hote, assis); r.equipement = { maj: c.maj, set visible(v) { c.visible = v } } }
   }
-  let garniture = null
   const r = { fini: false, dehors: false, pilote: p, duree: somme, passer() { if (!r.fini) installer() },
     /** Le passager descend : le même mouvement, joué à l'envers jusqu'à la portière refermée (`dehors`). */
     sortir() { r.equipement.visible = false; r.equipement.groupe.removeFromParent(); porte = pl.moto ? null : ouvrable(modele, pl, cote); r.fini = false; sens = -1; t = somme; fige ??= { pose: debout, pos: entree.clone().setY(1), cap: capPorte } },
-    /** Geste de la ceinture ou du casque, filmé de près. `t` en secondes. */
-    equiper(t, cam) {
-      modele.updateMatrixWorld(true); r.equipement.visible = true; r.equipement.maj(t); if (garniture) garniture.visible = true
-      for (const o of vitres) o.visible = false // pas de reflet du pare-brise entre la caméra et le conducteur
-      const k = doux(t / r.equipement.duree), [x0, y0, z0] = [siege.x, siege.y, siege.z]
-      const a = pl.moto ? [0.9 - 0.3 * k, 1.65, 1.5] : pl.oeil ?? [x0 - 0.86 + 0.06 * k, y0 + 0.68, z0 + 0.5], b = pl.moto ? [0, 1.42, 0] : pl.vise ?? [x0, y0 + 0.37, z0 + 0.06]
-      cam.position.copy(modele.localToWorld(V(a))); cam.lookAt(modele.localToWorld(V(b)))
-    },
-    finEquiper(mis) { if (!r.equipement) return; r.equipement.maj(99); r.equipement.visible = mis; if (garniture) garniture.visible = false; for (const o of vitres) o.visible = true },
+    finEquiper(mis) { if (!r.equipement) return; r.equipement.maj(99); r.equipement.visible = mis; },
     maj(dt, cam) {
       if (r.fini) return
       t += dt * sens; p.fige = t >= fins.grimpe

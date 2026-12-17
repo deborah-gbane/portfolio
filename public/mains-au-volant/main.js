@@ -1401,58 +1401,6 @@ function modeleChauffard(couleur = '#ffd400') {
 }
 
 /** Modèle 3D selon la catégorie du permis. Tous exposent userData.avant (roues qui braquent) et userData.feuxStop. */
-/* ---------- Vue intérieure (ceinture attachée) : poste de conduite, place passager, ceinture ----------
-   Repère : l'œil du conducteur, avant = +z. La cabine est centrée en x = -oeil[0]. Pas de moto : on y met un casque. */
-const POSTE = { B: { oeil: [0.36, 1.12, -0.42], larg: 1.5, capot: 1.6 }, C: { oeil: [0.55, 2.05, 2.75], larg: 2.2, capot: 0.5 }, D: { oeil: [0.7, 2.35, 4.4], larg: 2.4, capot: 0 } }
-function habitacle3d(cat, couleur) {
-  const { oeil, larg: W, capot } = POSTE[cat], d = oeil[0], s = Math.sign(d) // s : côté de la portière du conducteur
-  const g = new THREE.Group(); g.position.set(...oeil); g.visible = false
-  const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o })
-  const plastique = m('#2b2724'), cuir = m('#6b3a22', { roughness: 0.55 }), plafond = m('#d9d0c1'), chrome = m('#d6d8dc', { metalness: 0.8, roughness: 0.2 })
-  const boite = (sx, sy, sz, x, y, z, mat, rx = 0, rz = 0, parent = g) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); b.position.set(x, y, z); b.rotation.set(rx, 0, rz); parent.add(b); return b }
-  boite(W, 0.22, 0.5, -d, -0.37, 1.02, plastique) // tableau de bord
-  boite(W - 0.1, 0.02, 0.46, -d, -0.255, 1.02, m('#3a3430')) // dessus du tableau de bord
-  if (capot) boite(W, 0.05, capot, -d, -0.42, 1.27 + capot / 2, m(couleur, { roughness: 0.35, metalness: 0.15 })) // capot vu par le pare-brise
-  boite(W, 0.04, 1.7, -d, 0.27, -0.25, plafond) // plafond
-  for (const k of [-1, 1]) {
-    boite(0.07, 0.66, 0.08, -d + k * (W / 2 - 0.04), -0.02, 0.62, plastique, -0.6) // montants du pare-brise
-    boite(0.06, 0.42, 1.9, -d + k * W / 2, -0.5, -0.1, cuir) // portières
-    boite(0.1, 0.03, 1.9, -d + k * (W / 2 - 0.04), -0.29, -0.1, plastique) // rebord des vitres
-  }
-  boite(0.24, 0.07, 0.025, -d, 0.17, 0.5, plastique) // rétroviseur intérieur…
-  boite(0.21, 0.05, 0.004, -d, 0.17, 0.486, m('#a9bccb', { metalness: 0.9, roughness: 0.08 })) // …et son miroir
-  // Compteur : cadran lumineux, aiguille qui suit la vitesse
-  const compteur = new THREE.Group(); compteur.position.set(0, -0.19, 0.9); g.add(compteur)
-  const cadran = new THREE.Mesh(new THREE.CircleGeometry(0.065, 28), m('#151311', { emissive: '#ff8a3d', emissiveIntensity: 0.04 })); cadran.rotation.y = Math.PI; compteur.add(cadran)
-  const anneau = new THREE.Mesh(new THREE.RingGeometry(0.058, 0.066, 28), m('#f3e7d8', { emissive: '#ffb070', emissiveIntensity: 0.25 })); anneau.rotation.y = Math.PI; anneau.position.z = -0.002; compteur.add(anneau)
-  const aiguille = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.055, 0.003).translate(0, 0.026, 0), m('#ff4d1a', { emissive: '#ff4d1a', emissiveIntensity: 1 })); aiguille.position.z = -0.004; compteur.add(aiguille)
-  boite(0.36, 0.03, 0.14, 0, -0.11, 0.88, plastique) // visière au-dessus du compteur
-  // Volant : il tourne avec tes mains (userData.volant)
-  const volant = new THREE.Group(); volant.position.set(0, -0.4, 0.68); volant.rotation.x = 0.35; g.add(volant)
-  const roueVolant = new THREE.Group(); volant.add(roueVolant)
-  roueVolant.add(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.02, 10, 40), m('#1b1918', { roughness: 0.5 })))
-  for (const a of [Math.PI / 2, -Math.PI / 6, Math.PI + Math.PI / 6]) { const b = boite(0.17, 0.03, 0.02, Math.cos(a) * 0.09, Math.sin(a) * 0.09, 0, plastique, 0, a, roueVolant) }
-  roueVolant.add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 20).rotateX(Math.PI / 2), chrome)))
-  // Levier de vitesse, place passager, ceinture du conducteur
-  boite(0.03, 0.16, 0.03, -d, -0.5, 0.55, chrome); boite(0.06, 0.06, 0.06, -d, -0.41, 0.55, plastique)
-  boite(0.52, 0.12, 0.5, -2 * d, -0.62, 0.05, cuir); boite(0.52, 0.66, 0.12, -2 * d, -0.25, -0.25, cuir); boite(0.26, 0.17, 0.1, -2 * d, 0.2, -0.27, cuir)
-  const ceinture = new THREE.Group(); g.add(ceinture)
-  boite(0.055, 0.42, 0.008, s * 0.12, -0.24, 0.24, m('#26221f'), 0, s * 0.95, ceinture) // sangle de l'épaule vers la hanche
-  boite(0.05, 0.035, 0.012, -s * 0.06, -0.33, 0.25, chrome, 0, s * 0.95, ceinture) // boucle
-  g.userData = { volant: roueVolant, aiguille, ceinture }
-  return g
-}
-
-/** Pendant le rendu de la vue d'un joueur en vue intérieure : on cache la carrosserie et on montre l'habitacle (pas les phares). */
-function vueDedans(j, dedans) {
-  if (!j.habitacle || j.regard !== 'interieur') return
-  for (const o of j.modele.children) {
-    if (o.isLight) continue
-    if (o === j.habitacle) o.visible = dedans
-    else if (dedans) { o.userData.vu = o.visible; o.visible = false } else o.visible = o.userData.vu ?? true
-  }
-}
-
 function vehicule3d(cat, couleur, type = 'concept') {
   if (cat === 'B') { const belle = voiture(type, couleur); if (belle) { scene.add(belle); return belle } return voitureClassique(couleur) }
   { const v = (cat === 'A' ? moto : cat === 'C' ? camion : autobus)(couleur); scene.add(v); return v }
@@ -1536,13 +1484,13 @@ function creerJoueur(num, couleur, decalage, touches, vue, deux) {
     modele: vehicule3d(categorie, num === 0 ? garage.couleur : couleur, garage.voiture), cam: new THREE.PerspectiveCamera(55, 1, 0.1, 1000),
     hud: creerHud(vue[0], vue[1], couleur, deux),
   }
-  // Le conducteur choisi au menu : il rejoint le véhicule à pied au départ (voir montee.js), puis reste au volant
+  // Le conducteur choisi au menu : déjà assis au volant quand la partie commence (voir montee.js)
   const ancien = j.modele.userData.corps && j.modele.userData.pilote; if (ancien) ancien.removeFromParent()
   j.modele.userData.casque = ancien ? null : j.modele.userData.casque
   rouler(j.modele, j.v.x, j.v.z, j.v.cap)
   j.montee = monter(j.modele, categorie === 'B' ? garage.voiture : categorie, pilote(), num === 0 ? garage.couleur : couleur)
-  j.regard = 'poursuite' // poursuite | cockpit (touche C) | interieur (2,5 s quand on attache la ceinture)
-  if (POSTE[categorie]) { j.habitacle = habitacle3d(categorie, num === 0 ? garage.couleur : couleur); j.habitacle.userData.fixe = true; j.modele.add(j.habitacle) } // fixe : la portière du passager ne l'emporte pas
+  j.montee?.passer()
+  j.regard = 'poursuite' // poursuite | cockpit (touche C) | passager (quelqu'un monte ou descend)
   if (meteo.nuit) { ajouterPhares(j.modele); for (const ch of [...j.chauffards, ...j.taxis, ...j.depasseurs]) ajouterLueur(ch.modele) }
   for (const d of j.depasseurs) d.modele.visible = false
   // Bouton FREIN à l'écran : on appuie (souris ou doigt) tant qu'on veut freiner.
@@ -1566,31 +1514,14 @@ const EQUIP = {
   casque: { on: '🪖 Casque<br><small>mis</small>', off: '⛑️ Casque<br><small>pas mis</small>', nom: 'casque', sans: 'SANS CASQUE', mettre: 'Mettez-le' },
 }
 const equip = () => EQUIP[veh.equipement]
-/** Gros plan sur le conducteur : textes cachés, et plus de lumière dans la cabine (l'œil s'habitue à l'ombre). */
-let lumiereAvant = null
-function grosPlan(on) {
-  document.body.classList.toggle('gros-plan', on); eclairer(on ? 2 : 0, true)
-}
-function eclairer(force, plafonnier) { // 0 : lumière normale
-  if (force && !lumiereAvant) {
-    lumiereAvant = [scene.environmentIntensity, ciel.intensity, ciel.color.getHex(), ciel.groundColor.getHex()]; scene.environmentIntensity *= force
-    if (plafonnier && meteo.nuit) { ciel.intensity *= 2.4; ciel.color.set('#ffe2b8'); ciel.groundColor.set('#8a7050') }
-  } else if (!force && lumiereAvant) { const [e, i, c, s] = lumiereAvant; scene.environmentIntensity = e; ciel.intensity = i; ciel.color.set(c); ciel.groundColor.set(s); lumiereAvant = null }
-}
 function basculerCeinture(j, valeur = !j.ceinture) {
   j.ceinture = valeur
   j.hud.ceinture.innerHTML = j.ceinture ? equip().on : equip().off
   j.hud.ceinture.classList.toggle('ok', j.ceinture)
   j.hud.ceinture.setAttribute('aria-pressed', j.ceinture)
   if (j.modele.userData.casque) j.modele.userData.casque.visible = j.ceinture // moto : le casque n'apparaît que s'il est mis
-  if (j.ceinture && j.montee?.fini && vitesse(j.v) < 4) { // à l'arrêt ou presque : on voit le conducteur attacher sa ceinture (ou mettre son casque)
-    if (j.regard !== 'equiper') { if (j.regard !== 'interieur') j.regardAvant = j.regard; j.regard = 'equiper'; j.tEquip = 0; grosPlan(true) }
-    return
-  }
-  if (j.montee?.fini) { j.montee.finEquiper(j.ceinture); if (j.regard === 'equiper') { grosPlan(false); j.regard = j.regardAvant } }
-  if (!j.habitacle) return
-  if (j.ceinture && j.regard !== 'interieur') { j.regardAvant = j.regard; j.regard = 'interieur'; j.resteInterieur = 2.5 } // un court instant dans la voiture pour voir la ceinture
-  else if (!j.ceinture && j.regard === 'interieur') j.regard = j.regardAvant
+  j.montee?.finEquiper(j.ceinture)
+  if (j.ceinture) declic()
 }
 const reglerRegulateur = (j, d) => { j.regulCible = Math.max(10, Math.min(130, j.regulCible + d)) }
 
@@ -1764,7 +1695,6 @@ function majPassagers(j, kmh, latJ, dt) {
     c.repos = performance.now() + 20000; j.repart = true; return
   }
   if (kmh > 15) j.repart = false // il faut avoir roulé avant de prendre quelqu'un d'autre
-  if (a) a.client.perso.g.visible = j.regard !== 'equiper' // pas d'épaule du passager devant le gros plan de la ceinture
   if (!a) { // personne à bord : le prochain arrêt où quelqu'un attend
     const p = arrets.filter((x) => x.client && !x.client.etat && !(x.client.repos > performance.now())).sort((x, y) => (devant(x.client.ou ?? x) + 5) % n - (devant(y.client.ou ?? y) + 5) % n)[0]; if (!p) { h.textContent = recompense.trim(); return }
     const c = p.client, ou = c.ou ?? p, proche = devant(ou) < 22 || devant(ou) > n - 5
@@ -2056,29 +1986,13 @@ function majJoueur(j, cv, dt) {
     if (q && d(q) < 14) { prochainCri = tempsJeu + 9 + Math.random() * 8; dire(q, unSur(CRIS)) }
   }
   const [ax, az] = avant(v)
-  // Les changements de vue se décident avant de placer la caméra : sinon une image est rendue depuis l'intérieur de la carrosserie
-  if (j.regard === 'equiper' && j.tEquip >= j.montee.equipement.duree) { grosPlan(false); j.montee.finEquiper(true); if (j.habitacle) { j.regard = 'interieur'; j.resteInterieur = 1.6 } else j.regard = j.regardAvant }
-  else if (j.regard === 'interieur' && (j.resteInterieur -= dt) <= 0) j.regard = j.regardAvant
   const coupe = j.regardVu !== j.regard; j.regardVu = j.regard
   if (j.regard === 'poursuite') {
     const [dc, hc] = modeCreneau ? [9, 7.5] : (categorie === 'B' && CAMERAS[garage.voiture]) || CAMERAS[categorie] // créneau : vue plus haute pour voir la place
-    j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), coupe ? 1 : Math.min(1, dt * 5)) // en sortant de l'habitacle on coupe, sans traverser les sièges
+    j.cam.position.lerp(V3(v.x - ax * dc, hc, v.z - az * dc), coupe ? 1 : Math.min(1, dt * 5)) // changement de vue : on coupe, sans traverser le décor
     j.cam.lookAt(V3(v.x + ax * 4, 1.2, v.z + az * 4))
     if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.4 }
-  } else if (j.regard === 'equiper') { // le geste, filmé de près, puis un court instant à la place du conducteur
-    const avantGeste = j.tEquip, duree = j.montee.equipement.duree; j.tEquip += dt
-    if (avantGeste < duree * 0.71 && j.tEquip >= duree * 0.71) declic()
-    j.montee.equiper(Math.min(j.tEquip, duree), j.cam)
   } else if (j.regard === 'passager') { // la caméra est placée par la montée du passager
-  } else if (j.regard === 'interieur') { // assis au volant : la caméra suit l'œil du conducteur
-    const h = j.habitacle
-    h.userData.volant.rotation.z = -c.volant * 1.6
-    h.userData.aiguille.rotation.z = 2.2 - Math.min(kmh, 160) / 160 * 4.4
-    h.userData.ceinture.visible = j.ceinture
-    j.modele.updateMatrixWorld()
-    h.localToWorld(j.cam.position.set(0, 0, 0))
-    j.cam.lookAt(h.localToWorld(new THREE.Vector3(0, -0.5, 10)))
-    if (j.secousse > 0) { j.secousse -= dt; j.cam.position.y += (Math.random() - 0.5) * 0.08 }
   } else {
     j.cam.position.copy(V3(v.x + ax * 0.2, 1.6, v.z + az * 0.2))
     j.cam.lookAt(V3(v.x + ax * 10, 1.3, v.z + az * 10))
@@ -2120,7 +2034,6 @@ function majJoueur(j, cv, dt) {
   for (const mat of j.modele.userData.feuxStop) mat.emissiveIntensity = freine ? 4 : 0.8
   h.freinBouton.classList.toggle('actif', freine)
   h.volantSvg.style.transform = `rotate(${c.volant * 120}deg)` // le volant tourne comme tes mains
-  h.volantSvg.style.visibility = ['interieur', 'equiper'].includes(j.regard) ? 'hidden' : '' // dedans : c'est le volant 3D qui tourne
   h.rapport.textContent = v.rapport
   h.kmh.textContent = `${kmh.toFixed(0)} km/h`
   h.volant.style.width = `${Math.abs(c.volant) * 100}%`
@@ -2492,7 +2405,7 @@ RECULER       à l’arrêt, garde ✋✋ ouvertes 1 s → « R », tu recules t
 REPARTIR      ✊ poing : retour en marche avant (« D »)
 RAPPORT       👍👍 2 pouces en haut = marche avant · 👎👎 2 pouces en bas = arrière (créneau)
 FREIN À MAIN  ✌️ 2 doigts (dérapage en course)
-CEINTURE      🤟 3 doigts levés ½ s (auto-école) : la vue passe dans la voiture, tu vois la ceinture
+CEINTURE      🤟 3 doigts levés ½ s (auto-école)
 NITRO         🤟 3 doigts (mode course)
 ASTUCES       mains bien éclairées, à 50 cm de la caméra ; garde le geste ½ s
 ${deux ? `2 JOUEURS : J1 à gauche de la caméra, J2 à droite
@@ -2653,7 +2566,7 @@ function lancer(nbJoueurs, salle, voie) {
   if (!autoEcole && !modeCreneau) for (const p of complet.panneaux) if (p.type === 'police') construirePolice(p.i) // course : la police est là, sans contrôle
   peuplerDessous()
   majPluieSon(meteo.pluie)
-  let consigne = null // messages de départ, affichés une fois le conducteur installé
+  let consigne = null // message de départ
   if (autoEcole) { consigne = () => message(`${veh.icone} Permis ${veh.lettre} (${veh.nom}) · ${niveau.icone} Niveau ${niveau.nom} : ${niveau.resume}\nRoute : ${circuit.paysage ? circuit.nom : decor.nom}. ${veh.conseil}\nRéussite : un tour avec au moins ${niveau.reussite}/${POINTS_PERMIS} points.`, 6000) }
   $('#accueil').remove()
   document.body.classList.toggle('deux', deux)
@@ -2670,18 +2583,10 @@ function lancer(nbJoueurs, salle, voie) {
     preparerCreneau(joueurs[0])
     consigne = () => message('🅿️ Créneau : gare-toi en marche arrière dans le cadre blanc, entre les deux voitures.\n' + (tactile ? 'Bouton « D / R »' : 'G') + ' = marche avant / arrière' + (tactile ? '' : ' (ou les deux pouces 👍 / 👎)') + '. Chaque contact coûte 2 points.', 7000)
   }
-  // Le conducteur monte dans le véhicule, puis la partie commence (à distance, tout le monde part en même temps : il est déjà assis)
-  const montant = () => joueurs.some((j) => j.montee && !j.montee.fini)
-  const finMontee = () => {
-    for (const j of joueurs) { j.montee?.passer(); j.debutTour = performance.now() }
-    if (document.body.classList.contains('en-montee')) autres.forEach((m, k) => { m.visible = vus[k] })
-    eclairer(0); document.body.classList.remove('en-montee'); $('#passer').hidden = true; consigne?.(); consigne = null
-    if (autoEcole) dire(MONITEUR, `Bonjour ${nomJoueur()} ! ${equip().mettre === 'Attachez-la' ? 'Attache ta ceinture' : 'Mets ton casque'}, et en route.`)
-    $('#aide').hidden = true; setTimeout(() => ($('#aide').hidden = joueurs.some((j) => vitesse(j.v) > 2.8)), 6500); setTimeout(() => ($('#aide').hidden = true), 14000) // après le message de départ, puis place au moniteur ; H pour la revoir
-  }
-  const autres = joueurs.flatMap((j) => [...j.chauffards, ...j.taxis, ...j.depasseurs].map((x) => x.modele)), vus = autres.map((m) => m.visible) // personne devant la caméra pendant la scène
-  if (salle || deux || !montant()) finMontee()
-  else { for (const m of autres) m.visible = false; document.body.classList.add('en-montee'); if (meteo.nuit) eclairer(2.5); $('#passer').hidden = false; $('#passer').onclick = finMontee }
+  for (const j of joueurs) j.debutTour = performance.now()
+  consigne?.()
+  if (autoEcole) dire(MONITEUR, `Bonjour ${nomJoueur()} ! ${equip().mettre === 'Attachez-la' ? 'Attache ta ceinture' : 'Mets ton casque'}, et en route.`)
+  $('#aide').hidden = true; setTimeout(() => ($('#aide').hidden = joueurs.some((j) => vitesse(j.v) > 2.8)), 6500); setTimeout(() => ($('#aide').hidden = true), 14000) // après le message de départ, puis place au moniteur ; H pour la revoir
   document.body.classList.toggle('avec-retro', retroActif && !deux)
   if (webcam) { if (vision.detecteur) pip.hidden = false; else demarrerVision(nbJoueurs) } // déjà ouverte par l'entraînement
   const majFantomes = salle && !deux ? lancerReseau(joueurs[0], salle) : null
@@ -2691,13 +2596,11 @@ function lancer(nbJoueurs, salle, voie) {
     appuyees.add(e.code)
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(e.code)) e.preventDefault()
     if (e.repeat) return
-    if (montant() && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); finMontee(); return }
-    if (montant() && !['Escape', 'KeyP'].includes(e.code)) return
     if (e.code === 'Escape' && replay) { fermerReplay(); return }
     if (e.code === 'Escape' && fenetreOuverte()) { fermerFenetre(); return }
     if (e.code === 'KeyM') { retroActif = !retroActif; document.body.classList.toggle('avec-retro', retroActif && !deux); return }
     if (e.code === 'KeyN' && modeCreneau) { const d = repere(creneau.c, -30, 3); Object.assign(joueurs[0].v, { x: d.x, z: d.z, cap: d.cap, vx: 0, vz: 0, rapport: 'D' }); Object.assign(creneau, { immobile: 0, debut: 0, fini: false }); joueurs[0].touchesCreneau = 0; message(''); return }
-    if (e.code === 'KeyC') joueurs.forEach((j) => { if (j.regard !== 'equiper') j.regard = j.regard === 'poursuite' ? 'cockpit' : 'poursuite' })
+    if (e.code === 'KeyC') joueurs.forEach((j) => { j.regard = j.regard === 'poursuite' ? 'cockpit' : 'poursuite' })
     else if (e.code === 'KeyK') modeVision = !modeVision
     else if (e.code === 'KeyP') basculerPause()
     else if (e.code === 'KeyO') pip.hidden = !pip.hidden || !vision.video
@@ -2759,10 +2662,7 @@ function lancer(nbJoueurs, salle, voie) {
     majClignotantsDecor(tempsJeu)
     if (!enPause) {
       const cmd = modeVision && vision.actif ? vision.commandes : joueurs.map(commandesVides)
-      const enMontee = joueurs.filter((j) => j.montee && !j.montee.fini)
-      for (const j of enMontee) j.montee.maj(dt, j.cam)
-      if (enMontee.length && enMontee.every((j) => j.montee.fini)) finMontee()
-      if (!montant()) joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
+      joueurs.forEach((j, k) => majJoueur(j, cmd[k] ?? commandesVides(), dt))
       majFantomes?.(dt)
       majPluie(dt, joueurs[0].cam.position.x, joueurs[0].cam.position.z)
       majRealisme(dt, joueurs[0].cam)
@@ -2786,7 +2686,7 @@ function lancer(nbJoueurs, salle, voie) {
       renderer.setScissorTest(false); renderer.setViewport(0, 0, L, H); renderer.render(scene, replay.cam)
       return
     }
-    if (!deux) { rendreCine(joueurs[0], L, H, dt); if (retroActif && !montant() && joueurs[0].regard !== 'equiper') dessinerRetro(joueurs[0], L, H); return }
+    if (!deux) { rendreCine(joueurs[0], L, H, dt); if (retroActif) dessinerRetro(joueurs[0], L, H); return }
     renderer.setScissorTest(true)
     for (const j of joueurs) {
       const x = j.vue[0] * L, w = j.vue[1] * L
@@ -2813,7 +2713,7 @@ function rendreScene(j) {
     if (Math.abs(camLocale.x) > l || camLocale.y > h || Math.abs(camLocale.z) > p) continue
     m.traverse((o) => { if (o.isMesh) { caches.push([o, 'material', o.material]); o.material = sansDessin } else if (o.isSprite) { caches.push([o, 'visible', o.visible]); o.visible = false } })
   }
-  vueDedans(j, true); renderer.render(scene, j.cam); vueDedans(j, false)
+  renderer.render(scene, j.cam)
   for (const [o, cle, avant] of caches) o[cle] = avant
 }
 /** Demi-largeur, hauteur et demi-longueur d'un véhicule, avec 1 m de marge (sans la lueur des phares ni le client du taxi, sur le côté). */
@@ -3102,7 +3002,7 @@ const majBoutonSon = () => { $('#bouton-son').textContent = son.actif ? '🔊' :
 $('#bouton-son').onclick = (e) => { demarrerSon(); basculerSon(); majBoutonSon(); e.currentTarget.blur() }
 majBoutonSon()
 
-/* Avant la première partie de chaque personne : son prénom, puis les gestes un par un (obligatoires), puis l'entraînement devant la caméra (TUTO). */
+/* ---------- Étapes de l'accueil : nom → voiture → route et ciel → partie → gestes → jeu. L'étape est dans l'adresse (#voiture) : le bouton retour du navigateur marche. ---------- */
 const CLE_GUIDE = 'mains-au-volant-guide' // prénom de la dernière personne qui a lu les gestes
 const GESTES_DEPART = [ // [titre, mains, texte mains, touches, texte clavier]
   ['Tourner', '✊✊', 'Tiens tes deux mains devant toi comme sur un volant. Penche-les à gauche ou à droite.', ['←', '→'], 'Les flèches gauche et droite tournent le volant.'],
@@ -3112,35 +3012,55 @@ const GESTES_DEPART = [ // [titre, mains, texte mains, touches, texte clavier]
   ['Reculer', '✋✋', 'À l’arrêt, garde les deux mains ouvertes 1 seconde. Ferme le poing pour repartir en avant.', ['↓'], 'À l’arrêt, garde la flèche du bas 1 seconde. La flèche du haut repart en avant.'],
   ['Mettre ta ceinture', '🤟', 'Lève 3 doigts une demi-seconde. Sans ceinture, la police te poursuit !', [tactile ? '🔓' : 'B'], tactile ? 'Touche le bouton orange à l’écran. Sans ceinture, la police te poursuit !' : 'Appuie sur B. Sans ceinture, la police te poursuit !'],
 ]
-function avantDepart(suite) {
-  const nom = () => $('#prenom').value.trim(), boite = $('#avant'), clavierSeul = !$('#webcam').checked
-  if (nom() && localStorage.getItem(CLE_GUIDE) === nom()) { suite(); return }
-  let k = 0, attente
-  const montrer = () => {
-    const [titre, mains, texte, touches, texteClavier] = GESTES_DEPART[k], dernier = k === GESTES_DEPART.length - 1, b = $('#avant-suivant')
-    $('#avant-pas').textContent = `${nom()}, voici comment conduire (${k + 1} sur ${GESTES_DEPART.length})`
-    $('#avant-geste').textContent = veh.equipement === 'casque' && dernier ? 'Mettre ton casque' : titre; $('#avant-texte').textContent = clavierSeul ? texteClavier : texte
-    $('#avant-mains').replaceChildren(...(clavierSeul ? touches : [...new Intl.Segmenter('fr').segment(mains)].map((x) => x.segment)).map((t) => Object.assign(document.createElement(clavierSeul ? 'kbd' : 'span'), { textContent: t })))
-    $('#avant-mains').classList.toggle('volant', !k && !clavierSeul)
-    $('#avant-points').innerHTML = GESTES_DEPART.map((_, q) => `<i${q <= k ? ' class="vu"' : ''}></i>`).join('')
-    $('#avant-retour').hidden = !k; b.textContent = dernier ? '▶ Démarrer' : 'J’ai compris'
-    b.disabled = true; clearTimeout(attente); attente = setTimeout(() => { b.disabled = false; b.focus() }, 1200) // le temps de lire
-    $('#avant-geste').focus()
-  }
-  const gestes = () => { $('#avant-nom').hidden = true; $('#avant-gestes').hidden = false; montrer() }
-  $('#avant-nom').onsubmit = (e) => {
-    e.preventDefault(); const n = $('#avant-prenom').value.trim(); if (!n) return
-    $('#prenom').value = n; $('#prenom').oninput(); gestes()
-  }
-  $('#avant-retour').onclick = () => { k--; montrer() }
-  $('#avant-suivant').onclick = () => {
-    if (++k < GESTES_DEPART.length) { montrer(); return }
-    localStorage.setItem(CLE_GUIDE, nom()); localStorage.removeItem(CLE_TUTO); boite.close(); suite() // nouvelle personne : elle essaie aussi chaque geste devant la caméra
-  }
-  $('#avant-nom').hidden = false; $('#avant-gestes').hidden = true; $('#avant-prenom').value = nom(); boite.onclose = () => clearTimeout(attente)
-  boite.showModal(); if (nom()) gestes(); else $('#avant-prenom').focus()
+const ETAPES = ['nom', 'voiture', 'route', 'partie', 'gestes']
+let etapeVue = '', geste = 0, attente, routeChoisie = circuit.id
+const prenom = () => $('#prenom').value.trim(), gestesConnus = () => localStorage.getItem(CLE_GUIDE) === prenom()
+function montrerEtape() {
+  if (jeuLance) { location.reload(); return } // retour du navigateur pendant la partie : on revient au menu
+  const voulue = location.hash.slice(1), e = prenom() && ETAPES.includes(voulue) ? voulue : 'nom', k = ETAPES.indexOf(e)
+  $('#accueil').dataset.etape = e
+  for (const x of ETAPES) $(`#e-${x}`).hidden = x !== e
+  ;[...$('#etapes').children].forEach((li, q) => { li.classList.toggle('vu', q <= k); if (q === k) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current') })
+  $('#retour').hidden = !k; $('#passer-gestes').hidden = true
+  clearTimeout(attente); $('#solo').disabled = false; $('#solo').textContent = 'Suivant'
+  if (e === 'gestes') { geste = 0; montrerGeste() }
+  if (etapeVue && etapeVue !== e) { $('#accueil').scrollTop = 0; $(e === 'nom' ? '#prenom' : `#e-${e} h2`).focus() }
+  etapeVue = e
 }
-$('#solo').onclick = () => avantDepart(() => demarrer(1))
+function montrerGeste() {
+  const [titre, mains, texte, touches, texteClavier] = GESTES_DEPART[geste], dernier = geste === GESTES_DEPART.length - 1, b = $('#solo'), clavierSeul = !$('#webcam').checked
+  $('#avant-pas').textContent = `${prenom()}, voici comment conduire (${geste + 1} sur ${GESTES_DEPART.length})`
+  $('#avant-geste').textContent = veh.equipement === 'casque' && dernier ? 'Mettre ton casque' : titre; $('#avant-texte').textContent = clavierSeul ? texteClavier : texte
+  $('#avant-mains').replaceChildren(...(clavierSeul ? touches : [...new Intl.Segmenter('fr').segment(mains)].map((x) => x.segment)).map((t) => Object.assign(document.createElement(clavierSeul ? 'kbd' : 'span'), { textContent: t })))
+  $('#avant-mains').classList.toggle('volant', !geste && !clavierSeul)
+  $('#avant-points').innerHTML = GESTES_DEPART.map((_, q) => `<i${q <= geste ? ' class="vu"' : ''}></i>`).join('')
+  const connus = gestesConnus() // déjà lus par cette personne : elle peut partir tout de suite
+  $('#passer-gestes').hidden = !connus || dernier; b.textContent = connus || dernier ? '▶ GO !' : 'J’ai compris'
+  clearTimeout(attente); b.disabled = !connus; if (!connus) attente = setTimeout(() => { b.disabled = false }, 1200) // le temps de lire
+}
+/** Le décor est construit au chargement : si la route a changé, on recharge la page en gardant tous les choix. */
+function allerEtape(e) {
+  if (routeChoisie === circuit.id) { location.hash = e; return }
+  localStorage.setItem(CLE_ROUTE, routeChoisie)
+  const mode = $('#mode-course').checked ? 'course' : $('#mode-creneau').checked ? 'creneau' : 'auto'
+  location.href = `${location.pathname}?${new URLSearchParams({ route: routeChoisie, mode, categorie, niveau: niveau.id, ...Object.fromEntries(choixGardes().map((c) => [c.id, c.value])), ...($('#webcam').checked ? {} : { clavier: 1 }) })}#${e}`
+}
+const choixGardes = () => [...document.querySelectorAll('#ambiance select, #reglages :is(input, select)')]
+$('#solo').onclick = () => {
+  const k = ETAPES.indexOf(etapeVue)
+  if (!prenom()) { $('#nom-manque').textContent = 'Écris ton prénom pour continuer.'; $('#prenom').focus(); return }
+  if (etapeVue !== 'gestes') { allerEtape(ETAPES[k + 1]); return }
+  if (!gestesConnus()) {
+    if (geste < GESTES_DEPART.length - 1) { geste++; montrerGeste(); $('#avant-geste').focus(); return }
+    localStorage.setItem(CLE_GUIDE, prenom()); localStorage.removeItem(CLE_TUTO) // nouvelle personne : elle essaie aussi chaque geste devant la caméra
+  }
+  demarrer(1)
+}
+$('#passer-gestes').onclick = () => { geste++; montrerGeste(); $('#avant-geste').focus() }
+$('#retour').onclick = () => { if (etapeVue === 'gestes' && geste) { geste--; montrerGeste(); $('#avant-geste').focus() } else allerEtape(ETAPES[ETAPES.indexOf(etapeVue) - 1]) }
+$('#prenom').onkeydown = (e) => e.key === 'Enter' && $('#solo').click()
+$('#webcam').onchange = montrerGeste
+addEventListener('hashchange', montrerEtape)
 $('#creer-salle').onclick = () => ouvrirSalon(nouveauCode())
 $('#distance').onclick = () => { if (nettoyerCode($('#salle').value)) ouvrirSalon($('#salle').value); else $('#salle').focus() }
 $('#salle').onkeydown = (e) => e.key === 'Enter' && $('#distance').click()
@@ -3155,13 +3075,10 @@ if (params.get('mode') === 'creneau') $('#mode-creneau').checked = true
 if (VEHICULES[params.get('categorie')]) { categorie = params.get('categorie'); veh = VEHICULES[categorie] }
 const niveauParam = NIVEAUX.find((nv) => nv.id === params.get('niveau'))
 niveau = niveauParam ?? NIVEAUX[niveauDebloque()]
-/** Choix de la route : le décor est construit au chargement, donc on recharge la page en gardant les autres choix. */
-$('#routes').innerHTML = CIRCUITS.map((c) => `<button type="button" data-v="${c.id}" aria-pressed="${c === circuit}"><img src="./realiste/accueil/route-${c.id}.webp" alt="" width="384" height="212" loading="lazy"><b>${c.nom}</b><small>${c.resume}</small></button>`).join('')
+$('#routes').innerHTML = CIRCUITS.map((c) => `<button type="button" data-v="${c.id}" aria-pressed="${c === circuit}"><img src="./realiste/accueil/route-${c.id}.webp" alt="" width="384" height="212"><b>${c.nom}</b><small>${c.resume}</small></button>`).join('')
 $('#routes').querySelectorAll('button').forEach((b) => (b.onclick = () => {
-  if (b.dataset.v === circuit.id) return
-  localStorage.setItem(CLE_ROUTE, b.dataset.v)
-  const mode = $('#mode-course').checked ? 'course' : $('#mode-creneau').checked ? 'creneau' : 'auto'
-  location.href = `${location.pathname}?${new URLSearchParams({ route: b.dataset.v, mode, categorie, ...($('#webcam').checked ? {} : { clavier: 1 }) })}#routes`
+  routeChoisie = b.dataset.v
+  for (const x of $('#routes').children) x.setAttribute('aria-pressed', x === b)
 }))
 function afficherCategories() {
   const permis = lirePermis()
@@ -3214,6 +3131,7 @@ async function preparerApercu() {
     apercu.t += dt; apercu.perso?.mixer.update(dt)
     const [d, h, vise, z] = { A: [4.6, 1.5, 0.85, 0], C: [15, 3, 1.9, 0.6], D: [17, 3.2, 1.6, 0.6] }[categorie] ?? [garage.voiture === 'minibus' ? 8.4 : 7.4, 1.9, garage.voiture === 'minibus' ? 1.05 : 0.8, 0], a = 0.75 + 0.45 * Math.sin(apercu.t * 0.35)
     apercu.cam.position.set(Math.sin(a) * d, h, Math.cos(a) * d + z); apercu.cam.lookAt(0.3, vise, z)
+    if (!c.canvas.offsetParent) return // une autre étape est affichée
     renderer.setSize(960, 480, false); renderer.render(s, apercu.cam); c.drawImage(renderer.domElement, 0, 0, 960, 480)
   }
   requestAnimationFrame(image)
@@ -3252,6 +3170,7 @@ $('#nb-taxis').oninput = () => { $('#nb-taxis-val').textContent = $('#nb-taxis')
 $('#nb-chauffards').oninput = () => { $('#nb-chauffards-val').textContent = $('#nb-chauffards').value }
 $('#nb-obstacles').oninput = () => { $('#nb-obstacles-val').textContent = $('#nb-obstacles').value }
 reglagesDuNiveau()
+for (const c of choixGardes()) if (params.has(c.id)) { c.value = params.get(c.id); c.oninput?.() } // après un changement de route
 
 /* ---------- Leçon « Code de la route » : chaque panneau du jeu, ce qu'il veut dire, ce que coûte la faute ---------- */
 const LECONS = [
@@ -3407,7 +3326,8 @@ function afficherProgression() {
 afficherProgression()
 
 $('#prenom').value = localStorage.getItem('mains-au-volant-prenom') || ''
-$('#prenom').oninput = () => localStorage.setItem('mains-au-volant-prenom', $('#prenom').value.trim())
+$('#prenom').oninput = () => { localStorage.setItem('mains-au-volant-prenom', prenom()); $('#nom-manque').textContent = '' }
+montrerEtape()
 $('#ouvrir-permis').onclick = async () => { $('#permis').hidden = false; await dessinerPermis($('#carte-permis')); $('#fermer-permis').focus() }
 $('#fermer-permis').onclick = () => { $('#permis').hidden = true; $('#ouvrir-permis').focus() }
 $('#permis').onkeydown = (e) => e.key === 'Escape' && $('#fermer-permis').click()

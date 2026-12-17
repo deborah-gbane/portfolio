@@ -11,26 +11,26 @@
   </script>
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js",
-      "./logique.js": "./logique.js?v=41e6a5ad",
-      "./sons.js": "./sons.js?v=41e6a5ad",
-      "./bilan.js": "./bilan.js?v=41e6a5ad",
-      "./quiz.js": "./quiz.js?v=41e6a5ad",
-      "./montee.js": "./montee.js?v=41e6a5ad",
-      "./realisme.js": "./realisme.js?v=41e6a5ad",
-      "./vehicules.js": "./vehicules.js?v=41e6a5ad",
-      "./reseau.js": "./reseau.js?v=41e6a5ad" } }
+      "./logique.js": "./logique.js?v=11b69a23",
+      "./sons.js": "./sons.js?v=11b69a23",
+      "./bilan.js": "./bilan.js?v=11b69a23",
+      "./quiz.js": "./quiz.js?v=11b69a23",
+      "./montee.js": "./montee.js?v=11b69a23",
+      "./realisme.js": "./realisme.js?v=11b69a23",
+      "./vehicules.js": "./vehicules.js?v=11b69a23",
+      "./reseau.js": "./reseau.js?v=11b69a23" } }
   </script>
   <!-- ?v= : numéro changé par ../publier.sh, pour que le navigateur ne mélange jamais anciens et nouveaux fichiers -->
   <link rel="modulepreload" href="./vendor/three.module.js" />
-  <link rel="modulepreload" href="./main.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./logique.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./sons.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./bilan.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./quiz.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./montee.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./realisme.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./vehicules.js?v=41e6a5ad" />
-  <link rel="modulepreload" href="./reseau.js?v=41e6a5ad" />
+  <link rel="modulepreload" href="./main.js?v=11b69a23" />
+  <link rel="modulepreload" href="./logique.js?v=11b69a23" />
+  <link rel="modulepreload" href="./sons.js?v=11b69a23" />
+  <link rel="modulepreload" href="./bilan.js?v=11b69a23" />
+  <link rel="modulepreload" href="./quiz.js?v=11b69a23" />
+  <link rel="modulepreload" href="./montee.js?v=11b69a23" />
+  <link rel="modulepreload" href="./realisme.js?v=11b69a23" />
+  <link rel="modulepreload" href="./vehicules.js?v=11b69a23" />
+  <link rel="modulepreload" href="./reseau.js?v=11b69a23" />
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #87ceeb; font-family: system-ui, sans-serif; color: #fff; }
@@ -101,10 +101,6 @@
     .hud .progres-examen { position: absolute; left: 12px; top: 58px; width: min(420px, 45%); font-size: 13px; }
     .hud .progres-examen:has(.etiquette:empty) { display: none; }
     .hud .frein-btn.actif { background: #ff2a2a; box-shadow: 0 0 18px #ff2a2a; }
-    #passer { position: absolute; right: 24px; bottom: 24px; z-index: 3; font-size: 18px; font-weight: 700; padding: 10px 20px; border-radius: 12px; border: 2px solid #fff; background: #000a; color: #fff; cursor: pointer; }
-    #passer[hidden] { display: none; }
-    body.en-montee #huds, body.en-montee #retro, body.en-montee #aide, body.en-montee #bouton-pause { display: none !important; }
-    body.gros-plan .hud > :not(.frein-btn, .ceinture), body.gros-plan #retro, body.gros-plan #aide, body.gros-plan #message { visibility: hidden !important; }
     #code, #gestes { position: absolute; inset: 0; background: #000a; display: grid; place-items: center; z-index: 5; }
     #code[hidden], #gestes[hidden], #permis[hidden], #salon[hidden] { display: none; }
     /* Rétroviseur, clignotants, après l'examen, replay, son */
@@ -225,7 +221,7 @@
     body.tactile .hud .nitro { right: 10px; bottom: 208px; width: 104px; } body.tactile:has(#touche-nitro[hidden]) .hud .nitro, body.tactile .hud .progres-examen { display: none; }
     body.tactile .hud .cligno, body.tactile #dialogue { bottom: 278px; } body.tactile #dialogue { width: max-content; max-width: 92vw; font-size: 16px; }
     body.tactile #message { width: max-content; max-width: 92vw; font-size: 16px; }
-    body.tactile #apres-examen { z-index: 5; width: 94vw; } body:is(.en-montee, .en-replay) #touches { display: none; }
+    body.tactile #apres-examen { z-index: 5; width: 94vw; } body.en-replay #touches { display: none; }
     @media (orientation: landscape) and (max-height: 560px) {
       body.tactile .hud .vitesse { left: 50%; transform: translateX(-50%); bottom: 12px; white-space: nowrap; }
       body.tactile .hud .ceinture, #touches .petite { bottom: 138px; } body.tactile .hud .nitro { bottom: 200px; }
@@ -233,47 +229,60 @@
       body.tactile .hud .conseil { top: 8px; max-width: 46vw; } body.tactile .hud .alerte { top: 76px; max-width: 46vw; } body.tactile .hud .course { max-width: 24vw; }
     }
     /* ---------- Accueil ---------- */
-    #accueil, #avant { --encre: #0c2a30; --carte: #0f3f4ae6; --trait: #ffffff30; --clair: #fff; --doux: #cbe4e4; --vif: #8fe08a; --ligne: #ffd23f; }
+    #accueil { --encre: #0c2a30; --carte: #0f3f4ae6; --trait: #ffffff30; --clair: #fff; --doux: #cbe4e4; --vif: #8fe08a; --ligne: #ffd23f; }
     #accueil { position: absolute; inset: 0; overflow: auto; color: var(--clair); background: linear-gradient(#5aa9d6, #2f7a3a); }
     #accueil > * { max-width: 1240px; margin-inline: auto; padding-inline: clamp(14px, 3vw, 32px); }
-    #accueil h1 { font-size: clamp(52px, 8.5vw, 116px); line-height: .88; letter-spacing: -.045em; font-weight: 900; margin: 6px 0 0; padding-bottom: 22px; text-shadow: 0 3px 24px #0007;
+    #accueil h1 { font-size: clamp(52px, 8.5vw, 116px); line-height: .88; letter-spacing: -.045em; font-weight: 900; margin: 6px 0 14px; padding-bottom: 22px; white-space: nowrap; text-shadow: 0 3px 24px #0007;
       background: repeating-linear-gradient(90deg, var(--ligne) 0 44px, transparent 44px 72px) left bottom / min(332px, 100%) 7px no-repeat; }
     #accueil h2 { font-size: 22px; letter-spacing: -.015em; margin: 0 0 12px; }
     #accueil h3 { font-size: 14px; font-weight: 600; color: var(--doux); margin: 14px 0 6px; }
     #accueil small { font-size: 13px; font-weight: 400; color: var(--doux); }
-    .tete { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; align-items: end; padding-top: clamp(24px, 7vh, 72px); padding-bottom: 28px; }
+    #accueil [hidden] { display: none !important; }
+    #accueil { display: flex; flex-direction: column; }
+    #accueil > * { width: 100%; box-sizing: border-box; } #accueil > main { flex: 1 0 auto; padding-block: 6px 24px; }
+    #accueil main h2 { font-size: clamp(26px, 3.4vw, 38px); letter-spacing: -.025em; line-height: 1.1; margin: 0 0 16px; outline: 0; text-shadow: 0 1px 10px #0007; }
+    .tete { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; padding-block: 18px 12px; }
+    #accueil:not([data-etape=nom]) :is(.auteur, h1 br, .credits) { display: none; }
+    #accueil:not([data-etape=nom]) h1 { font-size: 24px; line-height: 1.2; letter-spacing: -.02em; margin: 0; padding: 0; background: none; }
+    #etapes { display: flex; gap: 8px; list-style: none; margin-block: 0 18px; counter-reset: e; }
+    #etapes li { counter-increment: e; flex: 1; padding-top: 8px; border-top: 5px solid #ffffff40; font-size: 15px; font-weight: 600; } #etapes li::before { content: counter(e) ". "; }
+    #etapes li.vu { border-color: var(--ligne); } #etapes li[aria-current] { font-weight: 800; }
+    #e-nom { max-width: 560px; } #e-nom .accroche { margin: 0 0 30px; }
+    #accueil #prenom { font-size: 24px; width: 100%; box-sizing: border-box; padding: 14px 16px; border-width: 2px; } #nom-manque { min-height: 1.5em; margin: 8px 0 0; font-weight: 700; color: #ffe27a; }
+    #e-gestes { width: min(560px, 100%); box-sizing: border-box; margin-inline: auto; text-align: center; font-size: 19px; line-height: 1.45; background: var(--carte); border: 1px solid var(--trait); border-radius: 20px; padding: 24px; }
+    #e-partie { max-width: 900px; } #e-partie .options { display: grid; gap: 10px; margin-top: 18px; } #e-partie details { background: var(--carte); border: 1px solid var(--trait); border-radius: 12px; padding: 12px 16px; } #e-partie summary { font-size: 16px; }
     .auteur { margin: 0; font-size: 16px; text-shadow: 0 1px 6px #000a; }
     .accroche { max-width: 46ch; font-size: 18px; line-height: 1.45; margin: 16px 0 0; text-shadow: 0 1px 8px #000c; }
     #accueil button { font: inherit; color: var(--clair); cursor: pointer; background: #ffffff14; border: 1.5px solid var(--trait); border-radius: 10px; padding: 9px 14px; font-size: 15px; font-weight: 600; transition: background .15s, border-color .15s; }
     #accueil button:hover, #modes label:hover { background: #ffffff26; border-color: #ffffff66; }
-    #accueil :is(button, input, select, summary, a):focus-visible, #modes label:has(:focus-visible), #avant :is(button, input):focus-visible { outline: 3px solid var(--ligne); outline-offset: 2px; }
-    .outils { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-    #accueil .outils button { background: #0f3f4ae0; }
-    .colonnes { display: grid; grid-template-columns: 1.08fr 1fr; gap: 18px; align-items: start; }
-    .pile { display: grid; gap: 18px; }
+    #accueil :is(button, input, select, summary, a):focus-visible, #modes label:has(:focus-visible) { outline: 3px solid var(--ligne); outline-offset: 2px; }
+    .outils { position: relative; flex: none; } .outils summary { font-size: 15px; background: #0f3f4ae0; border: 1.5px solid var(--trait); border-radius: 10px; padding: 9px 14px; }
+    .outils nav { position: absolute; right: 0; z-index: 2; margin-top: 8px; width: min(300px, 88vw); box-sizing: border-box; display: grid; gap: 6px; padding: 12px; background: #0f3f4a; border: 1px solid var(--trait); border-radius: 14px; box-shadow: 0 14px 34px #0008; } .outils button { text-align: left; }
     .carte { background: var(--carte); border: 1px solid var(--trait); border-radius: 16px; padding: 18px; min-width: 0; }
-    #garage #apercu { display: block; width: calc(100% + 36px); margin: 0 -18px 14px; aspect-ratio: 2; background: #1b5967; }
+    #garage { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: center; } #garage > * { min-width: 0; }
+    #garage #apercu { display: block; width: 100%; aspect-ratio: 2; object-fit: cover; border-radius: 10px; background: #1b5967; }
     .choix { display: flex; flex-wrap: wrap; gap: 8px; }
     #categories { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     #categories .categorie { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; }
     #categories .lettre { font-size: 22px; font-weight: 900; line-height: 1.1; }
-    #accueil :is(#garage, #routes, #niveaux) button:is([aria-pressed=true], .choisi), #modes label:has(:checked) { background: #8fe08a38; border-color: var(--vif); box-shadow: inset 0 0 0 1px var(--vif); }
+    #accueil :is(#routes, #niveaux) button, #modes label { background: var(--carte); }
+    #accueil :is(#garage, #routes, #niveaux) button:is([aria-pressed=true], .choisi), #modes label:has(:checked) { background: #2c6b5c; border-color: var(--vif); box-shadow: inset 0 0 0 1px var(--vif); }
     #garage #couleurs button { width: 38px; height: 38px; padding: 0; border-radius: 50%; border: 2px solid #fff6; }
     #garage #couleurs button[aria-pressed=true] { border-color: var(--encre); box-shadow: 0 0 0 3px var(--vif); }
     #pilotes { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
     #garage #pilotes button { padding: 4px 4px 6px; display: grid; gap: 4px; justify-items: center; font-size: 14px; }
     #pilotes img { width: 100%; height: auto; border-radius: 7px; display: block; }
     #modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    #modes label { position: relative; display: grid; gap: 2px; align-content: start; padding: 12px; border: 1.5px solid var(--trait); border-radius: 10px; background: #ffffff14; cursor: pointer; font-size: 16px; }
+    #modes label { position: relative; display: grid; gap: 2px; align-content: start; padding: 12px; border: 1.5px solid var(--trait); border-radius: 10px; cursor: pointer; font-size: 16px; }
     #modes input { position: absolute; opacity: 0; }
     #niveaux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     #niveaux[hidden] { display: none; }
     #niveaux .niveau { text-align: left; display: grid; gap: 3px; align-content: start; }
-    #routes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    #routes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
     #accueil #routes button { display: grid; gap: 1px; padding: 0 0 9px; overflow: hidden; text-align: left; align-content: start; }
     #routes img { width: 100%; height: auto; aspect-ratio: 384 / 212; object-fit: cover; display: block; margin-bottom: 7px; }
     #routes :is(b, small) { padding-inline: 10px; }
-    #ambiance { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; } #ambiance h2 { grid-column: 1 / -1; }
+    #ambiance { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; max-width: 620px; font-weight: 700; }
     #accueil :is(#ambiance, #reglages) label { display: block; font-size: 15px; } #reglages label { margin-top: 14px; }
     #accueil select { display: block; width: 100%; margin-top: 5px; }
     #accueil :is(select, input:not([type=range], [type=checkbox], [type=radio])) { font: inherit; font-size: 16px; color: var(--clair); background: #0b303a; border: 1.5px solid #ffffff4d; border-radius: 9px; padding: 8px 10px; }
@@ -282,32 +291,27 @@
     summary { font-size: 18px; font-weight: 700; cursor: pointer; }
     #distance-bloc { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; font-size: 15px; line-height: 1.45; } #distance-bloc p { margin: 0; }
     #accueil #salle { width: 6em; text-transform: uppercase; }
-    #progression { border-top: 1px solid var(--trait); margin-top: 18px; padding-top: 14px; }
+    #progression { border-top: 1px solid var(--trait); margin-top: 6px; padding-top: 12px; }
     #progression .ligne { display: flex; justify-content: space-between; font-size: 15px; } #progression .ligne span { font-weight: 700; color: var(--ligne); }
     #progression .cat-ligne { display: grid; grid-template-columns: 54px 1fr 34px; gap: 8px; align-items: center; font-size: 14px; }
     .credits { font-size: 12px; color: var(--doux); padding-block: 20px; } .credits a { color: inherit; }
-    #accueil > .depart { position: sticky; bottom: 0; z-index: 1; max-width: none; display: flex; gap: 12px 24px; align-items: center; justify-content: center; padding-block: 12px; background: #0c2f38f2; border-top: 1px solid var(--trait); font-size: 16px; }
-    .depart .qui input { width: 10em; margin-left: 8px; } .cam input { accent-color: var(--vif); width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
-    #accueil #solo, #avant button { font: inherit; background: #fff; border: 0; color: var(--encre); font-weight: 800; border-radius: 12px; cursor: pointer; }
-    #accueil #solo { font-size: 24px; padding: 13px 48px; } #accueil #solo:hover, #avant button:hover { background: #d9f2dc; }
-    #avant { width: min(520px, 94vw); border: 1px solid var(--trait); border-radius: 20px; padding: 28px; background: #0f3f4a; color: var(--clair); text-align: center; font-size: 18px; line-height: 1.45; }
-    #avant::backdrop { background: #06191ed9; }
-    #avant h2 { font-size: 30px; letter-spacing: -.02em; line-height: 1.1; margin: 0 0 8px; outline: 0; } #avant p { margin: 0 0 18px; }
-    #avant input { font: inherit; font-size: 24px; text-align: center; width: 100%; box-sizing: border-box; padding: 12px; border-radius: 12px; border: 2px solid #ffffff4d; background: #0b303a; color: inherit; margin-bottom: 14px; }
-    #avant button { font-size: 19px; padding: 13px 24px; flex: 1; } #avant form button { width: 100%; }
-    #avant button.discret { background: #ffffff1f; color: var(--clair); flex: 0 1 auto; } #avant button:disabled { opacity: .45; cursor: default; }
-    #avant .pas { color: var(--doux); font-size: 15px; margin-bottom: 4px; }
-    #avant .mains { font-size: 84px; line-height: 1; min-height: 104px; display: flex; justify-content: center; align-items: center; gap: 26px; margin: 8px 0 12px; }
-    #avant .mains.volant { margin: 34px 0 30px; animation: tourner 2s ease-in-out infinite; }
-    #avant .mains kbd { font: 800 40px/1 system-ui, sans-serif; background: var(--clair); color: var(--encre); border-radius: 12px; padding: 16px 20px; box-shadow: 0 5px 0 #86b5b0; }
-    #avant #avant-texte { min-height: 4.4em; }
-    #avant .points { display: flex; justify-content: center; gap: 7px; margin-bottom: 18px; } #avant .points i { width: 28px; height: 5px; border-radius: 2px; background: #ffffff33; } #avant .points i.vu { background: var(--ligne); }
-    #avant .suite { display: flex; gap: 10px; }
+    #accueil > .depart { position: sticky; bottom: 0; z-index: 1; max-width: none; display: flex; gap: 12px; align-items: center; justify-content: center; padding-block: 12px max(12px, env(safe-area-inset-bottom)); background: #0c2f38f2; border-top: 1px solid var(--trait); }
+    #etat-chargement { position: absolute; bottom: 100%; left: 0; right: 0; margin: 0; padding: 4px 12px; text-align: center; font-size: 14px; background: #0c2f38d0; }
+    #accueil .depart button { font-size: 18px; padding: 14px 24px; } #accueil button:disabled { opacity: .5; cursor: default; }
+    #accueil #solo { background: #fff; border: 0; color: var(--encre); font-weight: 800; border-radius: 12px; font-size: 22px; padding: 14px 48px; } #accueil #solo:hover { background: #d9f2dc; }
+    .cam { display: block; font-size: 16px; } .cam input { accent-color: var(--vif); width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
+    #e-gestes p { margin: 0 0 14px; } #e-gestes .pas { color: var(--doux); font-size: 16px; } #accueil #e-gestes h2 { margin-bottom: 8px; }
+    .mains { font-size: 84px; line-height: 1; min-height: 104px; display: flex; justify-content: center; align-items: center; gap: 26px; margin: 8px 0 12px; }
+    .mains.volant { margin: 34px 0 30px; animation: tourner 2s ease-in-out infinite; }
+    .mains kbd { font: 800 40px/1 system-ui, sans-serif; background: var(--clair); color: var(--encre); border-radius: 12px; padding: 16px 20px; box-shadow: 0 5px 0 #86b5b0; }
+    #avant-texte { min-height: 4.4em; }
+    .points { display: flex; justify-content: center; gap: 7px; margin-bottom: 18px; } .points i { width: 28px; height: 5px; border-radius: 2px; background: #ffffff33; } .points i.vu { background: var(--ligne); }
     body:has(#tuto:not([hidden])) #aide { display: none !important; } /* l'entraînement d'abord */
     @keyframes tourner { 0%, 100% { rotate: -24deg; } 50% { rotate: 24deg; } }
-    @media (max-width: 900px) { .tete, .colonnes { grid-template-columns: 1fr; } .outils { justify-content: flex-start; } }
-    @media (max-width: 620px) { #accueil > .depart { flex-wrap: wrap; gap: 8px 12px; font-size: 13px; justify-content: space-between; } .depart .qui input { width: 5.6em; margin-left: 5px; } #accueil #solo { width: 100%; padding: 12px; } #modes { grid-template-columns: 1fr; } #ambiance { grid-template-columns: 1fr; gap: 10px; } }
-    @media (prefers-reduced-motion: reduce) { #avant .mains.volant { animation: none; } }
+    @media (max-width: 900px) { #garage { grid-template-columns: 1fr; } }
+    @media (max-width: 620px) { #modes { grid-template-columns: 1fr; } #modes label { padding: 9px 12px; } #niveaux { grid-template-columns: 1fr; } #routes { grid-template-columns: 1fr 1fr; } #categories { grid-template-columns: 1fr 1fr; }
+      #etapes li:not([aria-current]) { font-size: 0; } #etapes li[aria-current] { flex: 2.2; } #accueil .depart button { padding: 14px 16px; } #accueil #solo { flex: 1; padding-inline: 12px; } #garage #apercu { aspect-ratio: 1.6; } }
+    @media (prefers-reduced-motion: reduce) { .mains.volant { animation: none; } }
   </style>
 </head>
 <body>
@@ -351,7 +355,6 @@
     <div class="boite"><div class="entete"><h2 id="fenetre-titre"></h2><button id="fermer-fenetre" type="button">✕ Fermer</button></div>
       <div id="fenetre-corps"></div></div>
   </div>
-  <button id="passer" type="button" hidden>Passer ⏭</button>
   <button id="bouton-pause" type="button" hidden>⏸ Pause</button>
   <div id="pause" hidden>
     <div class="boite"><h2>⏸ Pause</h2><p>Le jeu est arrêté.</p>
@@ -379,7 +382,7 @@
       <h3>Autres</h3>
       <table>
         <tr><th>Frein à main</th><td>✌️ 2 doigts (déraper en mode course)</td></tr>
-        <tr><th>Ceinture / casque</th><td>🤟 3 doigts levés ½ seconde (auto-école) : la vue passe dans la voiture, tu vois la ceinture attachée</td></tr>
+        <tr><th>Ceinture / casque</th><td>🤟 3 doigts levés ½ seconde (auto-école)</td></tr>
         <tr><th>Nitro</th><td>🤟 3 doigts (mode course)</td></tr>
       </table>
       <h3>À deux joueurs</h3>
@@ -418,62 +421,65 @@
     </div>
   </div>
 
-  <div id="accueil">
+  <!-- Accueil en 5 étapes, une seule visible à la fois (voir « Étapes de l'accueil » dans main.js) -->
+  <div id="accueil" data-etape="nom">
     <header class="tete">
       <div>
         <p class="auteur">Un jeu créé par <strong>Aïcha Déborah Gbane</strong></p>
-        <h1>Mains<br>au Volant</h1>
-        <p class="accroche">Conduis avec tes mains devant la webcam. Deux mains comme un volant, le poing pour accélérer, les mains ouvertes pour freiner.</p>
+        <h1>Mains<br> au Volant</h1>
       </div>
-      <nav class="outils" aria-label="Apprendre et suivre ses progrès">
-        <button id="ouvrir-gestes" type="button">✋ Guide des gestes</button>
-        <button id="ouvrir-code" type="button">📖 Code de la route</button>
-        <button id="ouvrir-quiz" type="button">🧠 Quiz</button>
-        <button id="ouvrir-permis" type="button">🪪 Mon permis</button>
-        <button id="ouvrir-bilan" type="button">📊 Tableau de bord</button>
-        <button id="ouvrir-classement" type="button">🏆 Classement</button>
-        <button id="ouvrir-entrainement" type="button">🤖 Entraîner mes gestes</button>
-      </nav>
+      <details class="outils">
+        <summary>Mon espace</summary>
+        <nav aria-label="Apprendre et suivre ses progrès">
+          <button id="ouvrir-gestes" type="button">✋ Guide des gestes</button>
+          <button id="ouvrir-code" type="button">📖 Code de la route</button>
+          <button id="ouvrir-quiz" type="button">🧠 Quiz</button>
+          <button id="ouvrir-permis" type="button">🪪 Mon permis</button>
+          <button id="ouvrir-bilan" type="button">📊 Tableau de bord</button>
+          <button id="ouvrir-classement" type="button">🏆 Classement</button>
+          <button id="ouvrir-entrainement" type="button">🤖 Entraîner mes gestes</button>
+          <div id="progression"></div>
+        </nav>
+      </details>
     </header>
-    <div class="colonnes">
-      <section class="carte" id="garage" aria-labelledby="t-garage">
-        <h2 id="t-garage">Ton véhicule</h2>
-        <p id="etat-chargement" role="status">⏳ Chargement du jeu… (quelques secondes, plus si la connexion est lente)</p>
-        <script>
-          // Si le jeu ne démarre pas (connexion coupée, fichier manquant), on le dit au lieu de laisser un menu vide
-          {
-            const etat = document.querySelector('#etat-chargement')
-            const echec = () => { if (etat.isConnected) etat.innerHTML = location.protocol === 'file:' ? '⚠ Ouvre le jeu depuis son adresse internet, pas en double-cliquant sur le fichier.' : '⚠ Le jeu n’a pas pu démarrer. <button type="button" onclick="location.reload()">Recharger</button>' }
-            addEventListener('error', (e) => { if (!e.target.tagName || (e.target.tagName === 'SCRIPT')) echec() }, true)
-          }
-        </script>
-        <canvas id="apercu" width="960" height="480" aria-label="Aperçu du véhicule et du conducteur choisis"></canvas>
-        <div id="categories" role="group" aria-label="Catégorie du permis"></div>
-        <div id="bloc-voitures"><h3>Voiture</h3><div id="voitures" class="choix" role="group" aria-label="Voiture"></div></div>
-        <h3>Couleur</h3><div id="couleurs" class="choix" role="group" aria-label="Couleur"></div>
-        <h3>Conducteur</h3><div id="pilotes" class="choix" role="group" aria-label="Conducteur"></div>
-        <div id="progression"></div>
+    <ol id="etapes" aria-label="Étapes avant de jouer"><li>Nom</li><li>Voiture</li><li>Route</li><li>Partie</li><li>Gestes</li></ol>
+    <main>
+      <section id="e-nom" aria-labelledby="t-nom">
+        <p class="accroche">Conduis avec tes mains devant la webcam. Deux mains comme un volant, le poing pour accélérer, les mains ouvertes pour freiner.</p>
+        <h2 id="t-nom" tabindex="-1"><label for="prenom">Comment tu t'appelles ?</label></h2>
+        <input id="prenom" maxlength="20" autocomplete="given-name" placeholder="Ton prénom" aria-describedby="nom-manque" />
+        <p id="nom-manque" role="alert"></p>
       </section>
-      <div class="pile">
-        <section class="carte" aria-labelledby="t-mode">
-          <h2 id="t-mode">Ta partie</h2>
+      <section id="e-voiture" aria-labelledby="t-voiture" hidden>
+        <h2 id="t-voiture" tabindex="-1">Choisis ta voiture</h2>
+        <div class="carte" id="garage">
+          <canvas id="apercu" width="960" height="480" aria-label="Aperçu du véhicule et du conducteur choisis"></canvas>
+          <div>
+            <div id="categories" role="group" aria-label="Catégorie du permis"></div>
+            <div id="bloc-voitures"><h3>Voiture</h3><div id="voitures" class="choix" role="group" aria-label="Voiture"></div></div>
+            <h3>Couleur</h3><div id="couleurs" class="choix" role="group" aria-label="Couleur"></div>
+            <h3>Conducteur</h3><div id="pilotes" class="choix" role="group" aria-label="Conducteur"></div>
+          </div>
+        </div>
+      </section>
+      <section id="e-route" aria-labelledby="t-route" hidden>
+        <h2 id="t-route" tabindex="-1">Choisis ta route et le ciel</h2>
+        <div id="routes" role="group" aria-label="Route"></div>
+        <div id="ambiance">
+          <label>Moment <select id="moment"><option value="soir" selected>🌅 Coucher de soleil</option><option value="jour">☀️ Jour</option><option value="nuit">🌙 Nuit, phares allumés</option></select></label>
+          <label>Temps <select id="temps"><option value="sec">Sec</option><option value="pluie">🌧 Pluie, route glissante</option></select></label>
+        </div>
+      </section>
+      <section id="e-partie" aria-labelledby="t-mode" hidden>
+        <h2 id="t-mode" tabindex="-1">Choisis ta partie</h2>
           <div id="modes" role="radiogroup" aria-labelledby="t-mode">
             <label><input type="radio" name="mode" id="mode-auto" checked /><b>🚦 Auto-école</b><small>panneaux, moniteur, permis</small></label>
             <label><input type="radio" name="mode" id="mode-course" /><b>🏁 Course</b><small>dérive et nitro</small></label>
             <label><input type="radio" name="mode" id="mode-creneau" /><b>🅿️ Créneau</b><small>se garer</small></label>
           </div>
           <div id="niveaux" role="group" aria-label="Niveau de l'auto-école"></div>
-        </section>
-        <section class="carte" aria-labelledby="t-route">
-          <h2 id="t-route">Ta route</h2>
-          <div id="routes" role="group" aria-label="Route"></div>
-        </section>
-        <section class="carte" id="ambiance" aria-labelledby="t-ambiance">
-          <h2 id="t-ambiance">Le ciel</h2>
-          <label>Moment <select id="moment"><option value="soir" selected>🌅 Coucher de soleil</option><option value="jour">☀️ Jour</option><option value="nuit">🌙 Nuit, phares allumés</option></select></label>
-          <label>Temps <select id="temps"><option value="sec">Sec</option><option value="pluie">🌧 Pluie, route glissante</option></select></label>
-        </section>
-        <details class="carte" id="reglages">
+        <div class="options">
+        <details id="reglages">
           <summary>Circulation et obstacles</summary>
           <label>🚧 Chantiers sur la route : <b id="nb-obstacles-val">2</b>
             <input type="range" id="nb-obstacles" min="0" max="8" step="1" value="2" /></label>
@@ -486,7 +492,7 @@
           <label>Conduite de ces voitures
             <select id="chauffard"><option value="lent">lente</option><option value="normal">normale</option><option value="rapide">rapide</option><option value="fou">très agressive</option></select></label>
         </details>
-        <details class="carte">
+        <details>
           <summary>Jouer à plusieurs</summary>
           <div id="distance-bloc">
             <button id="creer-salle" type="button">➕ Créer une salle et inviter</button>
@@ -494,34 +500,34 @@
             <button id="distance" type="button">Rejoindre</button>
           </div>
         </details>
-      </div>
-    </div>
+        </div>
+      </section>
+      <section id="e-gestes" aria-labelledby="avant-geste" hidden>
+        <p class="pas" id="avant-pas"></p>
+        <div class="mains" id="avant-mains" aria-hidden="true"></div>
+        <h2 id="avant-geste" tabindex="-1"></h2>
+        <p id="avant-texte"></p>
+        <div class="points" id="avant-points" aria-hidden="true"></div>
+        <label class="cam"><input type="checkbox" id="webcam" checked /> Jouer avec la webcam (décoche pour le clavier)</label>
+      </section>
+    </main>
     <p class="credits">Coupé sport d'après « Car Concept » © Darmstadt Graphics Group / Khronos (CC BY 4.0) · Personnages Microsoft Rocketbox (MIT) · Ciels et matières Poly Haven (CC0) · <a href="./realiste/CREDITS.txt">crédits</a></p>
     <div class="depart">
-      <label class="qui">Ton prénom <input id="prenom" maxlength="20" autocomplete="given-name" placeholder="Écris-le ici" /></label>
-      <label class="cam"><input type="checkbox" id="webcam" checked /> Jouer avec la webcam</label>
-      <button id="solo" type="button">▶ Jouer</button>
+      <p id="etat-chargement" role="status">⏳ Chargement du jeu… (quelques secondes, plus si la connexion est lente)</p>
+        <script>
+          // Si le jeu ne démarre pas (connexion coupée, fichier manquant), on le dit au lieu de laisser un menu vide
+          {
+            const etat = document.querySelector('#etat-chargement')
+            const echec = () => { if (etat.isConnected) etat.innerHTML = location.protocol === 'file:' ? '⚠ Ouvre le jeu depuis son adresse internet, pas en double-cliquant sur le fichier.' : '⚠ Le jeu n’a pas pu démarrer. <button type="button" onclick="location.reload()">Recharger</button>' }
+            addEventListener('error', (e) => { if (!e.target.tagName || (e.target.tagName === 'SCRIPT')) echec() }, true)
+          }
+        </script>
+      <button id="retour" type="button" hidden>Retour</button>
+      <button id="passer-gestes" type="button" hidden>Geste suivant</button>
+      <button id="solo" type="button" disabled>Suivant</button>
     </div>
   </div>
 
-  <!-- Avant la première partie de chaque personne : son prénom, puis les gestes un par un -->
-  <dialog id="avant" aria-labelledby="avant-titre">
-    <form id="avant-nom" method="dialog">
-      <h2 id="avant-titre">Comment tu t'appelles ?</h2>
-      <p>Ton prénom sera écrit sur ton permis.</p>
-      <input id="avant-prenom" maxlength="20" autocomplete="given-name" aria-label="Ton prénom" required />
-      <button type="submit">Continuer</button>
-    </form>
-    <div id="avant-gestes" hidden>
-      <p class="pas" id="avant-pas"></p>
-      <div class="mains" id="avant-mains" aria-hidden="true"></div>
-      <h2 id="avant-geste" tabindex="-1"></h2>
-      <p id="avant-texte"></p>
-      <div class="points" id="avant-points" aria-hidden="true"></div>
-      <div class="suite"><button type="button" id="avant-retour" class="discret">Retour</button><button type="button" id="avant-suivant">J'ai compris</button></div>
-    </div>
-  </dialog>
-
-  <script type="module" src="./main.js?v=41e6a5ad"></script>
+  <script type="module" src="./main.js?v=11b69a23"></script>
 </body>
 </html>
