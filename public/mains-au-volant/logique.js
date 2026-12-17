@@ -567,6 +567,56 @@ export function emprise([x, z, cap], demiLong, demiLarge, v = 0) {
   return { x: x + Math.sin(cap) * a / 2, z: z + Math.cos(cap) * a / 2, dl: demiLong + a / 2, dp: demiLarge, angle: cap }
 }
 
+/* ---------- Les véhicules de l'ordinateur entre eux : ils se suivent, s'écartent, et ne se traversent jamais ---------- */
+export const TAILLE_IA = { voiture: [2.25, 0.95], police: [2.3, 1], ambulance: [2.7, 1.1], moto: [1.1, 0.45] } // demi-longueur, demi-largeur
+const taille = (o) => o.taille ?? TAILLE_IA[o.type] ?? TAILLE_IA.voiture
+const sensDe = (o) => (o instanceof Chauffard ? -1 : 1)
+/** Voisins à moins de 70 m devant, ou à côté : { o, jeu (m entre les pare-chocs, négatif à côté), face, large (écart latéral nécessaire) }. */
+function voisinsDevant(ia, voisins) {
+  const { points, n } = ia.piste, sens = sensDe(ia), [dl, dp] = taille(ia), k = Math.floor(ia.s) % n, a = points[k], b = points[(k + 1) % n], pas = Math.hypot(a[0] - b[0], a[1] - b[1]), res = []
+  for (const o of voisins) {
+    if (o === ia || !o.actif) continue
+    const [dl2, dp2] = taille(o), u = (((o.s - ia.s) * sens + n * 1.5) % n) - n / 2, jeu = Math.abs(u) * pas - dl - dl2
+    if (jeu < 70 && (u >= 0 || jeu < 1)) res.push({ o, jeu, devant: u >= 0, face: !o.fixe && sensDe(o) !== sens, large: dp + dp2 })
+  }
+  return res
+}
+/** Deux caisses { x, z, dl, dp, angle } se touchent-elles ? (axes séparateurs) */
+function seTouchent(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, axes = (q) => [[Math.sin(q.angle), Math.cos(q.angle)], [Math.cos(q.angle), -Math.sin(q.angle)]]
+  const demi = (q, [ux, uz]) => { const [l, t] = axes(q); return q.dl * Math.abs(l[0] * ux + l[1] * uz) + q.dp * Math.abs(t[0] * ux + t[1] * uz) }
+  return [...axes(a), ...axes(b)].every((u) => Math.abs(dx * u[0] + dz * u[1]) < demi(a, u) + demi(b, u))
+}
+/** Fait avancer un véhicule de l'ordinateur : il freine pour les gens et pour celui qu'il suit, s'écarte de ce qui arrive en face
+ *  ou bouche sa voie et, quoi qu'il arrive, sa caisse n'entre jamais dans une personne ni dans une autre voiture. */
+export function avancerIA(ia, gens, voisins, joueur, dt) {
+  const [dl, dp] = taille(ia), caisse = (o) => { if (!o.fixe) return emprise(o.position(), ...taille(o)); const { points: P, normales: N } = ia.piste; return { x: P[o.s][0] + N[o.s][0] * o.lat, z: P[o.s][1] + N[o.s][1] * o.lat, dl: o.taille[0], dp: o.taille[1], angle: Math.atan2(N[o.s][0], N[o.s][1]) } }
+  const pres = ia.actif ? voisinsDevant(ia, voisins) : []
+  const touche = () => {
+    const c = caisse(ia)
+    return gens.some((g) => collisionDecor([c], g.x, g.z, 0.3)) || voisins.some((o) => { if (o === ia || !o.actif) return false; const b = caisse(o); return Math.abs(b.x - c.x) + Math.abs(b.z - c.z) < 12 && seTouchent(c, b) })
+  }
+  let libre = devantPersonne(gens, ia, dl, dp)
+  for (const { o, jeu, devant, face, large } of pres) if (devant && Math.abs(o.lat - ia.lat) < large + 0.2) libre = Math.min(libre, Math.max(0, jeu) + (face ? 0 : (o.v * o.v) / 14)) // celui d'en face se rapproche, celui qu'on suit s'éloigne
+  const { s, lat, actif } = ia, deja = actif && touche(), r = ia.maj({ ...joueur, libre }, dt)
+  if (!ia.actif) return r
+  if (!actif) { ia.voie = ia.lat; if (touche()) { ia.actif = false; ia.attente = 1; return null } return r } // il allait apparaître sur quelqu'un : un peu plus tard
+  // Le taxi, l'ambulance et la moto reviennent dans leur voie ; le chauffard et la police choisissent la leur dans maj().
+  const voulu = ia instanceof Chauffard || ia.type === 'police' ? ia.lat : (ia.voie ??= ia.lat), double = ia instanceof Depasseur
+  const tous = pres.filter(({ o, jeu, devant, face }) => jeu < 0 || (devant && (o.fixe || (face ? ia instanceof Chauffard : double && o.v < ia.v + 1))))
+  const premier = Math.min(...tous.map((q) => Math.max(0, q.jeu))), genants = tous.filter((q) => q.jeu < premier + 12) // le plus proche d'abord : le suivant, on verra après
+  const passe = (c) => Math.abs(c) <= DEMI_LARGEUR - 1 && genants.every(({ o, large }) => Math.abs(o.lat - c) >= large + 0.35)
+  const but = [voulu, ...genants.flatMap(({ o, large }) => [o.lat - large - 0.4, o.lat + large + 0.4])].filter(passe).sort((a, b) => Math.abs(a - voulu) - Math.abs(b - voulu) || a - b)[0] ?? lat
+  const ecart = Math.min(4, 1 + ia.v * 0.4) * dt
+  if (but !== ia.lat || genants.length) ia.lat = lat + Math.max(-ecart, Math.min(ecart, but - lat))
+  if (deja || !touche()) return r
+  ia.lat = lat
+  if (!touche() && ia.v > 0.1) return r // d'abord sans le pas de côté
+  const n = ia.piste.n; ia.v = 0; ia.s = (s - (sensDe(ia) * 0.6 * dt) / ia.ecart + n) % n // collé au pare-chocs : il recule doucement pour se dégager
+  if (touche()) ia.s = s
+  return r
+}
+
 /* ---------- Passagers ---------- */
 const NOMS_ARRETS = ['La gare routière', 'Le maquis', 'La pharmacie', 'Le stade', 'La lagune', 'Le lycée']
 /** Arrêts pour prendre des passagers : bien répartis sur le tour, loin des feux, des passages, des chantiers et du pont. `libre(i)` : le bas-côté est dégagé. */
