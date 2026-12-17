@@ -85,7 +85,7 @@ export const UI = {
   "hero.scroll": { fr: "Défiler", en: "Scroll" },
 
   "projects.title": { fr: "Projets", en: "Projects" },
-  "projects.note": { fr: "Quatorze projets en machine learning, NLP, vision et applications web, de la donnée brute jusqu'au produit en ligne.", en: "Fourteen projects in machine learning, NLP, computer vision and web apps, from raw data to a live product." },
+  "projects.note": { fr: "Dix-sept projets en machine learning, NLP, vision et applications web, de la donnée brute jusqu'au produit en ligne.", en: "Seventeen projects in machine learning, NLP, computer vision and web apps, from raw data to a live product." },
   "skills.usedIn": { fr: "Utilisé dans :", en: "Used in:" },
   "projects.all": { fr: "Voir les {n} projets", en: "View all {n} projects" },
   "projects.star": { fr: "Projet phare", en: "Featured" },

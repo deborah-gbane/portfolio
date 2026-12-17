@@ -22,7 +22,7 @@ export const metrics = [
   { value: 16.67, decimals: 2, unit: "/20", label: { fr: "Moyenne de licence — mention très bien", en: "Bachelor's average — highest honours" } },
   { value: 10700, decimals: 0, unit: "", label: { fr: "Phrases annotées, corpus baoulé–dioula", en: "Annotated sentences, Baoulé–Dioula corpus" } },
   { value: 84.36, decimals: 2, unit: "%", label: { fr: "Accuracy en validation — modèle Titanic", en: "Validation accuracy — Titanic model" } },
-  { value: 14, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
+  { value: 17, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
 ];
 
 /* ---------- À propos ---------- */

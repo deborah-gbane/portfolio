@@ -53,7 +53,7 @@ function Metric({ m, i }) {
 }
 
 /* ---------- navigation ---------- */
-const NAV = [["apropos", "nav.about"], ["projets", "nav.projects"], ["experience", "nav.exp"], ["competences", "nav.skills"], ["formation", "nav.edu"], ["contact", "nav.contact"]];
+const NAV = [["apropos", "nav.about"], ["experience", "nav.exp"], ["projets", "nav.projects"], ["competences", "nav.skills"], ["formation", "nav.edu"], ["contact", "nav.contact"]];
 
 function Nav() {
   const { t, lang, setLang } = useT();
@@ -243,7 +243,7 @@ function Experience() {
   }, [lang], ref);
   return (
     <section className="section wrap" id="experience" ref={ref}>
-      <SectionHead n={4} title={t("exp.title")} />
+      <SectionHead n={2} title={t("exp.title")} />
       <div className="xps">
         <span className="xps__rail" aria-hidden="true" /><span className="xps__line" aria-hidden="true" />
         {experience.map((e, i) => (
@@ -609,7 +609,7 @@ function Projects() {
 
   return (
       <section className="section wrap" id="projets">
-        <SectionHead n={2} title={t("projects.title")} note={t("projects.note")} />
+        <SectionHead n={3} title={t("projects.title")} note={t("projects.note")} />
         <div className="filters" role="tablist" aria-label={t("projects.filter")}>
           {categories.map((c) => (
             <button key={c.id} role="tab" aria-selected={cat === c.id} className={cat === c.id ? "is-active" : ""} onClick={() => setCat(c.id)}>
@@ -630,7 +630,7 @@ function Lab() {
   const { t } = useT();
   return (
     <section className="section wrap" id="laboratoire">
-      <SectionHead n={3} title={t("lab.title")} note={t("lab.note")} />
+      <SectionHead n={4} title={t("lab.title")} note={t("lab.note")} />
       <Reveal><KMeansLab /></Reveal>
     </section>
   );
@@ -828,9 +828,9 @@ export default function App() {
         <Hero />
         <Metrics />
         <About />
+        <Experience />
         <Projects />
         <Lab />
-        <Experience />
         <Skills />
         <Academic />
         <Trainings />
