@@ -1,6 +1,6 @@
 /* Cache du jeu : modèles, textures, suivi des mains et scripts numérotés restent sur l'appareil.
    publier.sh remplace VERSION par l'empreinte des fichiers : s'ils changent, l'ancien cache est jeté. La page elle-même vient toujours du réseau. */
-const CACHE = 'mains-au-volant-acff0b13'
+const CACHE = 'mains-au-volant-085e9ed6'
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
   .then((noms) => Promise.all(noms.filter((n) => n.startsWith('mains-au-volant-') && n !== CACHE).map((n) => caches.delete(n))))

@@ -3183,9 +3183,9 @@ async function preparerApercu() {
   let complet = false; modelesPrets.then(() => { complet = true })
   await choixPret
   const c = $('#apercu')?.getContext('2d'); if (!c || jeuLance) return
-  const s = apercu.scene; s.background = new THREE.Color('#3a1f70'); s.fog = new THREE.Fog('#3a1f70', 9, 24); s.add(new THREE.HemisphereLight('#dfe9f5', '#4a4038', 1.1))
+  const s = apercu.scene; s.background = new THREE.Color('#1b5967'); s.fog = new THREE.Fog('#1b5967', 9, 24); s.add(new THREE.HemisphereLight('#dfe9f5', '#4a4038', 1.1))
   const l = new THREE.DirectionalLight('#fff2dc', 2.6); l.position.set(5, 7, 6); s.add(l)
-  const sol = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3d2470', roughness: 0.55 })); s.add(sol)
+  const sol = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#1f6470', roughness: 0.55 })); s.add(sol)
   chargerCiel('jour').then((t) => { if (!jeuLance) { s.environment = pmrem.fromEquirectangular(t).texture; s.environmentIntensity = 0.9 } }).catch(() => {}) // les reflets arrivent après la voiture
   if (jeuLance) return
   const portrait = (nom) => { // dès que la personne est chargée
