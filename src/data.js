@@ -22,7 +22,7 @@ export const metrics = [
   { value: 16.67, decimals: 2, unit: "/20", label: { fr: "Moyenne de licence — mention très bien", en: "Bachelor's average — highest honours" } },
   { value: 10700, decimals: 0, unit: "", label: { fr: "Phrases annotées, corpus baoulé–dioula", en: "Annotated sentences, Baoulé–Dioula corpus" } },
   { value: 84.36, decimals: 2, unit: "%", label: { fr: "Accuracy en validation — modèle Titanic", en: "Validation accuracy — Titanic model" } },
-  { value: 17, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
+  { value: 18, decimals: 0, unit: "", label: { fr: "Projets data, IA et web menés de bout en bout", en: "End-to-end data, AI and web projects" } },
 ];
 
 /* ---------- À propos ---------- */
@@ -287,6 +287,33 @@ export const projects = [
       { fr: "Commandes pour ordinateur et pour téléphone", en: "Controls for both computer and phone" },
     ],
     stack: ["Godot", "GDScript", "WebAssembly", "GitHub Pages"],
+    fig: { fr: "", en: "" },
+  },
+  {
+    id: "harmattan", year: "2026", cat: "web", viz: "graph",
+    images: [asset("projects/harmattan.jpg"), asset("projects/harmattan-toits.jpg"), asset("projects/harmattan-lagune.jpg"), asset("projects/harmattan-marche.jpg"), asset("projects/harmattan-masque.jpg"), asset("projects/harmattan-sapin.jpg")],
+    demo: "https://deborah-gbane.github.io/port-lagune-apres/harmattan3d/",
+    title: { fr: "La nuit de l'Harmattan — conte de Noël 3D jouable", en: "La nuit de l'Harmattan — a playable 3D Christmas tale" },
+    summary: {
+      fr: "Un jeu de Noël en 3D dans le navigateur : le vent de sable a volé l'étoile du grand sapin, et il faut aider le Père Noël à la retrouver avant minuit, des toits de la ville jusqu'au ciel.",
+      en: "A 3D Christmas game in the browser: the sand wind has stolen the star from the great tree, and you help Santa find it before midnight, from the city's rooftops to the sky.",
+    },
+    context: {
+      fr: "Raconter un Noël ouest-africain, avec l'harmattan à la place du blizzard, dans un jeu court que l'on lance d'un simple lien et qui se joue d'un seul doigt.",
+      en: "Telling a West African Christmas, with the harmattan wind instead of a blizzard, in a short game that opens from a simple link and plays with one finger.",
+    },
+    steps: [
+      { fr: "Cinq étapes, cinq façons de jouer : course sur les toits, barque sur la lagune, marché à traverser sans être vu, vol en traîneau dans la tempête et duel final.", en: "Five stages, five ways to play: rooftop run, boat on the lagoon, a market to cross unseen, a sleigh flight through the storm and a final duel." },
+      { fr: "Cinq personnages au choix ; le décor, les obstacles et les dangers changent au fil de chaque étape.", en: "Five characters to choose from; scenery, obstacles and dangers change throughout each stage." },
+      { fr: "Rendu 3D avec Three.js : reflets de l'eau, neige, poussière, tornades et guirlandes, avec une finesse d'image qui s'ajuste à la puissance de l'appareil.", en: "3D rendering with Three.js: water reflections, snow, dust, tornadoes and string lights, with image resolution that adapts to the device's power." },
+      { fr: "Règles du jeu séparées de l'affichage et testées par des joueurs automatiques : chaque étape peut être gagnée, et on ne traverse pas les obstacles.", en: "Game rules kept separate from the display and tested by automatic players: every stage can be won, and obstacles cannot be walked through." },
+      { fr: "Modèles 3D sous licence libre, allégés pour le web et crédités dans le jeu.", en: "Openly licensed 3D models, slimmed down for the web and credited in the game." },
+    ],
+    results: [
+      { fr: "Jouable en ligne, gratuit, sans installation", en: "Playable online, free, with no install" },
+      { fr: "Commandes au doigt, à la souris ou au clavier, avec un mode facile", en: "Touch, mouse or keyboard controls, with an easy mode" },
+    ],
+    stack: ["JavaScript", "Three.js", "WebGL", "GitHub Pages"],
     fig: { fr: "", en: "" },
   },
   {

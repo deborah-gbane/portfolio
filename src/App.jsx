@@ -506,7 +506,7 @@ function Project({ p, n, onOpen }) {
 /* Projets en dossiers : chaque projet est un dossier à onglet, la capture dépasse comme une feuille. */
 const FEATURED = ["mains-au-volant", "assurconnect", "cancervision"];
 // ensuite, dans cet ordre ; les suivants apparaissent avec « Voir tous les projets »
-const SUITE = ["affaire-des-donnees", "port-lagune", "air-canvas", "baoule-dioula", "titanic", "negoce"];
+const SUITE = ["affaire-des-donnees", "port-lagune", "harmattan", "air-canvas", "baoule-dioula", "titanic", "negoce"];
 
 /* Fond « verre liquide » rose : rubans de verre brillants, dessinés en SVG (aucune image externe). */
 function Folders({ list, cat, active, onPick, limit }) {
@@ -597,7 +597,7 @@ function Projects() {
   }, []);
   const current = ordered.find((p) => p.id === active);
   const [all, setAll] = useState(false);
-  const limit = all || cat !== "all" ? ordered.length : FEATURED.length + SUITE.length;
+  const limit = all || cat !== "all" ? ordered.length : FEATURED.length + SUITE.length + 2; // 12 : lignes pleines en 2 et 3 colonnes
   // le graphe des compétences demande l'ouverture d'un projet
   useEffect(() => {
     const open = (e) => setActive(e.detail);
