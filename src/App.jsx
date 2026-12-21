@@ -142,14 +142,14 @@ function Hero() {
   const revealed = phase === "morph" || phase === "net";
 
   useGsap(() => {
-    gsap.from(".hero__top > *, .hero__caption", { opacity: 0, y: -10, duration: 1.2, stagger: 0.1, ease: "expo.out", delay: 0.3 });
-    gsap.fromTo(".hero__bottom", { y: 0, opacity: 1 }, { y: -60, opacity: 0, ease: "none", immediateRender: false, scrollTrigger: { trigger: ref.current, start: "top top", end: "bottom top", scrub: true } });
+    gsap.from(".hero__eyebrow, .hero__cta", { opacity: 0, y: -10, duration: 1.2, stagger: 0.1, ease: "expo.out", delay: 0.3 });
+    gsap.fromTo(".hero__labo", { y: 0, opacity: 1 }, { y: -60, opacity: 0, ease: "none", immediateRender: false, scrollTrigger: { trigger: ref.current, start: "top top", end: "bottom top", scrub: true } });
   }, [], ref);
 
   useGsap(() => {
     if (!revealed) return;
     scramble(ref.current.querySelector(".hero__title"), { delay: 0.4, stagger: 0.03, duration: 0.9 });
-    gsap.fromTo(".hero__role, .hero__side > *", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 1.1, stagger: 0.08, ease: "expo.out", delay: 1 });
+    gsap.fromTo(".hero__role, .hero__abs", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 1.1, stagger: 0.08, ease: "expo.out", delay: 1 });
   }, [revealed, lang], ref);
 
   return (
@@ -157,38 +157,19 @@ function Hero() {
       <Suspense fallback={null}><DataHelix3D start={ready} lines={NAME_LINES} onPhase={setPhase} onStats={setStats} onShape={setFig} /></Suspense>
       <div className="hero__vignette" aria-hidden="true" />
 
-      <div className="hero__top wrap">
-        {/* visible tout de suite (sans attendre l'animation) : ce que je fais, ce que je cherche */}
-        <div className="hero__statut">
-          <p className="hero__badge"><span className="hero__dispo" aria-hidden="true" />{t("hero.dispo")}</p>
-          <p className="hero__metier">{t("hero.statut")}<small>{t("hero.poste")}</small></p>
-          <div className="hero__cta">
-            <a className="btn" href="#projets">{t("hero.see")}</a>
-            <a className="btn btn--glass" href={profile.cv} target="_blank" rel="noreferrer">{t("hero.moncv")}</a>
-          </div>
-        </div>
-        <ul className="hero__links">
-          <li><a href={profile.github} target="_blank" rel="noreferrer">GitHub ↗</a></li>
-          <li><a href={profile.cv} target="_blank" rel="noreferrer">{t("hero.cv")} ↗</a></li>
-          <li><a href={`mailto:${profile.email}`}>E-mail ↗</a></li>
-        </ul>
-      </div>
-
-      <div className="hero__bottom wrap">
-        <div>
-          <h1 className="hero__title"><Chars text="Aïcha Déborah Gbane" /></h1>
-          <p className="hero__role">{t("hero.role")} <span>{t("hero.roleEm")}</span></p>
-        </div>
-        <div className="hero__side">
-          <p className="hero__abs">{t("hero.pitch")}</p>
+      <div className="hero__labo wrap">
+        <p className="hero__eyebrow">{t("hero.statut")} · {t("hero.dispo")}</p>
+        <h1 className="hero__title"><Chars text="Aïcha Déborah Gbane" /></h1>
+        <p className="hero__role">{t("hero.role")} <span>{t("hero.roleEm")}</span></p>
+        <p className="hero__abs">{t("hero.pitch")}</p>
+        <div className="hero__cta">
+          <a className="btn btn--ghost" href="#projets">{t("hero.see")}</a>
+          <a className="hero__lien" href={profile.cv} target="_blank" rel="noreferrer">{t("hero.moncv")} ↗</a>
+          <a className="hero__lien" href={profile.github} target="_blank" rel="noreferrer">GitHub ↗</a>
         </div>
       </div>
 
       <a className="hero__scroll" href="#apropos"><span aria-hidden="true">↓</span>{t("hero.scroll")}</a>
-      <p className="hero__caption wrap">
-        <span key={fig} className="hero__fig">{t(`hero.fig.${fig}`)}</span>
-        {stats && <span>{t("hero.stats").replace("{p}", stats.pairs).replace("{t}", stats.tiles.toLocaleString(lang))}</span>}
-      </p>
     </section>
   );
 }

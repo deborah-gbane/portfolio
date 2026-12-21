@@ -315,7 +315,8 @@ export default function DataHelix3D({ start, lines, onPhase, onStats, onShape })
       const h = Math.random(); // tronc cérébral
       return [-0.9 - h * 0.6 + (Math.random() - 0.5) * 0.5, -1.6 - h * 2.0, (Math.random() - 0.5) * 0.6];
     });
-    const CYCLES = { fr: [["creation", 7.5], ["brain", 6.5], ["helix", 6.5]], en: [["creation", 7.5], ["galaxy", 6.5], ["layers", 6.5]] };
+    // le hero garde l'hélice ADN en diagonale (style laboratoire)
+    const CYCLES = { fr: [["helix", 1e9]], en: [["helix", 1e9]] };
     let HERO_CYCLE = CYCLES.fr;
     let heroIdx = 0, heroT = 0;
     const explode = { t: 0, vel: new Float32Array(N * 3) };

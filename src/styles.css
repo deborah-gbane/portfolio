@@ -780,3 +780,16 @@ body { background: #fff; }
 .folders { background-image: none; }
 @media (max-width: 640px) { .vitrine__carte { transform: translateX(calc(var(--d) * 58%)) translateZ(calc(var(--a) * -160px)) rotateY(calc(var(--d) * -30deg)) scale(calc(1 - var(--a) * .08)); } }
 @media (prefers-reduced-motion: reduce) { .vitrine__carte, .vitrine__carte img { transition: none; } .vitrine__voir { animation: none; } }
+
+/* hero façon laboratoire : texte à gauche, hélice en diagonale à droite */
+.hero__labo { position: relative; z-index: 2; min-height: 100svh; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 18px; padding-top: 80px; padding-bottom: 90px; }
+.hero__eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink); }
+.hero__labo .hero__title { font-size: clamp(40px, 4.4vw, 66px); line-height: 1.04; letter-spacing: -.035em; font-weight: 400; max-width: 11ch; }
+.hero__labo .hero__role { margin-top: 4px; max-width: 34ch; }
+.hero__labo .hero__abs { max-width: 36ch; font-size: 14px; color: var(--muted); line-height: 1.6; opacity: 0; }
+.hero__labo .hero__cta { display: flex; align-items: center; gap: 22px; margin-top: 18px; flex-wrap: wrap; }
+.hero__lien { font-size: 13px; color: var(--muted); transition: color .25s; }
+.hero__lien:hover { color: var(--ink); }
+/* cadre gris clair autour de la page, comme une maquette posée sur fond */
+body::after { content: ""; position: fixed; inset: 12px; z-index: 90; pointer-events: none; border-radius: 22px; box-shadow: 0 0 0 40px #ecebef, inset 0 0 0 1px rgba(0, 0, 0, .04); }
+@media (max-width: 760px) { body::after { inset: 6px; border-radius: 16px; } .hero__labo { justify-content: flex-end; padding-bottom: 110px; } }
