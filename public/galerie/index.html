@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galerie Aïcha Déborah Gbane</title>
+<meta name="claude:search" content="Portfolio en forme de galerie de musée : les projets data science, IA, vision et web sont exposés comme des œuvres sur des cartes de verre qui tournent en carrousel 3D au-dessus d'un socle en bronze. On fait défiler les salles, on ouvre un projet, on garde ses favoris. Ambiance sombre, dorée et feutrée, typographie classique à empattements.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a120b;--wall:#2a1d12;--bronze:#503b27;--gold:#d9b27a;--ink:#f4ebdf;--mute:#c9b8a3;--glass:rgba(70,50,32,.42);--line:rgba(236,205,160,.28);--serif:"Cormorant Garamond",Georgia,serif;--sans:Jost,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);font-weight:300;overflow-x:clip}
+a{color:inherit}
+img{max-width:100%;display:block}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.glass{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);box-shadow:inset 0 1px 0 rgba(255,236,205,.22),0 18px 50px rgba(0,0,0,.45)}
+
+/* ---- la salle : colonnes, vitrines, sol ---- */
+.hall{position:relative;min-height:100svh;display:flex;flex-direction:column;isolation:isolate;overflow:hidden;
+ background:
+  radial-gradient(60% 45% at 50% 38%,rgba(232,186,120,.30),transparent 70%),
+  radial-gradient(8% 18% at 6% 46%,rgba(255,206,130,.55),transparent 70%),
+  radial-gradient(8% 18% at 94% 46%,rgba(255,206,130,.55),transparent 70%),
+  linear-gradient(90deg,#120b06 0 4%,#3a2817 9%,#1d130b 14%,transparent 22% 78%,#1d130b 86%,#3a2817 91%,#120b06 96%),
+  linear-gradient(180deg,#24180e 0%,#3b2a19 52%,#4a3420 64%,#21170e 100%)}
+.hall::before{content:"";position:absolute;inset:0;z-index:-1;
+ background:repeating-linear-gradient(90deg,transparent 0 13%,rgba(255,222,170,.07) 15%,rgba(0,0,0,.25) 19%,transparent 22% 26%);
+ -webkit-mask:linear-gradient(#000 0 60%,transparent 66%);mask:linear-gradient(#000 0 60%,transparent 66%)}
+.hall::after{content:"";position:absolute;left:50%;bottom:4%;width:min(1100px,94vw);height:min(220px,30vw);translate:-50% 0;z-index:-1;border-radius:50%;
+ background:radial-gradient(closest-side,#5a4129,#3a2919 70%,#1e150c);box-shadow:0 -6px 0 rgba(255,214,160,.12) inset,0 30px 60px #000}
+
+nav{margin:18px auto 0;width:min(1100px,calc(100% - 32px));display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 10px 8px 28px;border-radius:40px;position:sticky;top:12px;z-index:5}
+nav b{font-weight:400;font-size:20px;letter-spacing:.01em;white-space:nowrap}
+nav .links{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+nav .links a{text-decoration:none;font-size:16px;padding:10px 16px;border-radius:30px;color:var(--mute)}
+nav .links a:hover{color:var(--ink);background:rgba(255,230,190,.08)}
+
+.intro{text-align:center;padding:22px 16px 0}
+.intro h1{font:500 clamp(32px,5vw,52px)/1.05 var(--serif);margin:0}
+.intro p{margin:6px 0 0;color:var(--mute)}
+
+/* ---- carrousel ---- */
+.stage{perspective:1400px;flex:1;display:flex;align-items:center}
+#track{display:flex;gap:0;overflow-x:auto;scroll-snap-type:x mandatory;padding:34px calc(50% - min(170px,38vw)) 40px;width:100%;scrollbar-width:none;transform-style:preserve-3d}
+#track::-webkit-scrollbar{display:none}
+.card{flex:none;width:min(340px,76vw);height:min(470px,68svh);margin-inline:-14px;scroll-snap-align:center;border-radius:26px;position:relative;overflow:hidden;
+ display:flex;flex-direction:column;justify-content:flex-end;padding:26px;text-align:center;transition:transform .25s ease-out,opacity .25s;will-change:transform}
+.card .pic{position:absolute;inset:0;z-index:-1}
+.card .pic img{width:100%;height:100%;object-fit:cover;filter:sepia(.45) saturate(.8) brightness(.7) blur(.5px)}
+.card .pic::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(40,27,16,.1) 15%,rgba(36,24,14,.86) 50%,rgba(26,18,10,.97) 75%)}
+.card .pic.none{background:radial-gradient(80% 60% at 50% 30%,#7a5a39,#3a2817 70%)}
+.card .pic.none span{position:absolute;top:14%;left:0;right:0;font:500 150px/1 var(--serif);color:rgba(255,226,180,.22)}
+.card small{font-size:14px;color:var(--mute)}
+.card small::after{content:"";display:block;width:36px;height:1px;background:var(--gold);margin:10px auto 8px}
+.card h3{font:500 clamp(26px,3vw,34px)/1.05 var(--serif);margin:0}
+.card .more{max-height:0;opacity:0;overflow:hidden;transition:max-height .4s,opacity .4s}
+.card.on .more{max-height:260px;opacity:1}
+.card p{font-size:15px;line-height:1.5;margin:10px 0 12px;color:#eadccb}
+.card .tags{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;font-size:13px;color:var(--gold);margin-bottom:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:30px;text-decoration:none;font-size:15px;margin:0 4px 4px}
+
+.ctrl{display:flex;align-items:center;gap:10px;margin:0 auto 10px;padding:8px;border-radius:44px;width:min(560px,calc(100% - 32px))}
+.ctrl button{width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:rgba(255,230,190,.08);display:grid;place-items:center;flex:none}
+.ctrl button svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6}
+.ctrl #fav.on svg{fill:var(--gold);stroke:var(--gold)}
+.ctrl .room{flex:1;text-align:center;font-size:clamp(17px,2.4vw,22px);border-inline:1px solid var(--line);line-height:1.2}
+.ctrl .room span{display:block;font-size:13px;color:var(--mute)}
+.dots{display:flex;gap:6px;justify-content:center;margin-bottom:26px;flex-wrap:wrap}
+.dots button{min-width:44px;height:44px;border:0;background:none;padding:0 4px;color:var(--mute);font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.dots button::before{content:"";width:9px;height:9px;border-radius:50%;background:rgba(255,230,190,.35)}
+.dots button.on{color:var(--ink)}
+.dots button.on::before{background:var(--gold);box-shadow:0 0 10px var(--gold)}
+
+/* ---- sections basses ---- */
+.band{padding:clamp(48px,7vw,96px) max(5vw,16px);background:linear-gradient(180deg,#1a120b,#24180f)}
+.band>*{max-width:1180px;margin-inline:auto}
+h2{font:500 clamp(32px,4.4vw,48px)/1.05 var(--serif);margin:0 0 28px;text-align:center}
+.lines{list-style:none;padding:0;display:grid;gap:14px;font:500 clamp(21px,2.4vw,27px)/1.3 var(--serif);text-align:center;max-width:820px}
+.lines em{font-style:italic;color:var(--gold)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;margin-top:40px}
+.facts div,.stats div{border-radius:22px;padding:22px}
+.facts dt{font-size:14px;color:var(--mute)}
+.facts dd{margin:4px 0 0;font-size:17px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:16px}
+.stats b{display:block;font:500 clamp(44px,5vw,60px)/1 var(--serif);color:var(--gold)}
+.stats span{display:block;margin-top:10px;color:var(--mute);font-size:15px}
+.contact{text-align:center}
+.contact p{color:var(--mute);margin:0 0 22px}
+.contact .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.contact .mail{display:block;margin-top:18px;font-size:17px;color:var(--ink);user-select:all}
+footer{text-align:center;padding:26px 16px 40px;color:var(--mute);font-size:14px;background:#24180f}
+@media(max-width:700px){nav{padding-left:18px}nav .links a{padding:10px 10px;font-size:15px}nav .links a.opt{display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.card,.card .more{transition:none}}
+</style>
+</head>
+<body>
+<section class="hall" id="haut">
+ <nav class="glass" aria-label="Navigation">
+  <b>A. D. Gbane</b>
+  <div class="links"><a href="#collection">Collection</a><a class="opt" href="#apropos">À propos</a><a class="opt" href="#chiffres">Chiffres</a><a href="#contact">Contact</a></div>
+ </nav>
+ <div class="intro" id="collection">
+  <h1>Aïcha Déborah Gbane</h1>
+  <p id="sub"></p>
+ </div>
+ <div class="stage"><div id="track" tabindex="0" aria-label="Projets, faire défiler avec les flèches"></div></div>
+ <div class="ctrl glass">
+  <button id="prev" aria-label="Projet précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="room" id="room" aria-live="polite"></div>
+  <button id="fav" aria-label="Ajouter aux favoris" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></svg></button>
+  <button id="next" aria-label="Projet suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+ </div>
+ <div class="dots" id="dots" aria-label="Salles"></div>
+</section>
+
+<section class="band" id="apropos">
+ <h2>À propos</h2>
+ <ul class="lines" id="lines"></ul>
+ <dl class="facts" id="facts"></dl>
+</section>
+
+<section class="band" id="chiffres">
+ <h2>En chiffres</h2>
+ <div class="stats" id="stats"></div>
+</section>
+
+<section class="band contact" id="contact">
+ <h2>Me contacter</h2>
+ <p id="where"></p>
+ <div class="row" id="links"></div>
+ <span class="mail" id="mail"></span>
+</section>
+<footer>Galerie conçue et codée par Aïcha Déborah Gbane</footer>
+
+<script>
+{
+const D = {"profile":{"name":"Aïcha Déborah Gbane","location":"Abidjan, Côte d'Ivoire","status":"Recherche un stage en data science / IA","github":"https://github.com/deborah-gbane","linkedin":"https://www.linkedin.com/in/a%C3%AFcha-d%C3%A9borah-gbane-02a628350"},"metrics":[{"v":16.67,"d":2,"u":"/20","l":"Moyenne de licence — mention très bien"},{"v":10700,"d":0,"u":"","l":"Phrases annotées, corpus baoulé–dioula"},{"v":84.36,"d":2,"u":"%","l":"Accuracy en validation — modèle Titanic"},{"v":18,"d":0,"u":"","l":"Projets data, IA et web menés de bout en bout"}],"about":["Je conçois des solutions d'intelligence artificielle qui répondent à des [[besoins réels]].","Mon domaine : le [[machine learning]], le [[traitement du langage]] et l'[[IA générative]].","Je mène chaque projet de bout en bout, de l'exploration des données au modèle [[déployé]].","Je m'engage pour une IA qui comprend aussi nos langues : le [[baoulé]] et le [[dioula]]."],"facts":[["Basée à","Abidjan, Côte d'Ivoire"],["Actuellement","Stagiaire Data & Intelligence Artificielle, Orange CI"],["Formation","Licence Génie Logiciel — Data Science, mention très bien"],["Langues","Français · Anglais C1"]],"projects":[{"id":"assurconnect","year":"2025","cat":"web","img":"../projects/assurconnect.jpg","demo":"https://assurance-connect-africa.vercel.app/","repo":null,"title":"AssurConnect — super-app d'assurance pour l'Afrique","summary":"Une plateforme pour comparer, souscrire et gérer son assurance en ligne en Afrique de l'Ouest, avec paiement par Mobile Money.","stack":["Application web","Comparateur","Mobile Money","Vercel"]},{"id":"baoule-dioula","year":"2026","cat":"nlp","img":null,"demo":null,"repo":null,"title":"Corpus & assistant baoulé–dioula","summary":"Constitution d'un corpus parallèle pour deux langues ivoiriennes peu dotées, base d'un futur chatbot multilingue.","stack":["Python","Pandas","NLLB-200","Annotation"]},{"id":"mediai","year":"2026","cat":"nlp","img":null,"demo":null,"repo":null,"title":"MediAi — assistant médical multilingue","summary":"Assistant d'information médicale qui répond en français et en langues locales à partir de sources institutionnelles.","stack":["FastAPI","NLLB-200","Gemini","Python"]},{"id":"cogniface","year":"2026","cat":"vision","img":null,"demo":null,"repo":"https://github.com/deborah-gbane/cogniface","title":"Cogniface — présences par reconnaissance faciale","summary":"API qui enregistre automatiquement les arrivées en reconnaissant les visages filmés par une caméra.","stack":["FastAPI","InsightFace","FAISS","PostgreSQL"]},{"id":"air-canvas","year":"2026","cat":"vision","img":"../projects/air-canvas.jpg","demo":"https://deborah-gbane.github.io/portfolio/air-canvas/","repo":null,"title":"Air Canvas — dessiner dans l'air et lire les chiffres","summary":"Application qui transforme l'index en pinceau devant une webcam, et qui reconnaît en direct les chiffres écrits dans l'air avec un réseau de neurones convolutif.","stack":["Python","OpenCV","MediaPipe","PyTorch","ONNX"]},{"id":"concentration","year":"2026","cat":"vision","img":"../projects/concentration.jpg","demo":"https://deborah-gbane.github.io/portfolio/concentration/","repo":null,"title":"Smart Desk Focus — assistant de concentration par webcam","summary":"La webcam suit le visage en temps réel et prévient, à l'écran et à voix haute, quand on ferme les yeux, qu'on regarde ailleurs ou qu'on prend son téléphone.","stack":["Python","OpenCV","MediaPipe","YOLOv8","pyttsx3","JavaScript"]},{"id":"mains-au-volant","year":"2026","cat":"vision","img":"../projects/mains-au-volant.jpg","demo":"https://deborah-gbane.github.io/portfolio/mains-au-volant/","repo":null,"title":"Mains au Volant — auto-école 3D pilotée à la main","summary":"Un jeu de conduite en 3D dans le navigateur : la webcam suit les mains, qui servent de volant, d'accélérateur et de frein, pour apprendre le code de la route.","stack":["JavaScript","Three.js","MediaPipe","Vision par ordinateur"]},{"id":"affaire-des-donnees","year":"2026","cat":"ml","img":"../projects/affaire-des-donnees.jpg","demo":"https://deborah-gbane.github.io/portfolio/affaire-des-donnees/","repo":null,"title":"L'Affaire des Données — jeu d'enquête 3D sur la data","summary":"Un jeu d'enquête dans le navigateur : on marche dans une rue en 3D, on interroge des personnages qui parlent, puis on fouille les fichiers d'une banque et d'un opérateur télécom.","stack":["JavaScript","Three.js","Analyse exploratoire"]},{"id":"port-lagune","year":"2026","cat":"web","img":"../projects/port-lagune.jpg","demo":"https://deborah-gbane.github.io/port-lagune-apres/","repo":null,"title":"Port-Lagune : Après — jeu d'aventure 3D dans une ville noyée","summary":"Un jeu 3D original, jouable dans le navigateur : Sékou traverse une ville de lagune dévastée pour rapporter des médicaments avant la nuit, grâce à un pouvoir qui fait revenir la ville d'avant.","stack":["Godot","GDScript","WebAssembly","GitHub Pages"]},{"id":"harmattan","year":"2026","cat":"web","img":"../projects/harmattan.jpg","demo":"https://deborah-gbane.github.io/port-lagune-apres/harmattan3d/","repo":null,"title":"La nuit de l'Harmattan — conte de Noël 3D jouable","summary":"Un jeu de Noël en 3D dans le navigateur : le vent de sable a volé l'étoile du grand sapin, et il faut aider le Père Noël à la retrouver avant minuit, des toits de la ville jusqu'au ciel.","stack":["JavaScript","Three.js","WebGL","GitHub Pages"]},{"id":"negoce","year":"2026","cat":"web","img":"../projects/negoce.jpg","demo":"https://negoce-ci.pages.dev/","repo":null,"title":"Négoce — achats, stock et ventes pour importateurs","summary":"Une application de gestion pour les commerçants qui importent : elle calcule le coût de revient réel de chaque produit et suit la marchandise jusqu'à la vente.","stack":["JavaScript","Supabase","PostgreSQL","Cloudflare Pages"]},{"id":"girlynest","year":"2026","cat":"web","img":"../projects/girlynest.jpg","demo":"https://girlynest.pages.dev/","repo":null,"title":"GirlyNest — boutique en ligne de mode et d'accessoires","summary":"Une vraie boutique en ligne pour une vendeuse ivoirienne : catalogue, panier, commande envoyée sur WhatsApp, suivi de commande, et un espace d'administration pour gérer le stock, les paiements et les livraisons.","stack":["JavaScript","Supabase","PostgreSQL","Cloudflare Pages","WhatsApp"]},{"id":"on-joue-ici","year":"2026","cat":"web","img":"../projects/on-joue-ici.jpg","demo":"https://on-joue-ici.pages.dev/","repo":null,"title":"On Joue Ici — portail de jeux en français","summary":"Un portail gratuit de jeux en ligne pour la Côte d'Ivoire et l'Afrique francophone, alimenté par un script qui récupère, nettoie et classe le catalogue.","stack":["Next.js","TypeScript","Node.js","PWA","Cloudflare Pages"]},{"id":"titanic","year":"2026","cat":"ml","img":"../projects/titanic.jpg","demo":null,"repo":"https://github.com/deborah-gbane/titanic-ai-assistant","title":"Titanic — estimateur de survie & assistant IA","summary":"Modèle de classification servi par une API, accompagné d'un chatbot qui explique ses prédictions.","stack":["scikit-learn","FastAPI","Pandas","OpenRouter"]},{"id":"mall","year":"2026","cat":"ml","img":"../projects/mall.jpg","demo":null,"repo":"https://github.com/deborah-gbane/mall-customers-segmentation","title":"Segmentation clients — K-Means","summary":"Regrouper 200 clients en profils homogènes pour orienter des actions marketing ciblées.","stack":["scikit-learn","K-Means","StandardScaler","JavaScript"]},{"id":"etudiants","year":"2026","cat":"ml","img":"../projects/etudiants.jpg","demo":null,"repo":"https://github.com/deborah-gbane/prediction-reussite-etudiants","title":"Prédiction de la réussite étudiante","summary":"Identifier les facteurs de réussite et prédire la performance d'un étudiant, dans une application Streamlit.","stack":["scikit-learn","Régression logistique","Streamlit","Pandas"]},{"id":"expert-ds","year":"2026","cat":"nlp","img":"../projects/expert-ds.jpg","demo":"https://expert-data-science.onrender.com/","repo":"https://github.com/deborah-gbane/expert-data-science","title":"Expert Data Science — assistant conversationnel","summary":"Un assistant spécialisé qui répond aux questions de data science, de Python et de SQL.","stack":["FastAPI","Python","LLM","OpenRouter"]},{"id":"cancervision","year":"2026","cat":"vision","img":"../projects/cancervision.jpg","demo":"https://deborah-gbane.github.io/CancerVision-3D/","repo":"https://github.com/deborah-gbane/CancerVision-3D","title":"CancerVision 3D","summary":"Plateforme 3D éducative de sensibilisation au cancer du sein, pilotable par les gestes de la main.","stack":["TypeScript","Three.js","MediaPipe","Vite"]},{"id":"agribara","year":"2026","cat":"ml","img":null,"demo":null,"repo":null,"title":"Agribara — logistique agricole","summary":"Aide à la décision pour la logistique agricole en Côte d'Ivoire.","stack":["Python","Analyse de données","Aide à la décision"]}],"mail":"bW9jLmxpYW1nQDE4ZW5hYmdoYXJvYmVk","cv":"https://deborah-gbane.github.io/portfolio/cv-aicha-deborah-gbane.pdf"};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ROOMS = {ml:'Salle du machine learning', nlp:'Salle du langage', vision:'Salle de la vision', web:'Salle du web et des jeux'};
+const order = ['ml','nlp','vision','web'];
+const P = D.projects.slice().sort((a,b) => order.indexOf(a.cat) - order.indexOf(b.cat));
+const $ = id => document.getElementById(id);
+const track = $('track');
+
+$('sub').textContent = D.profile.status + ' · ' + D.profile.location;
+
+track.innerHTML = P.map((p,i) => {
+  const link = p.demo || p.repo;
+  return `<article class="card glass" data-i="${i}">
+   <div class="pic${p.img ? '' : ' none'}">${p.img ? `<img src="${esc(p.img)}" alt="" loading="${i < 4 ? 'eager' : 'lazy'}">` : `<span>${esc(p.title[0])}</span>`}</div>
+   <small>${esc(ROOMS[p.cat] || 'Collection')} · ${esc(p.year)}</small>
+   <h3>${esc(p.title.split(' — ')[0])}</h3>
+   <div class="more">
+    <p>${esc(p.summary)}</p>
+    <div class="tags">${p.stack.map(esc).join(' · ')}</div>
+    ${p.demo ? `<a class="btn glass" href="${esc(p.demo)}" target="_blank" rel="noopener">Voir le projet</a>` : ''}
+    ${p.repo ? `<a class="btn glass" href="${esc(p.repo)}" target="_blank" rel="noopener">Code</a>` : ''}
+    ${link ? '' : '<span class="tags">Projet présenté sur demande</span>'}
+   </div></article>`;
+}).join('');
+const cards = [...track.children];
+
+$('dots').innerHTML = order.map(c => `<button data-c="${c}">${esc(ROOMS[c].replace('Salle d','').replace(/^(u |e la |es |e l')/,''))}</button>`).join('');
+
+let favs = [];
+try { favs = JSON.parse(localStorage.getItem('galerie-favoris') || '[]'); } catch (e) {}
+let cur = 0;
+
+function go(i){
+  i = Math.max(0, Math.min(P.length - 1, i));
+  cards[i].scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', inline:'center', block:'nearest'});
+}
+
+function paint(){
+  const mid = track.scrollLeft + track.clientWidth / 2;
+  let best = 0, bd = 1e9;
+  cards.forEach((c,i) => {
+    const d = (c.offsetLeft + c.offsetWidth / 2 - mid) / c.offsetWidth;
+    if (Math.abs(d) < bd) { bd = Math.abs(d); best = i; }
+    const a = Math.max(-1.6, Math.min(1.6, d));
+    c.style.transform = `translateZ(${-Math.abs(a) * 160}px) rotateY(${-a * 26}deg) scale(${1 - Math.min(Math.abs(a), 1.6) * .12})`;
+    c.style.opacity = Math.abs(d) > 2.6 ? .25 : 1;
+    c.style.zIndex = 10 - Math.round(Math.abs(d));
+  });
+  if (best !== cur || !$('room').textContent) {
+    cards[cur].classList.remove('on');
+    cur = best;
+  }
+  cards[cur].classList.add('on');
+  const p = P[cur];
+  $('room').innerHTML = `${esc(ROOMS[p.cat])}<span>${cur + 1} / ${P.length}</span>`;
+  const on = favs.includes(p.id);
+  $('fav').classList.toggle('on', on);
+  $('fav').setAttribute('aria-pressed', on);
+  [...$('dots').children].forEach(b => b.classList.toggle('on', b.dataset.c === p.cat));
+}
+
+let raf = 0;
+track.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); }, {passive:true});
+addEventListener('resize', paint);
+$('prev').onclick = () => go(cur - 1);
+$('next').onclick = () => go(cur + 1);
+track.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') { e.preventDefault(); go(cur - 1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); go(cur + 1); }
+});
+track.addEventListener('click', e => {
+  const c = e.target.closest('.card');
+  if (c && !e.target.closest('a') && +c.dataset.i !== cur) go(+c.dataset.i);
+});
+$('dots').onclick = e => { const b = e.target.closest('button'); if (b) go(P.findIndex(p => p.cat === b.dataset.c)); };
+$('fav').onclick = () => {
+  const id = P[cur].id;
+  favs = favs.includes(id) ? favs.filter(x => x !== id) : favs.concat(id);
+  try { localStorage.setItem('galerie-favoris', JSON.stringify(favs)); } catch (e) {}
+  paint();
+};
+
+$('lines').innerHTML = D.about.map(l => `<li>${esc(l).replace(/\[\[(.+?)\]\]/g, '<em>$1</em>')}</li>`).join('');
+$('facts').innerHTML = D.facts.map(([k,v]) => `<div class="glass"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
+const fmt = m => m.v.toLocaleString('fr-FR', {minimumFractionDigits:m.d, maximumFractionDigits:m.d}) + m.u;
+$('stats').innerHTML = D.metrics.map(m => `<div class="glass"><b>${esc(fmt(m))}</b><span>${esc(m.l)}</span></div>`).join('');
+
+$('where').textContent = D.profile.location + ' · ' + D.profile.status;
+$('links').innerHTML = [['GitHub', D.profile.github], ['LinkedIn', D.profile.linkedin], ['CV en PDF', D.cv]]
+  .map(([t,u]) => `<a class="btn glass" href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`).join('');
+// adresse encodée pour ne pas être aspirée par les robots, comme dans data.js
+$('mail').textContent = atob(D.mail).split('').reverse().join('');
+
+addEventListener('claude:export', e => e.detail.setRows('#track', P.map(p => ({Projet:p.title, Salle:ROOMS[p.cat], Année:p.year, Résumé:p.summary, Outils:p.stack.join(', '), Lien:p.demo || p.repo || ''}))));
+
+paint();
+requestAnimationFrame(() => go(1));
+}
+</script>
+</body>
+</html>
