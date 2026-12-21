@@ -344,6 +344,33 @@ export const projects = [
     fig: { fr: "", en: "" },
   },
   {
+    id: "girlynest", year: "2026", cat: "web", viz: "graph",
+    images: [asset("projects/girlynest.jpg"), asset("projects/girlynest-fiche.jpg"), asset("projects/girlynest-panier.jpg")],
+    demo: "https://girlynest.pages.dev/",
+    title: { fr: "GirlyNest — boutique en ligne de mode et d'accessoires", en: "GirlyNest — online fashion and accessories shop" },
+    summary: {
+      fr: "Une vraie boutique en ligne pour une vendeuse ivoirienne : catalogue, panier, commande envoyée sur WhatsApp, suivi de commande, et un espace d'administration pour gérer le stock, les paiements et les livraisons.",
+      en: "A real online shop for an Ivorian seller: catalogue, cart, order sent through WhatsApp, order tracking, and an admin area to manage stock, payments and deliveries.",
+    },
+    context: {
+      fr: "La vendeuse prenait ses commandes à la main sur WhatsApp. GirlyNest garde ce canal que ses clientes connaissent, mais chaque commande est d'abord enregistrée avec un numéro, et le stock ne baisse qu'une fois la commande validée. Pas de compte client ni de paiement en ligne, comme le demandait le cahier des charges.",
+      en: "The seller took orders by hand on WhatsApp. GirlyNest keeps the channel her customers know, but every order is first recorded with a number, and stock only goes down once the order is confirmed. No customer accounts and no online payment, as the brief required.",
+    },
+    steps: [
+      { fr: "Boutique : catalogue par catégorie, prix réduits, fiche produit animée (photo qui se transforme en cercle, zoom), panier gardé dans le navigateur.", en: "Shop: catalogue by category, discounts, animated product page (photo morphing into a circle, zoom), cart kept in the browser." },
+      { fr: "Commande : enregistrée dans la base avec un numéro GN…, puis envoyée sur WhatsApp avec le détail ; suivi par numéro et téléphone.", en: "Ordering: recorded in the database with a GN… number, then sent through WhatsApp with the details; tracking by number and phone." },
+      { fr: "Administration : tableau de bord, commandes, paiements partiels, livraisons, mouvements de stock avec alertes, photos réduites avant envoi.", en: "Admin: dashboard, orders, partial payments, deliveries, stock movements with alerts, photos resized before upload." },
+      { fr: "Base PostgreSQL (Supabase) : 12 tables, règles de sécurité par ligne, et fonctions SQL pour les étapes sensibles (stock, facture, annulation), testées sur une base locale.", en: "PostgreSQL database (Supabase): 12 tables, row-level security, and SQL functions for the sensitive steps (stock, invoice, cancellation), tested on a local database." },
+      { fr: "Rapidité : photos allégées et mises en cache, fiche produit préchargée au survol.", en: "Speed: lighter, cached photos and product pages preloaded on hover." },
+    ],
+    results: [
+      { fr: "Boutique en ligne avec les vrais produits de la vendeuse", en: "Live shop with the seller's real products" },
+      { fr: "Fiche produit ouverte en 0,02 s après survol", en: "Product page opens in 0.02 s after hover" },
+    ],
+    stack: ["JavaScript", "Supabase", "PostgreSQL", "Cloudflare Pages", "WhatsApp"],
+    fig: { fr: "", en: "" },
+  },
+  {
     id: "on-joue-ici", year: "2026", cat: "web", viz: "graph",
     images: [asset("projects/on-joue-ici.jpg"), asset("projects/on-joue-ici-categorie.jpg")],
     demo: "https://on-joue-ici.pages.dev/",
