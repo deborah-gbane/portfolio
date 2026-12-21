@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { reducedMotion } from "../hooks.js";
-import { getLang } from "../i18n.jsx";
 
 /**
  * Réseau de neurones en fond de page (canvas 2D, plein écran, fixe).
@@ -10,7 +9,7 @@ import { getLang } from "../i18n.jsx";
  * - le pointeur stimule les neurones proches ; le défilement crée une parallaxe.
  */
 // couleur courante, interpolée entre orange (FR) et cobalt (EN)
-const COL = [242, 107, 29];
+const COL = [176, 122, 79];
 const rgba = (a) => `rgba(${COL[0] | 0},${COL[1] | 0},${COL[2] | 0},${a})`;
 
 export default function NeuroBackground() {
@@ -119,7 +118,7 @@ export default function NeuroBackground() {
       spont -= dt;
       if (spont <= 0) { fire((Math.random() * nodes.length) | 0); spont = 0.5 + Math.random() * 0.9; }
       if (pulses.length > 120) pulses.splice(0, pulses.length - 120);
-      const tgt = getLang() === "en" ? [37, 99, 235] : [242, 107, 29];
+      const tgt = [176, 122, 79];
       for (let c = 0; c < 3; c++) COL[c] += (tgt[c] - COL[c]) * (1 - Math.exp(-dt * 2.5));
       draw(dt);
     };

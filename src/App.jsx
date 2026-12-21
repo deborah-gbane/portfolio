@@ -53,6 +53,29 @@ function Metric({ m, i }) {
 }
 
 /* ---------- navigation ---------- */
+// Repères verticaux à gauche : un point par section, le point actif suit le défilement.
+function SideNav() {
+  const { t } = useT();
+  const [active, setActive] = useState("");
+  useEffect(() => {
+    const onScroll = () => {
+      let cur = "";
+      NAV.forEach(([id]) => { const el = document.getElementById(id); if (el && el.getBoundingClientRect().top < innerHeight * 0.45) cur = id; });
+      setActive(cur);
+    };
+    onScroll();
+    addEventListener("scroll", onScroll, { passive: true });
+    return () => removeEventListener("scroll", onScroll);
+  }, []);
+  return (
+    <nav className="sidenav" aria-label="Sections">
+      {[["top", "nav.intro"], ...NAV].map(([id, k]) => (
+        <a key={id} href={`#${id}`} className={(active || "top") === id ? "is-active" : ""}>{t(k)}</a>
+      ))}
+    </nav>
+  );
+}
+
 const NAV = [["apropos", "nav.about"], ["experience", "nav.exp"], ["projets", "nav.projects"], ["competences", "nav.skills"], ["formation", "nav.edu"], ["contact", "nav.contact"]];
 
 function Nav() {
@@ -161,6 +184,7 @@ function Hero() {
         </div>
       </div>
 
+      <a className="hero__scroll" href="#apropos"><span aria-hidden="true">↓</span>{t("hero.scroll")}</a>
       <p className="hero__caption wrap">
         <span key={fig} className="hero__fig">{t(`hero.fig.${fig}`)}</span>
         {stats && <span>{t("hero.stats").replace("{p}", stats.pairs).replace("{t}", stats.tiles.toLocaleString(lang))}</span>}
@@ -545,6 +569,48 @@ function Folders({ list, cat, active, onPick, limit }) {
   );
 }
 
+/** Vitrine en carrousel 3D : la carte du centre en avant, les voisines tournées et voilées. */
+function Vitrine({ list, cat, onPick }) {
+  const { t, tr } = useT();
+  const items = list.filter((p) => p.images && (cat === "all" || p.cat === cat));
+  const [i, setI] = useState(0);
+  const x0 = useRef(null);
+  useEffect(() => setI(0), [cat]);
+  if (!items.length) return null;
+  const n = items.length, cur = ((i % n) + n) % n;
+  const go = (d) => setI((v) => v + d);
+  return (
+    <div className="vitrine" role="region" aria-roledescription="carrousel" aria-label={t("projects.title")}
+      onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); }}
+      onPointerDown={(e) => { x0.current = e.clientX; }}
+      onPointerUp={(e) => { if (x0.current != null && Math.abs(e.clientX - x0.current) > 40) go(e.clientX < x0.current ? 1 : -1); x0.current = null; }}>
+      <div className="vitrine__scene">
+        {items.map((p, k) => {
+          let d = k - cur; if (d > n / 2) d -= n; if (d < -n / 2) d += n;
+          if (Math.abs(d) > 2) return null;
+          return (
+            <button key={p.id} className={`vitrine__carte${d === 0 ? " is-centre" : ""}`} style={{ "--d": d, "--a": Math.abs(d) }}
+              tabIndex={d === 0 ? 0 : -1} aria-hidden={d !== 0} onClick={() => (d === 0 ? onPick(p.id) : go(d))}>
+              <img src={p.images[0]} alt="" loading="lazy" draggable="false" />
+              <span className="vitrine__texte">
+                <small>{tr(categories.find((c) => c.id === p.cat).label)}</small>
+                <b>{tr(p.title).split(" — ")[0]}</b>
+                {d === 0 && <span className="vitrine__voir">{t("projects.voir")}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="vitrine__barre">
+        <button onClick={() => go(-1)} aria-label="Précédent">‹</button>
+        <span aria-live="polite">{String(cur + 1).padStart(2, "0")} / {String(n).padStart(2, "0")}</span>
+        <button onClick={() => go(1)} aria-label="Suivant">›</button>
+      </div>
+      <div className="vitrine__points" aria-hidden="true">{items.map((p, k) => <i key={p.id} className={k === cur ? "is-on" : ""} />)}</div>
+    </div>
+  );
+}
+
 /** Étude de cas complète dans un panneau qui glisse par-dessus la page. */
 function Drawer({ p, n, onClose, onOpen }) {
   const { t, tr } = useT();
@@ -618,6 +684,7 @@ function Projects() {
             </button>
           ))}
         </div>
+        <Vitrine list={ordered} cat={cat} onPick={setActive} />
         <Folders list={ordered} cat={cat} active={active} onPick={setActive} limit={limit} />
         {limit < ordered.length && <p className="folders__more"><button className="btn btn--ghost" onClick={() => setAll(true)}>{t("projects.all").replace("{n}", ordered.length)} ↓</button></p>}
         <Drawer p={current} n={ordered.indexOf(current) + 1} onClose={() => setActive(null)} onOpen={setBox} />
@@ -824,6 +891,7 @@ export default function App() {
     <>
       <NeuroBackground />
       <Nav />
+      <SideNav />
       <main>
         <Hero />
         <Metrics />

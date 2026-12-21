@@ -353,10 +353,10 @@ export default function DataHelix3D({ start, lines, onPhase, onStats, onShape })
       uC1: { value: new THREE.Color() }, uC2: { value: new THREE.Color() }, uC3: { value: new THREE.Color() },
       uHot: { value: new THREE.Color() }, uN1: { value: new THREE.Color() }, uN2: { value: new THREE.Color() },
     };
-    // palettes : orange (FR) / cobalt (EN), interpolées en douceur au changement de langue
+    // palette violet · rose · bleu (même couleurs en français et en anglais)
     const PAL = {
-      fr: { uC1: [0.95, 0.42, 0.11], uC2: [1.0, 0.64, 0.33], uC3: [0.72, 0.22, 0.04], uHot: [0.8, 0.2, 0.0], uN1: [0.62, 0.2, 0.02], uN2: [0.88, 0.33, 0.04] },
-      en: { uC1: [0.15, 0.39, 0.92], uC2: [0.42, 0.64, 1.0], uC3: [0.05, 0.18, 0.55], uHot: [0.0, 0.32, 0.88], uN1: [0.04, 0.16, 0.5], uN2: [0.14, 0.36, 0.86] },
+      fr: { uC1: [0.55, 0.33, 0.18], uC2: [0.76, 0.52, 0.30], uC3: [0.85, 0.62, 0.38], uHot: [0.66, 0.40, 0.20], uN1: [0.40, 0.24, 0.13], uN2: [0.70, 0.48, 0.28] },
+      en: { uC1: [0.55, 0.33, 0.18], uC2: [0.76, 0.52, 0.30], uC3: [0.85, 0.62, 0.38], uHot: [0.66, 0.40, 0.20], uN1: [0.40, 0.24, 0.13], uN2: [0.70, 0.48, 0.28] },
     };
     const target = new THREE.Color();
     const setPal = (k) => Object.entries(PAL[getLang() === "en" ? "en" : "fr"]).forEach(([u, c]) => { target.setRGB(...c); uniforms[u].value.lerp(target, k); });
