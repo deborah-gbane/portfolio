@@ -355,8 +355,8 @@ export default function DataHelix3D({ start, lines, onPhase, onStats, onShape })
     };
     // palette violet · rose · bleu (même couleurs en français et en anglais)
     const PAL = {
-      fr: { uC1: [0.55, 0.33, 0.18], uC2: [0.76, 0.52, 0.30], uC3: [0.85, 0.62, 0.38], uHot: [0.66, 0.40, 0.20], uN1: [0.40, 0.24, 0.13], uN2: [0.70, 0.48, 0.28] },
-      en: { uC1: [0.55, 0.33, 0.18], uC2: [0.76, 0.52, 0.30], uC3: [0.85, 0.62, 0.38], uHot: [0.66, 0.40, 0.20], uN1: [0.40, 0.24, 0.13], uN2: [0.70, 0.48, 0.28] },
+      fr: { uC1: [0.49, 0.23, 0.93], uC2: [0.93, 0.45, 0.82], uC3: [0.31, 0.49, 1.0], uHot: [0.86, 0.15, 0.47], uN1: [0.36, 0.13, 0.71], uN2: [0.55, 0.36, 0.96] },
+      en: { uC1: [0.49, 0.23, 0.93], uC2: [0.93, 0.45, 0.82], uC3: [0.31, 0.49, 1.0], uHot: [0.86, 0.15, 0.47], uN1: [0.36, 0.13, 0.71], uN2: [0.55, 0.36, 0.96] },
     };
     const target = new THREE.Color();
     const setPal = (k) => Object.entries(PAL[getLang() === "en" ? "en" : "fr"]).forEach(([u, c]) => { target.setRGB(...c); uniforms[u].value.lerp(target, k); });

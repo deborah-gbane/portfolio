@@ -9,7 +9,7 @@ import { reducedMotion } from "../hooks.js";
  * - le pointeur stimule les neurones proches ; le défilement crée une parallaxe.
  */
 // couleur courante, interpolée entre orange (FR) et cobalt (EN)
-const COL = [176, 122, 79];
+const COL = [124, 58, 237];
 const rgba = (a) => `rgba(${COL[0] | 0},${COL[1] | 0},${COL[2] | 0},${a})`;
 
 export default function NeuroBackground() {
@@ -118,7 +118,7 @@ export default function NeuroBackground() {
       spont -= dt;
       if (spont <= 0) { fire((Math.random() * nodes.length) | 0); spont = 0.5 + Math.random() * 0.9; }
       if (pulses.length > 120) pulses.splice(0, pulses.length - 120);
-      const tgt = [176, 122, 79];
+      const tgt = [124, 58, 237];
       for (let c = 0; c < 3; c++) COL[c] += (tgt[c] - COL[c]) * (1 - Math.exp(-dt * 2.5));
       draw(dt);
     };
