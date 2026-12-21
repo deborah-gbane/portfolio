@@ -37,7 +37,6 @@ export const UI = {
   "nav.about": { fr: "À propos", en: "About" },
   "projects.voir": { fr: "Voir le projet", en: "View project" },
   "nav.intro": { fr: "Intro", en: "Intro" },
-  "hero.scroll": { fr: "Défiler pour voir la suite", en: "Scroll for more" },
   "about.title": { fr: "À propos", en: "About" },
   "hero.pitch": { fr: "Machine learning, NLP et IA générative — de l'analyse exploratoire au modèle servi par une API.", en: "Machine learning, NLP and generative AI — from exploratory analysis to a model served by an API." },
   "nav.exp": { fr: "Expérience", en: "Experience" },

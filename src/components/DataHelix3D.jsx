@@ -403,12 +403,12 @@ export default function DataHelix3D({ start, lines, onPhase, onStats, onShape })
       if (seq.phase === "wait" && startRef.current) { seq.phase = "gather"; seq.t = 0; onPhase?.("name"); }
       if (seq.phase !== "wait" && seq.phase !== "net") seq.t += dt;
       if (seq.phase === "gather") {
-        uniforms.uA.value = Math.min(1, seq.t / 2.0);
-        if (seq.t > 2.0) { seq.phase = "hold"; seq.t = 0; }
+        uniforms.uA.value = Math.min(1, seq.t / 0.6);
+        if (seq.t > 0.6) { seq.phase = "hold"; seq.t = 0; }
       } else if (seq.phase === "hold") {
-        if (seq.t > 1.6) { seq.phase = "morph"; seq.t = 0; onPhase?.("morph"); }
+        if (seq.t > 0) { seq.phase = "morph"; seq.t = 0; onPhase?.("morph"); }
       } else if (seq.phase === "morph") {
-        const k = Math.min(1, seq.t / 2.6);
+        const k = Math.min(1, seq.t / 1.2); // entrée courte : l'hélice arrive vite
         uniforms.uB.value = k;
         seq.morph = smooth(k);
         if (k >= 1) { seq.phase = "net"; onPhase?.("net"); }

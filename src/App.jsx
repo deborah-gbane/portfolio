@@ -139,7 +139,7 @@ function Hero() {
   const [phase, setPhase] = useState("wait");
   const [fig, setFig] = useState("creation");
   const ref = useRef(null);
-  const revealed = phase === "morph" || phase === "net";
+  const revealed = true; // le nom s'affiche sans attendre la 3D
 
   useGsap(() => {
     gsap.from(".hero__eyebrow, .hero__cta", { opacity: 0, y: -10, duration: 1.2, stagger: 0.1, ease: "expo.out", delay: 0.3 });
